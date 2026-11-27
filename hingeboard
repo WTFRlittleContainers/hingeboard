@@ -816,11 +816,21 @@ class App(Gtk.ApplicationWindow):
 def activate(app):
     win = App(app)
     LS.init_for_window(win); LS.set_layer(win, LS.Layer.OVERLAY); LS.set_namespace(win, "hingeboard")
-    for edge in (LS.Edge.TOP, LS.Edge.BOTTOM, LS.Edge.LEFT, LS.Edge.RIGHT): LS.set_anchor(win, edge, True)
-    LS.set_exclusive_zone(win, -1)                         # cover everything on that screen, even Phosh's bars
-    LS.set_keyboard_mode(win, LS.KeyboardMode.NONE)        # never take keyboard focus: keys go to the other app
     mons = Gdk.Display.get_default().get_monitors()
     mon = next((mons.get_item(i) for i in range(mons.get_n_items()) if mons.get_item(i).get_connector() == OUT), None)
+    # HINGEBOARD_HEIGHT: 1 (default) = the whole screen. A smaller fraction keeps the keyboard on a strip at
+    # the bottom edge and reserves that strip with an exclusive zone, so the compositor lays windows out in
+    # the space above instead of underneath (portrait: app on top, keyboard below).
+    frac = min(1.0, max(0.2, float(os.environ.get("HINGEBOARD_HEIGHT", "1") or 1)))
+    if frac < 0.999:
+        h = int(round((mon.get_geometry().height if mon else 1080) * frac))
+        for edge in (LS.Edge.BOTTOM, LS.Edge.LEFT, LS.Edge.RIGHT): LS.set_anchor(win, edge, True)
+        LS.set_exclusive_zone(win, h)                      # reserve the strip: windows get the rest
+        win.area.set_size_request(-1, h); win.set_default_size(-1, h)
+    else:
+        for edge in (LS.Edge.TOP, LS.Edge.BOTTOM, LS.Edge.LEFT, LS.Edge.RIGHT): LS.set_anchor(win, edge, True)
+        LS.set_exclusive_zone(win, -1)                     # cover everything on that screen, even Phosh's bars
+    LS.set_keyboard_mode(win, LS.KeyboardMode.NONE)        # never take keyboard focus: keys go to the other app
     if mon: LS.set_monitor(win, mon)
     win.present()
     win.display_mode("keyboard")
