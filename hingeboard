@@ -78,7 +78,7 @@ PAD_COLORS = {K.BTN_SOUTH: (0.30, 0.68, 0.30), K.BTN_EAST: (0.82, 0.26, 0.24),  
               K.BTN_WEST: (0.22, 0.48, 0.86), K.BTN_NORTH: (0.90, 0.72, 0.15)}     # X blue, Y yellow
 # 2026-11-06: right click top LEFT (a mouse symbol, right button orange), a gamepad/keyboard SYMBOL in the
 # centre (one switch), Phone/Exit on the right
-BAR = [("", "lclick"), ("", "rclick"), ("", "mic"), ("", "toggle"), ("Exit", "exit")]   # Enter: the key on the keyboard
+BAR = [("", "lclick"), ("", "rclick"), ("", "mic"), ("", "touchpad"), ("", "toggle"), ("Exit", "exit")]   # Enter: the key on the keyboard
 # enter beside the mic: say it, then send it (2026-11-06)
 # left + right mouse buttons (held while the finger is down: hold left + drag on the trackpad = select / move),
 # mic = voice to text (moved up from the bottom row), mode switch, phone (2026-11-06)   # one Keys<->Gamepad switch (2026-11-06); Desktop dropped 2026-11-06 (its live
@@ -86,6 +86,26 @@ BAR = [("", "lclick"), ("", "rclick"), ("", "mic"), ("", "toggle"), ("Exit", "ex
 ACTIVE_FLAG = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "hingeboard-active")
 SCREENS_FILE = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "hingeboard-screens")   # mirror | tv
 NOTOUCH_FILE = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "hingeboard-notouch")   # 1 = touchpad off
+TOUCHPAD_PID = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "duotouchpad.pid")      # duo-touchpad's pid file
+
+
+def touchpad_on():
+    """True while duo-touchpad holds the opposite panel (its pid file is live)."""
+    try:
+        with open(TOUCHPAD_PID) as f:
+            os.kill(int(f.read().strip()), 0)
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def touchpad_mode():
+    """'relative' (trackpad) or 'absolute' (positional, like a touchscreen)."""
+    try:
+        with open(os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "duotouchpad.mode")) as f:
+            return f.read().strip() or "relative"
+    except OSError:
+        return "relative"
 IN_DESKTOP = os.environ.get("HINGEBOARD_SESSION") == "desktop"   # running inside the labwc desktop session (laptop mode)
 
 def rrect(cr, x0, y0, w, h, r):
@@ -302,11 +322,16 @@ class App(Gtk.ApplicationWindow):
                 cr.show_text(lab); continue
             if kind == "bar":                            # the top bar: icons only, no outline; a soft grey while pressed
                 st = getattr(self, "dict_state", None) if code == "mic" else None
-                if down or st:                           # mic: orange = loading the model, red = listening
+                tp = code == "touchpad" and touchpad_on()   # orange = trackpad, purple = positional
+                tp_abs = tp and touchpad_mode() == "absolute"
+                if down or st or tp:                         # mic: orange = loading the model, red = listening
                     rrect(cr, x, y, iw, ih, 8)
-                    cr.set_source_rgb(*((0.85, 0.20, 0.18) if st == "listening" else (0.95, 0.55, 0.10) if st
+                    cr.set_source_rgb(*((0.85, 0.20, 0.18) if st == "listening"
+                                        else (0.55, 0.33, 0.85) if tp_abs
+                                        else (0.95, 0.55, 0.10) if (st or tp)
                                         else (0.16, 0.17, 0.20))); cr.fill()
                 self.draw_icon(cr, x, y, iw, ih, {"lclick": "mouse-l", "rclick": "mouse", "exit": "phone", "mic": "mic",
+                                                  "touchpad": "touchpad",
                                                   "enter": "enter", "swap": "swap", "flip": "flip",
                                                   "notouch": "lock" if getattr(self, "notouch", False) else "unlock",
                                                   "screens": "screens-tv" if self.screens_mode() == "tv" else "screens"}.get(
@@ -405,6 +430,11 @@ class App(Gtk.ApplicationWindow):
             rrect(x0, y0, pw, ph, pw * 0.18); cr.stroke()
             cr.rectangle(x0 + pw * 0.14, y0 + ph * 0.12, pw * 0.72, ph * 0.66); cr.stroke()
             cr.move_to(cx - pw * 0.15, y0 + ph * 0.89); cr.line_to(cx + pw * 0.15, y0 + ph * 0.89); cr.stroke()
+        elif what == "touchpad":       # the touchpad: a rounded pad with a finger dot on it (orange while active)
+            pw, ph = s * 0.98, s * 0.74
+            x0, y0 = cx - pw / 2, cy - ph / 2
+            rrect(x0, y0, pw, ph, pw * 0.12); cr.stroke()
+            cr.arc(cx, y0 + ph * 0.72, pw * 0.085, 0, 2 * math.pi); cr.fill()
         elif what in ("lock", "unlock"):       # the touchpad lock: a padlock, closed = touchpad off (orange)
             bw, bh = s * 0.72, s * 0.52; x0, y0 = cx - bw / 2, cy - bh * 0.15
             if what == "lock": cr.save(); cr.set_source_rgb(1.0, 0.55, 0.1)
@@ -644,6 +674,8 @@ class App(Gtk.ApplicationWindow):
             kbd.write(E.EV_KEY, K.KEY_ENTER, 1); kbd.syn()
         elif kind == "bar" and code in ("lclick", "rclick"):   # mouse button down at the pointer, held while the finger is
             mouse.write(E.EV_KEY, K.BTN_LEFT if code == "lclick" else K.BTN_RIGHT, 1); mouse.syn()
+        elif kind == "bar" and code == "touchpad":
+            self.tp_press = time.monotonic()      # long press = switch mode, short tap = on/off
 
     def poll_windows(self):
         """the open windows for the window row: lswt (wlr-foreign-toplevel); its 'identifier' is not quoted, so the
@@ -747,7 +779,7 @@ class App(Gtk.ApplicationWindow):
             if code == "yes": self.quit(switch=True)
         elif kind == "bar":
             # switches (keys/gamepad, swap, flip, screens): a quick second tap must not undo the first
-            if code in ("toggle", "swap", "flip", "screens", "notouch"):
+            if code in ("toggle", "swap", "flip", "screens", "notouch", "touchpad"):
                 now = time.monotonic(); last = getattr(self, "bar_last", {})
                 if now - last.get(code, 0) < 1.5:
                     return
@@ -767,6 +799,25 @@ class App(Gtk.ApplicationWindow):
                     self.set_notouch(False)       # back to typing = the touchpad screen works again
             elif code == "notouch":
                 self.set_notouch(not getattr(self, "notouch", False))
+            elif code == "touchpad":
+                # tap: on/off, and starting a tap always means relative (orange).
+                # long press: always absolute (purple) — it never toggles back.
+                dev = os.environ.get("HINGEBOARD_OTHER") or "DSI-2"
+                held = time.monotonic() - getattr(self, "tp_press", 0)
+                tp = "/home/magoose/.local/bin/duo-touchpad"
+                if held >= 0.6:
+                    cmds = [[tp, "mode", "absolute"]] + ([] if touchpad_on() else [[tp, "start", dev]])
+                elif touchpad_on():
+                    cmds = [[tp, "stop"]]
+                else:
+                    cmds = [[tp, "mode", "relative"], [tp, "start", dev]]
+                for cmd in cmds:
+                    try:
+                        subprocess.Popen(cmd, stdout=subprocess.DEVNULL,
+                                         stderr=subprocess.DEVNULL, start_new_session=True)
+                    except OSError:
+                        pass
+                GLib.timeout_add(1300, lambda: (self.area.queue_draw(), False)[1])
             elif code in ("swap", "flip"):
                 # the new layout restarts this keyboard on its new screen: run it outside this process
                 try:
