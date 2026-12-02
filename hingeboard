@@ -804,7 +804,7 @@ class App(Gtk.ApplicationWindow):
                 # long press: always absolute (purple) — it never toggles back.
                 dev = os.environ.get("HINGEBOARD_OTHER") or "DSI-2"
                 held = time.monotonic() - getattr(self, "tp_press", 0)
-                tp = "/home/magoose/.local/bin/duo-touchpad"
+                tp = os.environ.get("HINGEBOARD_TOUCHPAD", "duo-touchpad")   # resolved through PATH
                 if held >= 0.6:
                     cmds = [[tp, "mode", "absolute"]] + ([] if touchpad_on() else [[tp, "start", dev]])
                 elif touchpad_on():

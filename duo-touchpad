@@ -1,0 +1,112 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# duo-touchpad — control the laptop-style touchpad on one panel.
+#
+#   duo-touchpad start [OUTPUT] [relative|absolute]
+#   duo-touchpad stop
+#   duo-touchpad toggle
+#   duo-touchpad mode [relative|absolute]     no argument = cycle
+#   duo-touchpad rotate [0|90|180|270|auto]   no argument = cycle, auto = follow the compositor
+#   duo-touchpad status
+#
+# "relative" = trackpad (pointer follows the finger's movement, 1:1 physical distance).
+# "absolute" = positional: the pointer lands under the finger like a touchscreen, but the
+#              events are still mouse events, so apps that ignore touch work.
+#
+# While active, touches on that panel drive a mouse instead of being delivered to the app.
+# A tap is a left click; movement alone never presses a button. Two fingers scroll, a
+# two-finger tap is a right click, a three-finger tap a middle click, and tap-tap-hold
+# drags. Dragging also works by holding the Hingeboard bar's mouse-1 button while moving.
+#
+# The implementation (duo-touchpad.py) is looked up next to this script, then on PATH.
+# Everything is configurable through DUOTOUCH_* environment variables; see duo-touchpad.py.
+set -e
+R="${XDG_RUNTIME_DIR:-/tmp}"
+PIDF="$R/duotouchpad.pid"; MODEF="$R/duotouchpad.mode"; DEVF="$R/duotouchpad.dev"
+ROTF="$R/duotouchpad.rot";   LOG="$R/duotouchpad.log"
+SELF=$(readlink -f "$0" 2>/dev/null || echo "$0")
+SCRIPT="${DUOTOUCH_SCRIPT:-$(dirname "$SELF")/duo-touchpad.py}"
+[ -f "$SCRIPT" ] || SCRIPT=$(command -v duo-touchpad.py 2>/dev/null || echo "$SCRIPT")
+PY=${PYTHON:-/usr/bin/python3}
+DEV="$(cat "$DEVF" 2>/dev/null || echo "${DUOTOUCH_DEVICE:-}")"
+MODE="$(cat "$MODEF" 2>/dev/null || echo relative)"
+ROT="$(cat "$ROTF" 2>/dev/null || echo auto)"
+
+alive() { [ -f "$PIDF" ] && kill -0 "$(cat "$PIDF" 2>/dev/null)" 2>/dev/null; }
+
+start() {
+  if [ -z "$DEV" ]; then echo "no output given: duo-touchpad start DSI-2"; return 2; fi
+  if alive; then echo "touchpad already running (pid $(cat "$PIDF"), $DEV, $MODE)"; return 0; fi
+  [ -f "$SCRIPT" ] || { echo "duo-touchpad.py not found (looked next to $0 and on PATH)"; return 2; }
+  echo "$MODE" > "$MODEF"; echo "$DEV" > "$DEVF"; echo "$ROT" > "$ROTF"
+  DUOTOUCH_DEVICE="$DEV" DUOTOUCH_MODE="$MODE" \
+  DUOTOUCH_ROTATE="$([ "$ROT" = auto ] && echo '' || echo "$ROT")" \
+    setsid "$PY" "$SCRIPT" >>"$LOG" 2>&1 &
+  echo $! > "$PIDF"
+  sleep 1
+  if alive; then
+    echo "touchpad on $DEV, $MODE, rotation $ROT (pid $(cat "$PIDF")) — log: $LOG"
+  else
+    echo "touchpad failed to start:"; tail -3 "$LOG" 2>/dev/null; rm -f "$PIDF"; return 1
+  fi
+}
+
+case "${1:-toggle}" in
+  start)
+    [ -n "$2" ] && DEV="$2"
+    [ -n "$3" ] && MODE="$3"
+    start
+    ;;
+  stop)
+    if alive; then
+      kill -TERM "$(cat "$PIDF")" 2>/dev/null
+      rm -f "$PIDF"
+      echo "touchpad stopped — $DEV is a touchscreen again"
+    else
+      rm -f "$PIDF"; echo "touchpad not running"
+    fi
+    ;;
+  mode)
+    case "$2" in
+      relative|absolute) MODE="$2" ;;
+      "") MODE=$([ "$(cat "$MODEF" 2>/dev/null || echo relative)" = absolute ] && echo relative || echo absolute) ;;
+      *) echo "usage: $0 mode [relative|absolute]"; exit 2 ;;
+    esac
+    echo "$MODE" > "$MODEF"
+    if alive; then
+      kill -TERM "$(cat "$PIDF")" 2>/dev/null; rm -f "$PIDF"; sleep 0.6
+      start
+    else
+      echo "touchpad mode: $MODE (starts in this mode next time)"
+    fi
+    ;;
+  rotate)
+    case "$2" in
+      0|90|180|270|auto) ROT="$2" ;;
+      "") case "$ROT" in
+            auto) ROT=0 ;; 0) ROT=90 ;; 90) ROT=180 ;; 180) ROT=270 ;; *) ROT=auto ;;
+          esac ;;
+      *) echo "usage: $0 rotate [0|90|180|270|auto]"; exit 2 ;;
+    esac
+    echo "$ROT" > "$ROTF"
+    if alive; then
+      kill -TERM "$(cat "$PIDF")" 2>/dev/null; rm -f "$PIDF"; sleep 0.6
+      start
+    else
+      echo "touchpad rotation: $ROT (used next start)"
+    fi
+    ;;
+  status)
+    if alive; then
+      echo "touchpad running (pid $(cat "$PIDF")) on $DEV, mode $(cat "$MODEF" 2>/dev/null || echo relative), rotation $(cat "$ROTF" 2>/dev/null || echo auto)"
+    else
+      echo "touchpad not running (mode $(cat "$MODEF" 2>/dev/null || echo relative), rotation $(cat "$ROTF" 2>/dev/null || echo auto) next start)"
+    fi
+    ;;
+  toggle)
+    if alive; then exec "$0" stop; else DEV="${2:-$DEV}"; exec "$0" start "$DEV" "$MODE"; fi
+    ;;
+  *)
+    echo "usage: $0 {start|stop|toggle|mode|rotate|status} [OUTPUT] [relative|absolute]"; exit 2
+    ;;
+esac
