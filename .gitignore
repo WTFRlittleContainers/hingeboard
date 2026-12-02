@@ -1,0 +1,15 @@
+# runtime droppings — never commit these
+__pycache__/
+*.pyc
+*.pyo
+*.log
+*.swp
+*~
+.cache/
+
+# never commit credentials, keys or device state
+*.pem
+*.key
+id_rsa*
+id_ed25519*
+*.pub

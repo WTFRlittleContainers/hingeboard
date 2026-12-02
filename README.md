@@ -7,6 +7,23 @@ scroll, pinch to zoom).
 Built for the Microsoft Surface Duo (first generation) running mainline Linux with postmarketOS and Phosh. Screen
 names and touch devices are settings, so other dual-screen devices can use it.
 
+## This fork: `matrix-duo`
+
+Fork of [brysonwf/hingeboard](https://github.com/brysonwf/hingeboard), tracking a Surface Duo running the
+matrix-duo image (niri on Fedora aarch64). The `matrix-duo` branch adds, on top of upstream:
+
+- `HINGEBOARD_HEIGHT` — keep the keyboard on a bottom strip and tell windows to reserve that strip.
+- `HINGEBOARD_LAYER` — layer-shell level per mode: overlay full screen, top for a split.
+- A sixth bar button that runs `duo-touchpad` on the opposite panel: tap starts the trackpad, tap again stops it,
+  a long press starts the positional (absolute) mode instead. Orange = trackpad, purple = positional.
+- `duo-touchpad` / `duo-touchpad.py` — a trackpad that does not need iptsd: it reads the panel through
+  `touchfilter-<output>` when present, honours the compositor's output transform (inverted, because the digitizer
+  is mounted opposite to the display), and supports relative and absolute modes, tap-drag, two-finger scroll,
+  right click on a two-finger tap and middle click on three.
+
+Everything else is upstream's. Device names, commands and rotations are environment variables
+(`HINGEBOARD_*`, `DUOTOUCH_*`), so nothing here is specific to one machine beyond the defaults.
+
 ## What it does
 
 - **Keyboard** (`hingeboard`): a full-screen GTK4 layer-shell overlay on one screen, drawn for laptop posture (hinge

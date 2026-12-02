@@ -9,7 +9,7 @@ R=${ROOT:-}; U=${HB_USER:-user}; S=$(dirname "$(readlink -f "$0")")
 DESKTOP=1; [ "$1" = --no-desktop ] && DESKTOP=0
 put() { mkdir -p "$(dirname "$R$1")"; cat > "$R$1"; chmod "${2:-644}" "$R$1"; }
 
-for f in hingeboard hingeboard-touchpad.py hingeboard-display-mode hingeboard-dictate.py hingeboard-dock-watch hingeboard-session; do
+for f in hingeboard hingeboard-touchpad.py duo-touchpad duo-touchpad.py hingeboard-display-mode hingeboard-dictate.py hingeboard-dock-watch hingeboard-session; do
 	tr -d '\r' < "$S/$f" | put /usr/local/bin/$f 755
 done
 # the keyboard and touchpad create virtual input devices: /dev/uinput for the input group (the session user is in it)
