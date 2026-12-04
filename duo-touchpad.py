@@ -450,7 +450,8 @@ class TouchpadCore:
         if self.mode == 'absolute':
             if not self.calibrated:
                 self.calibrated = self.pin()   # the startup pin may have been dropped
-            self.move_to(x, y)
+            if self.calibrated:
+                self.move_to(x, y)
         if self.debug:
             self.log(f'single down raw({x},{y}) drag_ready={self.drag_ready}')
 
@@ -460,6 +461,8 @@ class TouchpadCore:
         t0, x0, y0 = self.down
         self.max_excursion = max(self.max_excursion, abs(x - x0), abs(y - y0))
         if self.mode == 'absolute':
+            if not self.calibrated:
+                return
             if not self.dragging:
                 # In direct-touch mode the tap tolerance is the drag threshold: a
                 # touch that stays inside it is a click, one that leaves it is a drag.
@@ -504,7 +507,8 @@ class TouchpadCore:
             # single-touch position.
             if not self.calibrated:
                 self.calibrated = self.pin()
-            self.move_to(c[0], c[1])
+            if self.calibrated:
+                self.move_to(c[0], c[1])
         if self.debug:
             self.log(f'multi start n={n} centroid=({c[0]:.1f},{c[1]:.1f})')
 
@@ -602,6 +606,13 @@ class TouchpadCore:
     def finish(self, now):
         """finalize the current gesture (all contacts up). Safe to call twice."""
         if self.gesture_max == 0:
+            return
+        if self.mode == 'absolute' and not self.calibrated:
+            # Without a known pointer corner a click would land somewhere arbitrary.
+            if self.dragging:
+                self.mouse.button(BTN_LEFT, False)
+            self.last_tap = None
+            self._reset_gesture()
             return
         duration = now - (self.gesture_t0 if self.gesture_t0 is not None else now)
         if self.gesture_max == 1:

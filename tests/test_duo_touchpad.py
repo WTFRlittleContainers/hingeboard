@@ -213,6 +213,16 @@ class AbsoluteTests(unittest.TestCase):
         self.assertFalse(core.calibrated)
         self.assertFalse(mouse.events)
 
+    def test_absolute_without_calibration_does_not_click(self):
+        core, mouse = make_core('absolute', known_corner=lambda: None)
+        core.calibrated = False
+        mouse.events.clear()
+        core.frame(0.00, [(500, 500)])
+        core.frame(0.15, [])
+        self.assertFalse(clicks(mouse))
+        self.assertFalse(buttons(mouse))
+        self.assertFalse([e for e in mouse.events if e[0] == 'move'])
+
     def test_absolute_small_wobble_is_a_tap(self):
         core, mouse = self.make_absolute()
         core.frame(0.00, [(500, 500)])
