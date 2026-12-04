@@ -14,9 +14,11 @@
 #              events are still mouse events, so apps that ignore touch work.
 #
 # While active, touches on that panel drive a mouse instead of being delivered to the app.
-# A tap is a left click; movement alone never presses a button. Two fingers scroll, a
-# two-finger tap is a right click, a three-finger tap a middle click, and tap-tap-hold
-# drags. Dragging also works by holding the Hingeboard bar's mouse-1 button while moving.
+# In relative mode a tap is a left click, movement alone never presses a button, and a
+# double tap + hold drags; two fingers scroll, a two-finger tap is a right click, a
+# three-finger tap a middle click. In absolute mode a tap is a left click and a press +
+# drag holds the left button from the initial touch point (no double tap). Dragging in
+# relative mode also works by holding the Hingeboard bar's mouse-1 button while moving.
 #
 # The implementation (duo-touchpad.py) is looked up next to this script, then on PATH.
 # Everything is configurable through DUOTOUCH_* environment variables; see duo-touchpad.py.
@@ -34,6 +36,11 @@ ROT="$(cat "$ROTF" 2>/dev/null || echo auto)"
 
 alive() { [ -f "$PIDF" ] && kill -0 "$(cat "$PIDF" 2>/dev/null)" 2>/dev/null; }
 
+note() {
+  command -v notify-send >/dev/null 2>&1 || return 0
+  notify-send -a Hingeboard -t 1500 "Touchpad" "$1" >/dev/null 2>&1 || true
+}
+
 start() {
   if [ -z "$DEV" ]; then echo "no output given: duo-touchpad start DSI-2"; return 2; fi
   if alive; then echo "touchpad already running (pid $(cat "$PIDF"), $DEV, $MODE)"; return 0; fi
@@ -46,8 +53,11 @@ start() {
   sleep 1
   if alive; then
     echo "touchpad on $DEV, $MODE, rotation $ROT (pid $(cat "$PIDF")) — log: $LOG"
+    if [ "$MODE" = absolute ]; then note "absolute — direct touch"; fi
   else
-    echo "touchpad failed to start:"; tail -3 "$LOG" 2>/dev/null; rm -f "$PIDF"; return 1
+    echo "touchpad failed to start:"; tail -3 "$LOG" 2>/dev/null; rm -f "$PIDF"
+    note "failed to start — see $LOG"
+    return 1
   fi
 }
 
@@ -76,8 +86,10 @@ case "${1:-toggle}" in
     if alive; then
       kill -TERM "$(cat "$PIDF")" 2>/dev/null; rm -f "$PIDF"; sleep 0.6
       start
+      if [ "$MODE" = relative ]; then note "relative — trackpad"; fi
     else
       echo "touchpad mode: $MODE (starts in this mode next time)"
+      note "mode $MODE — starts next time"
     fi
     ;;
   rotate)

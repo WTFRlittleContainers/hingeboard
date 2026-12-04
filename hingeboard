@@ -778,8 +778,10 @@ class App(Gtk.ApplicationWindow):
             self.confirm = False
             if code == "yes": self.quit(switch=True)
         elif kind == "bar":
-            # switches (keys/gamepad, swap, flip, screens): a quick second tap must not undo the first
-            if code in ("toggle", "swap", "flip", "screens", "notouch", "touchpad"):
+            # switches (keys/gamepad, swap, flip, screens): a quick second tap must not undo the first.
+            # The touchpad button is deliberately not debounced: tap on/off and a long press for
+            # absolute must work immediately after each other.
+            if code in ("toggle", "swap", "flip", "screens", "notouch"):
                 now = time.monotonic(); last = getattr(self, "bar_last", {})
                 if now - last.get(code, 0) < 1.5:
                     return
@@ -806,18 +808,23 @@ class App(Gtk.ApplicationWindow):
                 held = time.monotonic() - getattr(self, "tp_press", 0)
                 tp = os.environ.get("HINGEBOARD_TOUCHPAD", "duo-touchpad")   # resolved through PATH
                 if held >= 0.6:
-                    cmds = [[tp, "mode", "absolute"]] + ([] if touchpad_on() else [[tp, "start", dev]])
+                    if touchpad_on() and touchpad_mode() == "absolute":
+                        cmds = []                       # already direct touch
+                    elif touchpad_on():
+                        cmds = [[tp, "mode", "absolute"]]
+                    else:
+                        cmds = [[tp, "start", dev, "absolute"]]
                 elif touchpad_on():
                     cmds = [[tp, "stop"]]
                 else:
-                    cmds = [[tp, "mode", "relative"], [tp, "start", dev]]
+                    cmds = [[tp, "start", dev, "relative"]]
                 for cmd in cmds:
                     try:
                         subprocess.Popen(cmd, stdout=subprocess.DEVNULL,
                                          stderr=subprocess.DEVNULL, start_new_session=True)
                     except OSError:
                         pass
-                GLib.timeout_add(1300, lambda: (self.area.queue_draw(), False)[1])
+                GLib.timeout_add(2200, lambda: (self.area.queue_draw(), False)[1])
             elif code in ("swap", "flip"):
                 # the new layout restarts this keyboard on its new screen: run it outside this process
                 try:
