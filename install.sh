@@ -13,9 +13,9 @@ put() { mkdir -p "$(dirname "$R$1")"; cat > "$R$1"; chmod "${2:-644}" "$R$1"; }
 # ship an older C `duo-touchpad` plus a duo-touchpad@.service that passes instance names
 # like `B-0`; installing this shell wrapper over it would break that service.
 TP=$R/usr/local/bin/duo-touchpad
-if [ -e "$TP" ] && ! head -n 4 "$TP" 2>/dev/null | grep -q 'control the laptop-style touchpad'; then
+if [ -e "$TP" ] && ! grep -qx '# hingeboard-duo-touchpad-wrapper' "$TP" 2>/dev/null; then
 	echo "refusing to overwrite existing $TP (not Hingeboard's wrapper)" >&2
-	echo "back it up or install the wrapper under another name and set HINGEBOARD_TOUCHPAD" >&2
+	echo "back it up, or install this wrapper under another name and set HINGEBOARD_TOUCHPAD" >&2
 	exit 1
 fi
 

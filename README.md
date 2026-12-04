@@ -83,8 +83,9 @@ Into a mounted root from another system: `ROOT=/mnt/root sh install.sh`. The ses
 processes when it switches sessions.
 
 `install.sh` refuses to overwrite an existing `/usr/local/bin/duo-touchpad` that is not this fork's shell
-wrapper (some matrix-duo images ship an older C binary and a `duo-touchpad@.service` under that name). Back up or
-remove that binary first, or install the wrapper under another name and set `HINGEBOARD_TOUCHPAD`.
+wrapper (some matrix-duo images ship an older C binary and a `duo-touchpad@.service` under that name). The
+installer stops before writing anything; back up or remove that binary first, use the `~/.local/bin` symlink, or
+install the wrapper manually under another name and set `HINGEBOARD_TOUCHPAD`.
 
 The programs go to `/usr/local/bin`; `install.sh` writes the small configuration files itself (uinput udev rule,
 app launcher, dock-watcher autostart, session entry, doas rule, labwc and LXQt settings). Repository contents:

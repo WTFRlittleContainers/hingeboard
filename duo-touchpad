@@ -1,4 +1,5 @@
 #!/bin/sh
+# hingeboard-duo-touchpad-wrapper
 # SPDX-License-Identifier: GPL-2.0-or-later
 # duo-touchpad — control the laptop-style touchpad on one panel.
 #
