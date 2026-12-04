@@ -9,6 +9,16 @@ R=${ROOT:-}; U=${HB_USER:-user}; S=$(dirname "$(readlink -f "$0")")
 DESKTOP=1; [ "$1" = --no-desktop ] && DESKTOP=0
 put() { mkdir -p "$(dirname "$R$1")"; cat > "$R$1"; chmod "${2:-644}" "$R$1"; }
 
+# Never replace a different program that already owns the name. Some matrix-duo images
+# ship an older C `duo-touchpad` plus a duo-touchpad@.service that passes instance names
+# like `B-0`; installing this shell wrapper over it would break that service.
+TP=$R/usr/local/bin/duo-touchpad
+if [ -e "$TP" ] && ! head -n 4 "$TP" 2>/dev/null | grep -q 'control the laptop-style touchpad'; then
+	echo "refusing to overwrite existing $TP (not Hingeboard's wrapper)" >&2
+	echo "back it up or install the wrapper under another name and set HINGEBOARD_TOUCHPAD" >&2
+	exit 1
+fi
+
 for f in hingeboard hingeboard-touchpad.py duo-touchpad duo-touchpad.py hingeboard-display-mode hingeboard-dictate.py hingeboard-dock-watch hingeboard-session; do
 	tr -d '\r' < "$S/$f" | put /usr/local/bin/$f 755
 done

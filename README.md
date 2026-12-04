@@ -18,8 +18,10 @@ matrix-duo image (niri on Fedora aarch64). The `matrix-duo` branch adds, on top 
   a long press starts the positional (absolute) mode instead. Orange = trackpad, purple = positional.
 - `duo-touchpad` / `duo-touchpad.py` — a trackpad that does not need iptsd: it reads the panel through
   `touchfilter-<output>` when present, honours the compositor's output transform (inverted, because the digitizer
-  is mounted opposite to the display), and supports relative and absolute modes, tap-drag, two-finger scroll,
-  right click on a two-finger tap and middle click on three.
+  is mounted opposite to the display), and supports relative and absolute modes. Relative mode is a laptop
+  trackpad (motion never presses a button; double tap + hold drags). Absolute mode is direct touch: a still tap
+  clicks, and a press + drag holds the left button from the initial touch point, with no double tap. Two-finger
+  scroll, right click on a two-finger tap, and middle click on three are shared by both modes.
 
 Everything else is upstream's. Device names, commands and rotations are environment variables
 (`HINGEBOARD_*`, `DUOTOUCH_*`), so nothing here is specific to one machine beyond the defaults.
@@ -35,9 +37,10 @@ Everything else is upstream's. Device names, commands and rotations are environm
   - Exit puts both screens back to phone mode.
 - **Display modes** (`hingeboard-display-mode keyboard|phone`): while the keyboard runs, the other screen becomes
   Phosh's primary display in landscape.
-- **Touchpad** (`hingeboard-touchpad.py`): grabs one screen's touchscreen and drives a virtual mouse.
-  - 1 finger: move, tap = click, tap + hold + move = drag. 2 fingers: tap = right click, move = scroll,
-    pinch = zoom.
+- **Touchpad** (`hingeboard-touchpad.py`, upstream): grabs one screen's touchscreen and drives a virtual mouse.
+  - 1 finger: move, tap = click. 2 fingers: tap = right click, move = scroll, pinch = zoom.
+  - On this fork the working path is `duo-touchpad` (above), which adds the mode-specific drag behavior; the
+    upstream script's `g["drag"]` flag is declared but never set in this copy.
 - **Laptop session** (`hingeboard-session desktop|phone`): switches the whole graphical session between Phosh and a
   labwc + LXQt desktop (keyboard on one screen, landscape desktop and touchpad on the other). The "Hingeboard"
   app launcher starts it; Exit on the keyboard comes back.
@@ -79,6 +82,10 @@ Into a mounted root from another system: `ROOT=/mnt/root sh install.sh`. The ses
 (postmarketOS's default); set `HB_USER=name` otherwise. `hingeboard-session` restarts tinydm and ends that user's
 processes when it switches sessions.
 
+`install.sh` refuses to overwrite an existing `/usr/local/bin/duo-touchpad` that is not this fork's shell
+wrapper (some matrix-duo images ship an older C binary and a `duo-touchpad@.service` under that name). Back up or
+remove that binary first, or install the wrapper under another name and set `HINGEBOARD_TOUCHPAD`.
+
 The programs go to `/usr/local/bin`; `install.sh` writes the small configuration files itself (uinput udev rule,
 app launcher, dock-watcher autostart, session entry, doas rule, labwc and LXQt settings). Repository contents:
 
@@ -86,6 +93,7 @@ app launcher, dock-watcher autostart, session entry, doas rule, labwc and LXQt s
 |---|---|
 | `hingeboard` | the keyboard (Python, GTK4 layer-shell) |
 | `hingeboard-touchpad.py` | touchscreen to touchpad |
+| `duo-touchpad`, `duo-touchpad.py` | the fork's relative/absolute touchpad and its control wrapper |
 | `hingeboard-display-mode` | phone / keyboard display layout (Phosh) |
 | `hingeboard-dictate.py` | offline dictation for the microphone key |
 | `hingeboard-dock-watch` | dock plugged in = keyboard mode |
@@ -110,6 +118,22 @@ Environment variables for `hingeboard` (defaults are the Surface Duo's):
 | `HINGEBOARD_DEBUG` | off | print every touch and its hit test |
 
 `hingeboard-touchpad.py --help` lists the touchpad's options (device, rotation, gain, zoom style).
+
+Environment variables for `duo-touchpad` (raw pixels are digitizer pixels; on the Duo 1 raw px is about
+0.063 mm):
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `DUOTOUCH_MODE` | `relative` | `relative` trackpad or `absolute` direct touch |
+| `DUOTOUCH_GAIN` | `1.0` | relative pointer speed, 1.0 = 1:1 physical distance |
+| `DUOTOUCH_ROTATE` | auto | force the digitizer rotation (`0`, `90`, `180`, `270`) |
+| `DUOTOUCH_TAP_MOVE` | `30` | maximum raw-px excursion still counted as a tap |
+| `DUOTOUCH_TAP_TIME` | `0.35` | maximum seconds a contact may last and still be a tap |
+| `DUOTOUCH_DOUBLE_GAP` | `0.50` | seconds between two taps that arms a relative-mode drag |
+| `DUOTOUCH_DRAG_SLOP` | `18` | raw-px movement that starts a relative-mode double-tap drag |
+
+`duo-touchpad start|stop|toggle|mode|rotate|status` controls it from a shell; the bar button uses the same
+wrapper.
 
 The laptop session treats `HINGEBOARD_OUTPUT` / `HINGEBOARD_OTHER` as screens A and B (the keyboard starts on A)
 and their touchscreens as `HINGEBOARD_KB_TOUCH` (default `IPTSD Virtual Touchscreen 045E:0C02`) and
