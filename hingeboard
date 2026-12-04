@@ -138,6 +138,7 @@ class App(Gtk.ApplicationWindow):
         super().__init__(application=app, title="Hingeboard")
         self.mode, self.desktop, self.latched, self.caps = os.environ.get("HINGEBOARD_MODE", "keys"), False, set(), False
         self.touch = {}                    # sequence -> pressed item
+        self.mouse_owner = {}              # bar mouse code -> the touch sequence holding it down
         self.stick = (0.0, 0.0)            # thumbstick deflection, -1..1 each (drawn as the knob position)
         self.sticks = {}                   # floating sticks: code -> deflection
         self.dpad = (0, 0)                 # D-pad hat x, y (-1, 0, 1)
@@ -551,6 +552,22 @@ class App(Gtk.ApplicationWindow):
         it = self.hit(*self.to_frame(px, py))
         if DEBUG: print("  frame", self.to_frame(px, py), "hit", it and it[:3], flush=True)
         if it:
+            if it[0] == "bar" and it[1] in ("lclick", "rclick"):
+                # Ghost contacts on the keyboard digitizer can appear while a
+                # finger is already holding a bar button. They used to send
+                # extra press/release pairs (and their release ended the real
+                # hold). Only the first sequence owns the button; ignore extras
+                # until that owner lifts.
+                code = it[1]
+                if code in self.mouse_owner:
+                    owner = self.mouse_owner[code]
+                    if owner in self.touch or (owner is None and None in self.touch):
+                        if DEBUG:
+                            print("  ignoring extra bar mouse contact", code, seq, flush=True)
+                        self.area.queue_draw()
+                        return
+                    self.mouse_owner.pop(code, None)   # owner vanished; allow a fresh press
+                self.mouse_owner[code] = seq
             if it[0] == "stickzone":                     # the stick's centre = where the thumb landed
                 fx, fy = self.to_frame(px, py); w, h0 = self.frame()
                 self.stick_origin = getattr(self, "stick_origin", None) or {}
@@ -565,7 +582,15 @@ class App(Gtk.ApplicationWindow):
         self.drag(it, *self.to_frame(px, py)); return True
     def t_end(self, seq):
         it = self.touch.pop(seq, None)
-        if it: self.release(it)
+        if it:
+            if it[0] == "bar" and it[1] in ("lclick", "rclick"):
+                # Only the owner may release it. An ignored ghost sequence must
+                # not end the button held by the real finger.
+                if self.mouse_owner.get(it[1]) == seq:
+                    self.mouse_owner.pop(it[1], None)
+                    self.release(it)
+            else:
+                self.release(it)
         self.area.queue_draw()
 
     # ---- RAW touch in the desktop session: labwc turned taps on the keyboard screen into pointer moves (the pointer
