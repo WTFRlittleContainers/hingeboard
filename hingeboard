@@ -78,7 +78,7 @@ PAD_COLORS = {K.BTN_SOUTH: (0.30, 0.68, 0.30), K.BTN_EAST: (0.82, 0.26, 0.24),  
               K.BTN_WEST: (0.22, 0.48, 0.86), K.BTN_NORTH: (0.90, 0.72, 0.15)}     # X blue, Y yellow
 # 2026-11-06: right click top LEFT (a mouse symbol, right button orange), a gamepad/keyboard SYMBOL in the
 # centre (one switch), Phone/Exit on the right
-BAR = [("", "lclick"), ("", "rclick"), ("", "mic"), ("", "touchpad"), ("", "hover"), ("", "toggle"), ("Exit", "exit")]   # Enter: the key on the keyboard
+BAR = [("", "hover"), ("", "lclick"), ("", "rclick"), ("", "mic"), ("", "touchpad"), ("", "toggle"), ("Exit", "exit")]   # hover leftmost: easiest to reach while the other hand is on the pad
 BAR_STATEFUL = ("lclick", "rclick", "hover")   # held controls that a ghost touch must not steal or release
 # enter beside the mic: say it, then send it (2026-11-06)
 # left + right mouse buttons (held while the finger is down: hold left + drag on the trackpad = select / move),
