@@ -13,17 +13,27 @@ Modes (DUOTOUCH_MODE=relative|absolute):
              mouse events: apps that ignore touch still get a pointer and a click in the
              right place
 
-Gestures, both modes:
+Gestures:
 
-  1 finger, move ............ pointer — motion alone never presses a button
-  1 finger, tap ............. left click
-  1 finger, double tap + hold ... drag (button held while moving)
-  2 fingers, drag ........... scroll
-  2 fingers, tap ............ right click
-  3 fingers, tap ............ middle click   (Blender: orbit)
+  relative mode
+    1 finger, move ............ pointer — motion alone never presses a button
+    1 finger, tap ............. left click
+    1 finger, double tap + hold ... drag (button held while moving)
+    2 fingers, drag ........... scroll
+    2 fingers, tap ............ right click
+    3 fingers, tap ............ middle click
 
-Dragging is also done the way a laptop does it: hold the Hingeboard bar's mouse-1 button
-with one finger and move on the pad with another — the button stays down while you move.
+  absolute mode
+    1 finger, tap ............. left click
+    1 finger, press + drag .... left button held from the initial touch point; release
+                                ends the drag without a click
+    2 fingers, drag ........... scroll
+    2 fingers, tap ............ right click
+    3 fingers, tap ............ middle click
+
+Dragging in relative mode is also done the way a laptop does it: hold the Hingeboard bar's
+mouse-1 button with one finger and move on the pad with another — the button stays down
+while you move.
 
 Environment (all optional except DUOTOUCH_DEVICE):
   DUOTOUCH_DEVICE        output name (DSI-2) or /dev/input/eventN
@@ -31,8 +41,12 @@ Environment (all optional except DUOTOUCH_DEVICE):
   DUOTOUCH_GAIN          pointer speed, 1.0 = 1:1 with physical distance
   DUOTOUCH_ROTATE        0|90|180|270 forces the panel rotation (default: from the
                          compositor, inverted for this digitizer)
+  DUOTOUCH_TAP_MOVE      raw px of maximum movement still counted as a tap (default 30)
+  DUOTOUCH_TAP_TIME      seconds a contact may last and still be a tap (default 0.35)
+  DUOTOUCH_DOUBLE_GAP    seconds between two taps that arms a tap-drag (default 0.50)
+  DUOTOUCH_DRAG_SLOP     raw px of movement that turns an armed contact into a drag
+                         (default 18)
   DUOTOUCH_OUTPUT_RECT   "x,y,w,h,scale[,transform]" when the compositor is not niri
-  DUOTOUCH_LAYOUT_SIZE   "w,h" of the whole output layout when the compositor is not niri
   DUOTOUCH_OVERVIEW_CMD  command that closes an overview the corner pin may open
                          (default "niri msg action close-overview", empty = never)
 
@@ -41,6 +55,7 @@ Stop with SIGTERM/Ctrl+C: the grab is released and the panel is a touchscreen ag
 import fcntl, json, os, select, signal, struct, subprocess, sys, threading, time
 
 EVIOCGRAB = 0x40044590
+EVIOCGABS = 0x80184540      # _IOR('E', 0x40 + abs, struct input_absinfo) = 6 * s32
 EV_FMT = struct.Struct('llHHi')
 EV_SYN, EV_KEY, EV_ABS, EV_REL = 0, 1, 3, 2
 SYN_REPORT = 0
@@ -50,11 +65,12 @@ ABS_MT_SLOT, ABS_MT_POSITION_X, ABS_MT_POSITION_Y, ABS_MT_TRACKING_ID = 0x2F, 0x
 UI_DEV_CREATE, UI_DEV_DESTROY = 0x5501, 0x5502
 UI_SET_EVBIT, UI_SET_KEYBIT, UI_SET_RELBIT = 0x40045564, 0x40045565, 0x40045566
 
-TAP_MOVE = 12        # raw px of movement still counted as a tap
-TAP_TIME = 0.30      # s
-DOUBLE_GAP = 0.35    # s between two taps that makes the second one a drag candidate
-CLICK_PX = 28.0      # logical px of two-finger travel per wheel click
-PIN = 40000          # REL units to slam the pointer into the top-left corner
+TAP_MOVE = float(os.environ.get('DUOTOUCH_TAP_MOVE', '30'))       # raw px
+TAP_TIME = float(os.environ.get('DUOTOUCH_TAP_TIME', '0.35'))     # s
+DOUBLE_GAP = float(os.environ.get('DUOTOUCH_DOUBLE_GAP', '0.50'))  # s
+DRAG_SLOP = float(os.environ.get('DUOTOUCH_DRAG_SLOP', '18'))     # raw px
+CLICK_PX = 28.0        # logical px of two-finger travel per wheel click
+PIN = 40000            # REL units to slam the pointer into the bottom-right corner
 DEBUG = bool(os.environ.get('DUOTOUCH_DEBUG'))
 
 
@@ -121,30 +137,26 @@ def output_rect(name):
     return {'x': 0, 'y': 0, 'w': 490, 'h': 654, 'scale': 2.75, 'transform': 'Normal'}
 
 
-EVIOCGABS = 0x80184540      # _IOR('E', 0x40 + abs, struct input_absinfo) = 6 * s32
+def focused_output():
+    """the focused output's name and logical rectangle, or None.
 
-
-def layout_bounds():
-    """the full logical size of the output layout (all outputs side by side)"""
+    The corner pin is clamped to the focused output, so that is the corner whose
+    coordinates are known after a pin. If the pad's output is not focused, using the
+    pad's own rectangle here would make `pos` wrong by the output offset.
+    """
     try:
-        out = subprocess.run(['niri', 'msg', '--json', 'outputs'], capture_output=True,
+        out = subprocess.run(['niri', 'msg', '--json', 'focused-output'], capture_output=True,
                              text=True, timeout=5).stdout
-        xs, ys = [], []
-        for info in json.loads(out).values():
-            lg = info.get('logical') or {}
-            if lg:
-                xs.append(lg.get('x', 0) + lg.get('width', 0))
-                ys.append(lg.get('y', 0) + lg.get('height', 0))
-        if xs:
-            return (max(xs), max(ys))
+        info = json.loads(out) or {}
+        lg = info.get('logical') or {}
+        if lg:
+            return {'name': info.get('name'), 'x': lg.get('x', 0), 'y': lg.get('y', 0),
+                    'w': lg.get('width', 490), 'h': lg.get('height', 654),
+                    'scale': lg.get('scale', 2.75),
+                    'transform': str(lg.get('transform', 'Normal'))}
     except (OSError, ValueError, subprocess.SubprocessError):
         pass
-    try:                                   # other compositors: DUOTOUCH_LAYOUT_SIZE="w,h"
-        w, h = (float(v) for v in os.environ['DUOTOUCH_LAYOUT_SIZE'].split(','))
-        return (w, h)
-    except (KeyError, ValueError):
-        r = output_rect(os.environ.get('DUOTOUCH_DEVICE', ''))
-        return (r['x'] + r['w'], r['y'] + r['h'])
+    return None
 
 
 def abs_max(fd, axis):
@@ -269,7 +281,7 @@ class Mouse:
         self.sync()
 
     def button(self, btn, down):
-        """hold or release a button (used by tap-drag)"""
+        """hold or release a button (used by tap-drag and absolute drag)"""
         if down and btn in self.held:
             return
         if not down and btn not in self.held:
@@ -290,12 +302,292 @@ class Mouse:
         os.close(self.fd)
 
 
+def centroid(points):
+    return (sum(p[0] for p in points) / len(points),
+            sum(p[1] for p in points) / len(points))
+
+
+class TouchpadCore:
+    """The gesture state machine, independent of evdev/uinput.
+
+    `frame(now, points)` receives the active contacts after each SYN. `points` are raw
+    digitizer coordinates, in slot order. `frame(now, [])` finalizes a gesture. `finish`
+    is also safe to call from BTN_TOUCH-up as a fallback; it is idempotent.
+    """
+
+    def __init__(self, mouse, mode, rect, w_raw, h_raw, speed=1.0, transform='Normal',
+                 tap_move=TAP_MOVE, tap_time=TAP_TIME, double_gap=DOUBLE_GAP,
+                 drag_slop=DRAG_SLOP, click_px=CLICK_PX,
+                 known_corner=None, close_overview=None, later=None,
+                 debug=False, logfn=None):
+        self.mouse = mouse
+        self.mode = mode
+        self.rect = dict(rect)
+        self.w_raw = float(w_raw)
+        self.h_raw = float(h_raw)
+        self.speed = float(speed)
+        self.transform = transform or 'Normal'
+        self.tap_move = float(tap_move)
+        self.tap_time = float(tap_time)
+        self.double_gap = float(double_gap)
+        self.drag_slop = float(drag_slop)
+        self.click_px = float(click_px)
+        self.known_corner = known_corner or self._default_corner
+        self.close_overview = close_overview or (lambda: None)
+        self.later = later or (lambda delay, fn: threading.Timer(delay, fn).start())
+        self.debug = debug
+        self.log = logfn or log
+        self.pos = [0.0, 0.0]
+        self.calibrated = False
+        self.last_tap = None
+        self._reset_gesture()
+
+    def _default_corner(self):
+        r = self.rect
+        return (r['x'] + r['w'] - 1, r['y'] + r['h'] - 1)
+
+    def _reset_gesture(self):
+        self.last_n = 0
+        self.gesture_max = 0
+        self.gesture_t0 = None
+        self.down = None
+        self.x_prev = self.y_prev = None
+        self.max_excursion = 0.0
+        self.drag_ready = False
+        self.dragging = False
+        self.last_two = None
+        self.acc_w = self.acc_h = 0.0
+        self.multi_start = None
+        self.multi_last = None
+        self.multi_tail = None
+        self.multi_moved = False
+        self.multi_max_excursion = 0.0
+
+    def pin(self):
+        """park the pointer in a corner we can compute from, then undo any gesture it opened"""
+        self.mouse.pin_corner()
+        self.pos[0], self.pos[1] = self.known_corner()
+        self.close_overview()
+        self.later(0.35, self.close_overview)   # the gesture may open after the pin
+        if self.debug:
+            self.log(f'pin -> {self.pos[0]:.1f},{self.pos[1]:.1f}')
+
+    def set_rect(self, rect, transform=None):
+        """re-read the output geometry; absolute mode has to find its position again."""
+        new = dict(rect)
+        new_t = transform or self.transform
+        changed = new != self.rect or new_t != self.transform
+        self.rect = new
+        self.transform = new_t
+        if changed and self.mode == 'absolute':
+            self.pin()
+            self.calibrated = True
+
+    def move_to(self, xr, yr):
+        """absolute: put the pointer under the finger, given the last known position."""
+        r = self.rect
+        lx, ly = to_logical(xr, yr, self.w_raw, self.h_raw, self.transform)
+        tx = r['x'] + lx / r['scale']
+        ty = r['y'] + ly / r['scale']
+        if self.debug:
+            self.log(f'to raw({xr},{yr}) logical({lx:.1f},{ly:.1f}) target({tx:.1f},{ty:.1f}) '
+                     f'from({self.pos[0]:.1f},{self.pos[1]:.1f})')
+        dx, dy = tx - self.pos[0], ty - self.pos[1]
+        if abs(dx) > 3000 or abs(dy) > 3000:   # drifted (another device moved it): re-pin
+            self.pin()
+            dx, dy = tx - self.pos[0], ty - self.pos[1]
+        self.mouse.move(dx, dy)
+        self.pos[0], self.pos[1] = tx, ty
+
+    def _start_single(self, now, x, y):
+        self.gesture_max = 1
+        self.gesture_t0 = now
+        self.down = (now, x, y)
+        self.x_prev, self.y_prev = x, y
+        self.max_excursion = 0.0
+        self.drag_ready = (self.last_tap is not None
+                           and (now - self.last_tap) < self.double_gap)
+        self.dragging = False
+        self.last_two = None
+        self.acc_w = self.acc_h = 0.0
+        self.multi_start = self.multi_last = None
+        self.multi_tail = None
+        self.multi_moved = False
+        self.multi_max_excursion = 0.0
+        if self.mode == 'absolute':
+            if not self.calibrated:
+                self.pin()             # the startup pin may have been dropped
+                self.calibrated = True
+            self.move_to(x, y)
+        if self.debug:
+            self.log(f'single down raw({x},{y}) drag_ready={self.drag_ready}')
+
+    def _move_single(self, now, x, y):
+        if self.down is None:
+            return
+        t0, x0, y0 = self.down
+        self.max_excursion = max(self.max_excursion, abs(x - x0), abs(y - y0))
+        if self.mode == 'absolute':
+            if not self.dragging:
+                # In direct-touch mode the tap tolerance is the drag threshold: a
+                # touch that stays inside it is a click, one that leaves it is a drag.
+                if self.max_excursion > self.tap_move:
+                    # Press while the pointer is still at the touch origin, then catch
+                    # up: the app sees a drag that starts where the finger landed.
+                    self.mouse.button(BTN_LEFT, True)
+                    self.dragging = True
+                    self.move_to(x, y)
+                # else: buffer the movement; the pointer stays at the origin
+            else:
+                self.move_to(x, y)
+        else:
+            if not self.dragging and self.drag_ready and self.max_excursion > self.drag_slop:
+                self.mouse.button(BTN_LEFT, True)   # tap, tap, hold, move = drag
+                self.dragging = True
+            dx, dy = rotate_delta(x - self.x_prev, y - self.y_prev, self.transform)
+            self.mouse.move(dx / self.rect['scale'] * self.speed,
+                            dy / self.rect['scale'] * self.speed)
+        self.x_prev, self.y_prev = x, y
+
+    def _start_multi(self, now, points, n):
+        if self.gesture_t0 is None:
+            self.gesture_t0 = now
+        prior_moved = (self.multi_moved if self.gesture_max >= 2 else
+                       self.gesture_max == 1 and self.max_excursion > self.tap_move)
+        self.gesture_max = max(self.gesture_max, n)
+        c = centroid(points)
+        self.multi_start = c
+        self.multi_last = c
+        self.multi_tail = None
+        self.multi_max_excursion = 0.0
+        self.multi_moved = bool(prior_moved)
+        self.acc_w = self.acc_h = 0.0
+        self.last_two = c if n == 2 else None
+        if self.dragging:                  # a second finger cancels a single-finger drag
+            self.mouse.button(BTN_LEFT, False)
+            self.dragging = False
+            self.multi_moved = True        # ... and this is not a two-finger tap
+        self.down = None
+        if self.debug:
+            self.log(f'multi start n={n} centroid=({c[0]:.1f},{c[1]:.1f})')
+
+    def _move_two(self, now, points):
+        c = centroid(points)
+        if self.multi_start is None or self.multi_last is None:
+            self.multi_start = self.multi_last = c
+            return
+        self.multi_max_excursion = max(self.multi_max_excursion,
+                                       abs(c[0] - self.multi_start[0]),
+                                       abs(c[1] - self.multi_start[1]))
+        dx, dy = rotate_delta(c[0] - self.multi_last[0], c[1] - self.multi_last[1],
+                              self.transform)
+        self.multi_last = c
+        self.acc_w += dx / self.rect['scale'] * self.speed
+        self.acc_h += dy / self.rect['scale'] * self.speed
+        wheel_v = wheel_h = 0
+        while abs(self.acc_w) >= self.click_px:
+            step = 1 if self.acc_w > 0 else -1
+            wheel_h += -step
+            self.acc_w -= step * self.click_px
+        while abs(self.acc_h) >= self.click_px:
+            step = 1 if self.acc_h > 0 else -1
+            wheel_v += step
+            self.acc_h -= step * self.click_px
+        if wheel_v or wheel_h:
+            self.mouse.scroll(wheel_v, wheel_h)
+            self.multi_moved = True
+        if self.multi_max_excursion > self.tap_move:
+            self.multi_moved = True
+
+    def _update_multi(self, now, points, n):
+        c = centroid(points)
+        if self.last_n < n:
+            # A finger joined: the centroid jumps. Start a new baseline, but keep any
+            # movement/scroll already seen so a two-finger scroll cannot become a tap.
+            self.multi_start = c
+            self.multi_last = c
+            self.multi_max_excursion = 0.0
+        else:
+            self.multi_last = c
+            if self.multi_start is not None:
+                self.multi_max_excursion = max(self.multi_max_excursion,
+                                               abs(c[0] - self.multi_start[0]),
+                                               abs(c[1] - self.multi_start[1]))
+        if self.multi_max_excursion > self.tap_move:
+            self.multi_moved = True
+        self.gesture_max = max(self.gesture_max, n)
+
+    def frame(self, now, points):
+        """process one SYN frame of active contacts (raw coordinates)."""
+        n = len(points)
+        if n == 0:
+            self.finish(now)
+            return
+        if self.gesture_max >= 2 and n < self.gesture_max:
+            # Fingers are lifting one at a time. Do not start a new single-finger
+            # gesture in the middle of a multi-finger one; a two-finger tap must still
+            # be a right click even when the lifts are not simultaneous. Movement of
+            # the remaining fingers cancels the tap.
+            c = centroid(points)
+            if self.multi_tail is None or self.multi_tail[0] != n:
+                self.multi_tail = (n, c)
+            elif max(abs(c[0] - self.multi_tail[1][0]),
+                     abs(c[1] - self.multi_tail[1][1])) > self.tap_move:
+                self.multi_moved = True
+            self.last_n = n
+            return
+        if n == 1:
+            x, y = points[0]
+            if self.last_n == 0:
+                self._start_single(now, x, y)
+            elif self.last_n == 1:
+                self._move_single(now, x, y)
+            else:
+                self.x_prev, self.y_prev = x, y
+            self.last_n = 1
+            return
+        if self.last_n < 2:
+            self._start_multi(now, points, n)
+        elif n == 2:
+            self._move_two(now, points)
+        else:
+            self._update_multi(now, points, n)
+        self.last_n = n
+
+    def finish(self, now):
+        """finalize the current gesture (all contacts up). Safe to call twice."""
+        if self.gesture_max == 0:
+            return
+        duration = now - (self.gesture_t0 if self.gesture_t0 is not None else now)
+        if self.gesture_max == 1:
+            if self.dragging:
+                self.mouse.button(BTN_LEFT, False)      # end the drag; no click
+                self.last_tap = None
+            elif (self.down is not None and duration <= self.tap_time
+                  and self.max_excursion <= self.tap_move):
+                self.mouse.click(BTN_LEFT)              # a tap, or the 2nd tap of a double tap
+                self.last_tap = now
+            else:
+                self.last_tap = None
+        elif self.gesture_max == 2:
+            if not self.multi_moved and duration <= self.tap_time:
+                self.mouse.click(BTN_RIGHT)
+            self.last_tap = None
+        else:
+            if not self.multi_moved and duration <= self.tap_time:
+                self.mouse.click(BTN_MIDDLE)
+            self.last_tap = None
+        if self.debug:
+            self.log(f'finish max={self.gesture_max} dur={duration:.2f} '
+                     f'moved={self.max_excursion:.0f} multi_moved={self.multi_moved}')
+        self._reset_gesture()
+
+
 def main():
     target = os.environ.get('DUOTOUCH_DEVICE', '')
     if not target:
         sys.exit('set DUOTOUCH_DEVICE to the output to use (e.g. DSI-2), '
                  'or to a /dev/input/eventN node directly')
-    scale = float(os.environ.get('DUOTOUCH_SCALE', '2.75'))
     speed = float(os.environ.get('DUOTOUCH_GAIN', '1.0'))
     mode = os.environ.get('DUOTOUCH_MODE', 'relative')
     rot = os.environ.get('DUOTOUCH_ROTATE', '')        # '0'|'90'|'180'|'270' overrides niri's transform
@@ -304,31 +596,10 @@ def main():
     fcntl.ioctl(dev, EVIOCGRAB, 1)
     mouse = Mouse()
 
-    state = {'rect': output_rect(target), 'w_raw': abs_max(dev, 0) or 1350,
-             'h_raw': abs_max(dev, 1) or 1800, 'bounds': layout_bounds()}
-    pos = [0.0, 0.0]
-    calib = [False]        # absolute mode: the first contact re-pins, in case the startup pin was dropped
+    rect = output_rect(target)
+    state = {'rect': rect}
 
-    def pin():
-        """park the pointer in a corner we can compute from, then undo any gesture it opened"""
-        mouse.pin_corner()
-        r = state['rect']                      # niri keeps the pointer inside the focused
-        pos[0] = r['x'] + r['w'] - 1           # output, so that is the corner the pin reaches
-        pos[1] = r['y'] + r['h'] - 1
-        close_overview()
-        threading.Timer(0.35, close_overview).start()   # the gesture may open after the pin
-
-    def refresh():
-        """re-read the output geometry: rotation and size change when the panel folds"""
-        r = output_rect(target)
-        if r != state['rect']:
-            state['rect'] = r
-            state['bounds'] = layout_bounds()
-            if mode == 'absolute':
-                pin()                          # the pointer's position is unknown again
-        return state['rect']
-
-    def rotation():
+    def rotation_for(r):
         """the rotation the digitizer actually needs.
 
         DUOTOUCH_ROTATE=0|90|180|270 forces it; `auto` derives it from niri's output
@@ -340,48 +611,53 @@ def main():
         """
         if rot in ('0', '90', '180', '270'):
             return 'Normal' if rot == '0' else rot
-        t = state['rect']['transform']
-        return {'90': '270', '270': '90'}.get(t, t)
+        t = r['transform']
+        return {'90': '270', '270': '90'}.get(t, t) or 'Normal'
+
+    def known_corner():
+        """the corner the +40000 pin reaches: the focused output's bottom-right."""
+        fr = focused_output()
+        if fr:
+            if fr['name'] and fr['name'] != target:
+                log(f'pin: focused output {fr["name"]} != {target}; '
+                    f'using {fr["name"]}\'s corner')
+            r = fr
+        else:
+            r = state['rect']
+        return (r['x'] + r['w'] - 1, r['y'] + r['h'] - 1)
+
+    core = TouchpadCore(
+        mouse, mode, rect, abs_max(dev, 0) or 1350, abs_max(dev, 1) or 1800,
+        speed=speed, transform=rotation_for(rect), known_corner=known_corner,
+        close_overview=close_overview,
+        later=lambda delay, fn: threading.Timer(delay, fn).start(),
+        debug=DEBUG, logfn=log)
+
+    def refresh():
+        """re-read the output geometry: rotation and size change when the panel folds."""
+        r = output_rect(target)
+        state['rect'] = r
+        core.set_rect(r, rotation_for(r))
 
     if mode == 'absolute':
         time.sleep(0.8)                        # let the compositor pick up the new device
-        pin()                                  # known start: the layout's bottom-right corner
-        r = state['rect']
+        core.pin()                             # known start: the focused corner
+        time.sleep(0.2)
+        core.pin()                             # a second pin covers a device that appeared late
+        core.calibrated = True
+        r = core.rect
         log(f'touchpad on {node} ({target}) ABSOLUTE {r["w"]}x{r["h"]} at x={r["x"]}, '
-            f'transform {rotation()}{" (forced)" if rot else ""}')
+            f'transform {core.transform}{" (forced)" if rot else ""}')
     else:
-        log(f'touchpad on {node} ({target}) relative, scale {scale} gain {speed}, '
-            f'transform {rotation()}{" (forced)" if rot else ""}')
-
-    def move_to(xr, yr):
-        """absolute: put the pointer under the finger, given the last known position"""
-        r = state['rect']
-        lx, ly = to_logical(xr, yr, state['w_raw'], state['h_raw'], rotation())
-        tx = r['x'] + lx / r['scale']
-        ty = r['y'] + ly / r['scale']
-        if DEBUG:
-            log(f'to raw({xr},{yr}) logical({lx:.1f},{ly:.1f}) target({tx:.1f},{ty:.1f}) '
-                f'from({pos[0]:.1f},{pos[1]:.1f})')
-        dx, dy = tx - pos[0], ty - pos[1]
-        if abs(dx) > 3000 or abs(dy) > 3000:   # drifted (another device moved it): re-pin
-            pin()
-            dx, dy = tx - pos[0], ty - pos[1]
-        mouse.move(dx, dy)
-        pos[0], pos[1] = tx, ty
+        log(f'touchpad on {node} ({target}) relative, scale {rect["scale"]} gain {speed}, '
+            f'transform {core.transform}{" (forced)" if rot else ""}')
+    log(f'thresholds tap_move={core.tap_move:.0f}px tap_time={core.tap_time:.2f}s '
+        f'double_gap={core.double_gap:.2f}s drag_slop={core.drag_slop:.0f}px')
 
     slots = {}            # slot -> [x, y, tracking_id]
     slot = 0
-    down = None           # (t0, x, y) of a single-finger contact
-    last_n = 0
-    tap_candidate = None  # (t0, fingers)
-    last_two = None       # centroid of two fingers
-    acc_w = acc_h = 0.0
-    x_prev = y_prev = 0
     last_pos = [None, None]   # last raw position seen, used to seed a new contact
     last_refresh = [0.0]
-    last_tap = [0.0]          # when the last single-finger tap completed
-    drag_ready = [False]      # this contact is the second tap of a double tap
-    dragging = [False]        # ... and it has turned into a held left button drag
     stopping = {'v': False}
 
     def stop(*_):
@@ -424,106 +700,19 @@ def main():
                         slots[slot][1] = val
                 elif typ == EV_SYN and code == SYN_REPORT:
                     known = [s for s in slots.values() if s[0] is not None and s[1] is not None]
-                    n = len(known)
                     pts = [tuple(s[:2]) for s in known]
-                    if DEBUG:
-                        log(f'frame n={n} pts={pts}')
                     now = time.time()
-                    if n == 1:
-                        x, y = pts[0]
-                        if last_n != 1 or down is None:     # fresh contact (or lifted from 2+)
-                            down = (now, x, y)
-                            tap_candidate = (now, 1)
-                            drag_ready[0] = (now - last_tap[0]) < DOUBLE_GAP   # second tap
-                            dragging[0] = False
-                            refresh()
-                            if mode == 'absolute':
-                                if not calib[0]:
-                                    pin()             # the startup pin may have been dropped
-                                    calib[0] = True
-                                move_to(x, y)
-                        else:
-                            t0, x0, y0 = down
-                            if drag_ready[0] and not dragging[0] and \
-                                    max(abs(x - x0), abs(y - y0)) > TAP_MOVE:
-                                mouse.button(BTN_LEFT, True)     # tap, tap, hold, move = drag
-                                dragging[0] = True
-                            if mode == 'absolute':
-                                move_to(x, y)
-                            else:
-                                dx, dy = rotate_delta(x - x_prev, y - y_prev, rotation())
-                                mouse.move(dx / state['rect']['scale'] * speed,
-                                           dy / state['rect']['scale'] * speed)
-                        x_prev, y_prev = x, y
-                        last_two = None
-                    elif n == 2:
-                        cx = sum(p[0] for p in pts) / 2.0
-                        cy = sum(p[1] for p in pts) / 2.0
-                        if last_two is None:
-                            last_two = (cx, cy)
-                            tap_candidate = (now, 2)
-                        else:
-                            cdx, cdy = rotate_delta(cx - last_two[0], cy - last_two[1],
-                                                    rotation())
-                            acc_w += cdx / state['rect']['scale'] * speed
-                            acc_h += cdy / state['rect']['scale'] * speed
-                            last_two = (cx, cy)
-                            wheel_v = wheel_h = 0
-                            while abs(acc_w) >= CLICK_PX:
-                                step = 1 if acc_w > 0 else -1
-                                wheel_h += -step
-                                acc_w -= step * CLICK_PX
-                            while abs(acc_h) >= CLICK_PX:
-                                step = 1 if acc_h > 0 else -1
-                                wheel_v += step
-                                acc_h -= step * CLICK_PX
-                            if wheel_v or wheel_h:
-                                mouse.scroll(wheel_v, wheel_h)
-                        if dragging[0]:
-                            mouse.button(BTN_LEFT, False)
-                            dragging[0] = False
-                        down = None
-                    else:
-                        if dragging[0]:
-                            mouse.button(BTN_LEFT, False)
-                            dragging[0] = False
-                        down = None
-                        last_two = None
-                        if n >= 3:
-                            tap_candidate = (now, 3)
-                    last_n = n
+                    if DEBUG:
+                        log(f'frame n={len(pts)} pts={pts}')
+                    core.frame(now, pts)
                 elif typ == EV_KEY and code == 0x14A and val == 0:
-                    # touch lifted (BTN_TOUCH up): a short, still contact is a click
-                    if down is not None:
-                        t0, x0, y0 = down
-                        held = time.time() - t0
-                        moved = max(abs(x_prev - x0), abs(y_prev - y0))
-                        if dragging[0]:
-                            mouse.button(BTN_LEFT, False)          # end the tap-drag
-                            last_tap[0] = 0.0
-                        elif held < TAP_TIME and moved <= TAP_MOVE:
-                            mouse.click(BTN_LEFT)                  # a tap, or the 2nd tap of a double tap
-                            last_tap[0] = time.time()
-                        else:
-                            last_tap[0] = 0.0
-                        down = None
-                        dragging[0] = False
-                        drag_ready[0] = False
-                    elif tap_candidate:
-                        t0, nf = tap_candidate
-                        if time.time() - t0 < TAP_TIME:
-                            if nf == 2:
-                                mouse.click(BTN_RIGHT)
-                            elif nf == 3:
-                                mouse.click(BTN_MIDDLE)
-                        last_tap[0] = 0.0
-                        tap_candidate = None
-                        last_two = None
-                        acc_w = acc_h = 0.0
+                    # Fallback only: normally the SYN with zero contacts finalizes first.
+                    core.finish(time.time())
     finally:
         mouse.close()
         os.close(dev)
         log('touchpad released')
 
 
-main()
+if __name__ == '__main__':
+    main()
