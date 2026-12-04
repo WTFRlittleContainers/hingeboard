@@ -705,9 +705,6 @@ def main():
                     if DEBUG:
                         log(f'frame n={len(pts)} pts={pts}')
                     core.frame(now, pts)
-                elif typ == EV_KEY and code == 0x14A and val == 0:
-                    # Fallback only: normally the SYN with zero contacts finalizes first.
-                    core.finish(time.time())
     finally:
         mouse.close()
         os.close(dev)
