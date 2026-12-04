@@ -312,7 +312,7 @@ class TouchpadCore:
 
     `frame(now, points)` receives the active contacts after each SYN. `points` are raw
     digitizer coordinates, in slot order. `frame(now, [])` finalizes a gesture. `finish`
-    is also safe to call from BTN_TOUCH-up as a fallback; it is idempotent.
+    is idempotent if it is called twice.
     """
 
     def __init__(self, mouse, mode, rect, w_raw, h_raw, speed=1.0, transform='Normal',

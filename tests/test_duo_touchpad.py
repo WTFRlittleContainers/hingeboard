@@ -111,10 +111,10 @@ class TapTests(unittest.TestCase):
         core.frame(0.10, [])
         self.assertEqual(len(clicks(mouse)), 1)
 
-    def test_touch_up_fallback_clicks(self):
+    def test_finish_without_empty_frame_clicks(self):
         core, mouse = make_core()
         core.frame(0.00, [(500, 500)])
-        core.finish(0.10)                  # BTN_TOUCH up may arrive before the SYN
+        core.finish(0.10)                  # finish is a public, idempotent API
         core.frame(0.10, [])
         self.assertEqual(len(clicks(mouse)), 1)
 
