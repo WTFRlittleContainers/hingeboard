@@ -212,6 +212,24 @@ class AbsoluteTests(unittest.TestCase):
         self.assertFalse(clicks(mouse))
         self.assertTrue(buttons(mouse))
 
+    def test_absolute_two_finger_tap_moves_to_centroid(self):
+        core, mouse = self.make_absolute()
+        mouse.events.clear()
+        core.frame(0.00, [(500, 500), (600, 500)])
+        core.frame(0.10, [])
+        self.assertTrue([e for e in mouse.events if e[0] == 'move'])
+        self.assertEqual(len(clicks(mouse, BTN_RIGHT)), 1)
+
+    def test_cancel_releases_drag_without_click(self):
+        core, mouse = self.make_absolute()
+        core.frame(0.00, [(500, 500)])
+        core.frame(0.10, [(540, 500)])      # drag starts
+        core.cancel()
+        core.frame(0.20, [])
+        self.assertFalse(clicks(mouse))
+        self.assertEqual(buttons(mouse), [('button', BTN_LEFT, True),
+                                          ('button', BTN_LEFT, False)])
+
     def test_absolute_press_drag_starts_at_origin(self):
         core, mouse = self.make_absolute()
         core.frame(0.00, [(500, 500)])
@@ -313,6 +331,21 @@ class MultiFingerTests(unittest.TestCase):
         self.assertFalse(clicks(mouse, BTN_LEFT))
         self.assertEqual(buttons(mouse), [('button', BTN_LEFT, True),
                                           ('button', BTN_LEFT, False)])
+
+
+class TransformTests(unittest.TestCase):
+    def test_to_logical_normal(self):
+        self.assertEqual(tp.to_logical(100, 200, 1350, 1800, 'Normal'), (100, 200))
+
+    def test_to_logical_90(self):
+        self.assertEqual(tp.to_logical(100, 200, 1350, 1800, '90'), (200, 1250))
+
+    def test_to_logical_270(self):
+        self.assertEqual(tp.to_logical(100, 200, 1350, 1800, '270'), (1600, 100))
+
+    def test_rotate_delta(self):
+        self.assertEqual(tp.rotate_delta(10, 0, '90'), (0, -10))
+        self.assertEqual(tp.rotate_delta(10, 0, '270'), (0, 10))
 
 
 class ThresholdTests(unittest.TestCase):

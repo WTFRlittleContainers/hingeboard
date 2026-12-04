@@ -47,6 +47,7 @@ Environment (all optional except DUOTOUCH_DEVICE):
   DUOTOUCH_DRAG_SLOP     raw px of movement that turns an armed contact into a drag
                          (default 30)
   DUOTOUCH_OUTPUT_RECT   "x,y,w,h,scale[,transform]" when the compositor is not niri
+  DUOTOUCH_LAYOUT_SIZE   "w,h" of the whole output layout when the compositor is not niri
   DUOTOUCH_OVERVIEW_CMD  command that closes an overview the corner pin may open
                          (default "niri msg action close-overview", empty = never)
 
@@ -59,6 +60,7 @@ EVIOCGABS = 0x80184540      # _IOR('E', 0x40 + abs, struct input_absinfo) = 6 * 
 EV_FMT = struct.Struct('llHHi')
 EV_SYN, EV_KEY, EV_ABS, EV_REL = 0, 1, 3, 2
 SYN_REPORT = 0
+SYN_DROPPED = 3
 BTN_LEFT, BTN_RIGHT, BTN_MIDDLE = 0x110, 0x111, 0x112
 REL_X, REL_Y, REL_WHEEL, REL_HWHEEL = 0, 1, 8, 6
 ABS_MT_SLOT, ABS_MT_POSITION_X, ABS_MT_POSITION_Y, ABS_MT_TRACKING_ID = 0x2F, 0x35, 0x36, 0x39
@@ -71,7 +73,7 @@ DOUBLE_GAP = float(os.environ.get('DUOTOUCH_DOUBLE_GAP', '0.50'))  # s
 DRAG_SLOP = float(os.environ.get('DUOTOUCH_DRAG_SLOP', '30'))     # raw px
 CLICK_PX = 28.0        # logical px of two-finger travel per wheel click
 PIN = 40000            # REL units to slam the pointer into the bottom-right corner
-DEBUG = bool(os.environ.get('DUOTOUCH_DEBUG'))
+DEBUG = os.environ.get('DUOTOUCH_DEBUG', '').strip().lower() not in ('', '0', 'false', 'no', 'off')
 
 
 def log(*a):
@@ -157,6 +159,29 @@ def focused_output():
     except (OSError, ValueError, subprocess.SubprocessError):
         pass
     return None
+
+
+def layout_bounds():
+    """the full logical size of the output layout (all outputs side by side)."""
+    try:
+        out = subprocess.run(['niri', 'msg', '--json', 'outputs'], capture_output=True,
+                             text=True, timeout=5).stdout
+        xs, ys = [], []
+        for info in json.loads(out).values():
+            lg = info.get('logical') or {}
+            if lg:
+                xs.append(lg.get('x', 0) + lg.get('width', 0))
+                ys.append(lg.get('y', 0) + lg.get('height', 0))
+        if xs:
+            return (max(xs), max(ys))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    try:                                   # other compositors: DUOTOUCH_LAYOUT_SIZE="w,h"
+        w, h = (float(v) for v in os.environ['DUOTOUCH_LAYOUT_SIZE'].split(','))
+        return (w, h)
+    except (KeyError, ValueError):
+        r = output_rect(os.environ.get('DUOTOUCH_DEVICE', ''))
+        return (r['x'] + r['w'], r['y'] + r['h'])
 
 
 def abs_max(fd, axis):
@@ -355,7 +380,6 @@ class TouchpadCore:
         self.max_excursion = 0.0
         self.drag_ready = False
         self.dragging = False
-        self.last_two = None
         self.acc_w = self.acc_h = 0.0
         self.multi_start = None
         self.multi_last = None
@@ -408,7 +432,6 @@ class TouchpadCore:
         self.drag_ready = (self.last_tap is not None
                            and (now - self.last_tap) < self.double_gap)
         self.dragging = False
-        self.last_two = None
         self.acc_w = self.acc_h = 0.0
         self.multi_start = self.multi_last = None
         self.multi_tail = None
@@ -462,12 +485,18 @@ class TouchpadCore:
         self.multi_max_excursion = 0.0
         self.multi_moved = bool(prior_moved)
         self.acc_w = self.acc_h = 0.0
-        self.last_two = c if n == 2 else None
         if self.dragging:                  # a second finger cancels a single-finger drag
             self.mouse.button(BTN_LEFT, False)
             self.dragging = False
             self.multi_moved = True        # ... and this is not a two-finger tap
         self.down = None
+        if self.mode == 'absolute':
+            # A multi-finger tap should click under the fingers, not at the last
+            # single-touch position.
+            if not self.calibrated:
+                self.pin()
+                self.calibrated = True
+            self.move_to(c[0], c[1])
         if self.debug:
             self.log(f'multi start n={n} centroid=({c[0]:.1f},{c[1]:.1f})')
 
@@ -527,7 +556,8 @@ class TouchpadCore:
             # Fingers are lifting one at a time. Do not start a new single-finger
             # gesture in the middle of a multi-finger one; a two-finger tap must still
             # be a right click even when the lifts are not simultaneous. Movement of
-            # the remaining fingers cancels the tap.
+            # the remaining fingers cancels the tap. A three-finger gesture does not
+            # become a two-finger scroll after a lift; it ends when all fingers are up.
             c = centroid(points)
             if self.multi_tail is None or self.multi_tail[0] != n:
                 self.multi_tail = (n, c)
@@ -542,8 +572,6 @@ class TouchpadCore:
                 self._start_single(now, x, y)
             elif self.last_n == 1:
                 self._move_single(now, x, y)
-            else:
-                self.x_prev, self.y_prev = x, y
             self.last_n = 1
             return
         if self.last_n < 2:
@@ -553,6 +581,15 @@ class TouchpadCore:
         else:
             self._update_multi(now, points, n)
         self.last_n = n
+
+    def cancel(self):
+        """drop the current gesture without clicking (e.g. SYN_DROPPED)."""
+        if self.dragging:
+            self.mouse.button(BTN_LEFT, False)
+        self._reset_gesture()
+        self.last_tap = None
+        if self.debug:
+            self.log('gesture cancelled')
 
     def finish(self, now):
         """finalize the current gesture (all contacts up). Safe to call twice."""
@@ -597,7 +634,6 @@ def main():
     mouse = Mouse()
 
     rect = output_rect(target)
-    state = {'rect': rect}
 
     def rotation_for(r):
         """the rotation the digitizer actually needs.
@@ -618,16 +654,22 @@ def main():
         """the corner the +40000 pin reaches: the focused output's bottom-right."""
         fr = focused_output()
         if fr:
-            if fr['name'] and fr['name'] != target:
+            if (fr['name'] and not target.startswith('/dev/')
+                    and fr['name'] != target):
                 log(f'pin: focused output {fr["name"]} != {target}; '
                     f'using {fr["name"]}\'s corner')
-            r = fr
-        else:
-            r = state['rect']
-        return (r['x'] + r['w'] - 1, r['y'] + r['h'] - 1)
+            return (fr['x'] + fr['w'] - 1, fr['y'] + fr['h'] - 1)
+        # Without niri there is no focused-output query. The pin lands at the
+        # compositor's clamp corner; the closest documented equivalent is the
+        # whole-layout bottom-right. DUOTOUCH_LAYOUT_SIZE supplies it.
+        w, h = layout_bounds()
+        log(f'pin: no focused output; assuming layout corner {w:.0f},{h:.0f}')
+        return (w - 1, h - 1)
 
     core = TouchpadCore(
-        mouse, mode, rect, abs_max(dev, 0) or 1350, abs_max(dev, 1) or 1800,
+        mouse, mode, rect,
+        abs_max(dev, ABS_MT_POSITION_X) or abs_max(dev, 0) or 1350,
+        abs_max(dev, ABS_MT_POSITION_Y) or abs_max(dev, 1) or 1800,
         speed=speed, transform=rotation_for(rect), known_corner=known_corner,
         close_overview=close_overview,
         later=lambda delay, fn: threading.Timer(delay, fn).start(),
@@ -636,15 +678,14 @@ def main():
     def refresh():
         """re-read the output geometry: rotation and size change when the panel folds."""
         r = output_rect(target)
-        state['rect'] = r
         core.set_rect(r, rotation_for(r))
 
     if mode == 'absolute':
         time.sleep(0.8)                        # let the compositor pick up the new device
         core.pin()                             # known start: the focused corner
-        time.sleep(0.2)
-        core.pin()                             # a second pin covers a device that appeared late
-        core.calibrated = True
+        # Leave calibrated=False: the first contact pins again. That is the only
+        # recovery if the compositor dropped the startup pin because the uinput
+        # device had not appeared yet. It costs one corner hop on the first touch.
         r = core.rect
         log(f'touchpad on {node} ({target}) ABSOLUTE {r["w"]}x{r["h"]} at x={r["x"]}, '
             f'transform {core.transform}{" (forced)" if rot else ""}')
@@ -656,7 +697,7 @@ def main():
 
     slots = {}            # slot -> [x, y, tracking_id]
     slot = 0
-    last_pos = [None, None]   # last raw position seen, used to seed a new contact
+    last_pos = {}             # slot -> [x, y], used to seed a re-used contact
     last_refresh = [0.0]
     stopping = {'v': False}
 
@@ -669,8 +710,8 @@ def main():
         while not stopping['v']:
             r, _, _ = select.select([dev], [], [], 0.25)
             if not r:
-                if time.time() - last_refresh[0] > 2.0:   # the panel may have folded
-                    last_refresh[0] = time.time()
+                if time.monotonic() - last_refresh[0] > 2.0:   # the panel may have folded
+                    last_refresh[0] = time.monotonic()
                     refresh()
                 continue
             try:
@@ -683,25 +724,34 @@ def main():
                     slot = val
                 elif typ == EV_ABS and code == ABS_MT_TRACKING_ID:
                     if val >= 0:
-                        # seed from the last position seen: a frame may carry only the axis
-                        # that changed, and the first frame may carry no position at all
-                        sx = last_pos[0] if last_pos[0] is not None else abs_value(dev, ABS_MT_POSITION_X)
-                        sy = last_pos[1] if last_pos[1] is not None else abs_value(dev, ABS_MT_POSITION_Y)
+                        # seed from this slot's last position: a frame may carry only the
+                        # axis that changed, and the first frame may carry no position
+                        lp = last_pos.get(slot) or [None, None]
+                        sx = lp[0] if lp[0] is not None else abs_value(dev, ABS_MT_POSITION_X)
+                        sy = lp[1] if lp[1] is not None else abs_value(dev, ABS_MT_POSITION_Y)
                         slots[slot] = [sx, sy, val]
                     else:
                         slots.pop(slot, None)
                 elif typ == EV_ABS and code == ABS_MT_POSITION_X:
-                    last_pos[0] = val
+                    last_pos.setdefault(slot, [None, None])[0] = val
                     if slot in slots:
                         slots[slot][0] = val
                 elif typ == EV_ABS and code == ABS_MT_POSITION_Y:
-                    last_pos[1] = val
+                    last_pos.setdefault(slot, [None, None])[1] = val
                     if slot in slots:
                         slots[slot][1] = val
+                elif typ == EV_SYN and code == SYN_DROPPED:
+                    # The kernel dropped events: a contact may be gone without a
+                    # tracking-id removal. Do not leave a button held or a gesture
+                    # half-open; start clean on the next frame.
+                    core.cancel()
+                    slots.clear()
+                    last_pos.clear()
+                    log('SYN_DROPPED; cleared contacts')
                 elif typ == EV_SYN and code == SYN_REPORT:
                     known = [s for s in slots.values() if s[0] is not None and s[1] is not None]
                     pts = [tuple(s[:2]) for s in known]
-                    now = time.time()
+                    now = time.monotonic()
                     if DEBUG:
                         log(f'frame n={len(pts)} pts={pts}')
                     core.frame(now, pts)
