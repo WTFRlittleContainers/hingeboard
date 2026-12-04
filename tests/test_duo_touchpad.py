@@ -50,7 +50,7 @@ def make_core(mode='relative', **kwargs):
     rect = {'x': 0, 'y': 0, 'w': 720, 'h': 540, 'scale': 2.5, 'transform': 'Normal'}
     defaults = dict(
         speed=1.0, transform='Normal',
-        tap_move=30, tap_time=0.35, double_gap=0.50, drag_slop=18,
+        tap_move=30, tap_time=0.35, double_gap=0.50, drag_slop=30,
         known_corner=lambda: (719, 539),
         close_overview=lambda: None,
         later=lambda delay, fn: None,
@@ -149,6 +149,15 @@ class DoubleTapDragTests(unittest.TestCase):
         self.first_tap(core)
         core.frame(0.30, [(500, 500)])
         core.frame(0.35, [])
+        self.assertEqual(len(clicks(mouse)), 2)
+        self.assertFalse(buttons(mouse))
+
+    def test_second_tap_with_wobble_is_double_click(self):
+        core, mouse = make_core()
+        self.first_tap(core)
+        core.frame(0.30, [(500, 500)])
+        core.frame(0.35, [(525, 500)])      # 25 px < drag_slop 30
+        core.frame(0.40, [])
         self.assertEqual(len(clicks(mouse)), 2)
         self.assertFalse(buttons(mouse))
 

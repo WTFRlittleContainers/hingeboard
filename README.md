@@ -130,7 +130,7 @@ Environment variables for `duo-touchpad` (raw pixels are digitizer pixels; on th
 | `DUOTOUCH_TAP_MOVE` | `30` | maximum raw-px excursion still counted as a tap |
 | `DUOTOUCH_TAP_TIME` | `0.35` | maximum seconds a contact may last and still be a tap |
 | `DUOTOUCH_DOUBLE_GAP` | `0.50` | seconds between two taps that arms a relative-mode drag |
-| `DUOTOUCH_DRAG_SLOP` | `18` | raw-px movement that starts a relative-mode double-tap drag |
+| `DUOTOUCH_DRAG_SLOP` | `30` | raw-px movement that starts a relative-mode double-tap drag |
 
 `duo-touchpad start|stop|toggle|mode|rotate|status` controls it from a shell; the bar button uses the same
 wrapper.

@@ -45,7 +45,7 @@ Environment (all optional except DUOTOUCH_DEVICE):
   DUOTOUCH_TAP_TIME      seconds a contact may last and still be a tap (default 0.35)
   DUOTOUCH_DOUBLE_GAP    seconds between two taps that arms a tap-drag (default 0.50)
   DUOTOUCH_DRAG_SLOP     raw px of movement that turns an armed contact into a drag
-                         (default 18)
+                         (default 30)
   DUOTOUCH_OUTPUT_RECT   "x,y,w,h,scale[,transform]" when the compositor is not niri
   DUOTOUCH_OVERVIEW_CMD  command that closes an overview the corner pin may open
                          (default "niri msg action close-overview", empty = never)
@@ -68,7 +68,7 @@ UI_SET_EVBIT, UI_SET_KEYBIT, UI_SET_RELBIT = 0x40045564, 0x40045565, 0x40045566
 TAP_MOVE = float(os.environ.get('DUOTOUCH_TAP_MOVE', '30'))       # raw px
 TAP_TIME = float(os.environ.get('DUOTOUCH_TAP_TIME', '0.35'))     # s
 DOUBLE_GAP = float(os.environ.get('DUOTOUCH_DOUBLE_GAP', '0.50'))  # s
-DRAG_SLOP = float(os.environ.get('DUOTOUCH_DRAG_SLOP', '18'))     # raw px
+DRAG_SLOP = float(os.environ.get('DUOTOUCH_DRAG_SLOP', '30'))     # raw px
 CLICK_PX = 28.0        # logical px of two-finger travel per wheel click
 PIN = 40000            # REL units to slam the pointer into the bottom-right corner
 DEBUG = bool(os.environ.get('DUOTOUCH_DEBUG'))
