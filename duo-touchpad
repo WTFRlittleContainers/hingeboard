@@ -56,7 +56,7 @@ start() {
     echo "touchpad on $DEV, $MODE, rotation $ROT (pid $(cat "$PIDF")) — log: $LOG"
     if [ "$MODE" = absolute ]; then note "absolute — direct touch"; fi
   else
-    echo "touchpad failed to start:"; tail -3 "$LOG" 2>/dev/null; rm -f "$PIDF"
+    echo "touchpad failed to start:"; tail -3 "$LOG" 2>/dev/null || true; rm -f "$PIDF"
     note "failed to start — see $LOG"
     return 1
   fi

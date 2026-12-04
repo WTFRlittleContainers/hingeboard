@@ -132,9 +132,14 @@ Environment variables for `duo-touchpad` (raw pixels are digitizer pixels; on th
 | `DUOTOUCH_TAP_TIME` | `0.35` | maximum seconds a contact may last and still be a tap |
 | `DUOTOUCH_DOUBLE_GAP` | `0.50` | seconds between two taps that arms a relative-mode drag |
 | `DUOTOUCH_DRAG_SLOP` | `30` | raw-px movement that starts a relative-mode double-tap drag |
+| `DUOTOUCH_OUTPUT_RECT` | — | `x,y,w,h,scale[,transform]` for the panel when the compositor is not niri |
+| `DUOTOUCH_LAYOUT_SIZE` | — | `w,h` of the whole output layout when the compositor is not niri; absolute mode needs this (or niri) |
 
 `duo-touchpad start|stop|toggle|mode|rotate|status` controls it from a shell; the bar button uses the same
 wrapper.
+
+In absolute mode “no double tap” means no double-tap-drag: a press-drag holds the button directly. A double
+click is still two clicks, exactly as on any mouse.
 
 The laptop session treats `HINGEBOARD_OUTPUT` / `HINGEBOARD_OTHER` as screens A and B (the keyboard starts on A)
 and their touchscreens as `HINGEBOARD_KB_TOUCH` (default `IPTSD Virtual Touchscreen 045E:0C02`) and

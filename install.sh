@@ -7,7 +7,7 @@
 set -e
 R=${ROOT:-}; U=${HB_USER:-user}; S=$(dirname "$(readlink -f "$0")")
 DESKTOP=1; [ "$1" = --no-desktop ] && DESKTOP=0
-put() { mkdir -p "$(dirname "$R$1")"; cat > "$R$1"; chmod "${2:-644}" "$R$1"; }
+put() { mkdir -p "$(dirname "$R$1")"; rm -f "$R$1"; cat > "$R$1"; chmod "${2:-644}" "$R$1"; }
 
 # Never replace a different program that already owns the name. Some matrix-duo images
 # ship an older C `duo-touchpad` plus a duo-touchpad@.service that passes instance names

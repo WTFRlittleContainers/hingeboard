@@ -188,6 +188,31 @@ class AbsoluteTests(unittest.TestCase):
         self.assertEqual(len(clicks(mouse)), 1)
         self.assertFalse(buttons(mouse))
 
+    def test_first_contact_repins_when_uncalibrated(self):
+        core, mouse = make_core('absolute')
+        core.calibrated = False
+        core.pos = [0.0, 0.0]
+        mouse.events.clear()
+        core.frame(0.00, [(500, 500)])
+        self.assertTrue([e for e in mouse.events if e[0] == 'pin'])
+        self.assertTrue(core.calibrated)
+
+    def test_set_rect_leaves_calibration_to_the_next_contact(self):
+        core, mouse = self.make_absolute()
+        mouse.events.clear()
+        core.set_rect({'x': 0, 'y': 540, 'w': 720, 'h': 540,
+                       'scale': 2.5, 'transform': 'Normal'})
+        self.assertFalse(core.calibrated)
+        self.assertTrue([e for e in mouse.events if e[0] == 'pin'])
+
+    def test_pin_without_a_known_corner_does_not_move(self):
+        core, mouse = make_core('absolute', known_corner=lambda: None)
+        core.calibrated = False
+        mouse.events.clear()
+        core.pin()
+        self.assertFalse(core.calibrated)
+        self.assertFalse(mouse.events)
+
     def test_absolute_small_wobble_is_a_tap(self):
         core, mouse = self.make_absolute()
         core.frame(0.00, [(500, 500)])

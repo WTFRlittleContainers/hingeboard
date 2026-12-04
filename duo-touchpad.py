@@ -74,6 +74,7 @@ DRAG_SLOP = float(os.environ.get('DUOTOUCH_DRAG_SLOP', '30'))     # raw px
 CLICK_PX = 28.0        # logical px of two-finger travel per wheel click
 PIN = 40000            # REL units to slam the pointer into the bottom-right corner
 DEBUG = os.environ.get('DUOTOUCH_DEBUG', '').strip().lower() not in ('', '0', 'false', 'no', 'off')
+CMD_TIMEOUT = 1.0      # s; niri queries run on the input thread
 
 
 def log(*a):
@@ -119,7 +120,7 @@ def output_rect(name):
     """
     try:
         out = subprocess.run(['niri', 'msg', '--json', 'outputs'], capture_output=True,
-                             text=True, timeout=5).stdout
+                             text=True, timeout=CMD_TIMEOUT).stdout
         info = json.loads(out).get(name) or {}
         lg = info.get('logical') or {}
         if lg:
@@ -148,7 +149,7 @@ def focused_output():
     """
     try:
         out = subprocess.run(['niri', 'msg', '--json', 'focused-output'], capture_output=True,
-                             text=True, timeout=5).stdout
+                             text=True, timeout=CMD_TIMEOUT).stdout
         info = json.loads(out) or {}
         lg = info.get('logical') or {}
         if lg:
@@ -165,7 +166,7 @@ def layout_bounds():
     """the full logical size of the output layout (all outputs side by side)."""
     try:
         out = subprocess.run(['niri', 'msg', '--json', 'outputs'], capture_output=True,
-                             text=True, timeout=5).stdout
+                             text=True, timeout=CMD_TIMEOUT).stdout
         xs, ys = [], []
         for info in json.loads(out).values():
             lg = info.get('logical') or {}
@@ -180,8 +181,7 @@ def layout_bounds():
         w, h = (float(v) for v in os.environ['DUOTOUCH_LAYOUT_SIZE'].split(','))
         return (w, h)
     except (KeyError, ValueError):
-        r = output_rect(os.environ.get('DUOTOUCH_DEVICE', ''))
-        return (r['x'] + r['w'], r['y'] + r['h'])
+        return None
 
 
 def abs_max(fd, axis):
@@ -388,13 +388,23 @@ class TouchpadCore:
         self.multi_max_excursion = 0.0
 
     def pin(self):
-        """park the pointer in a corner we can compute from, then undo any gesture it opened"""
+        """park the pointer in a corner we can compute from, then undo any gesture it opened.
+
+        Returns True when the corner is known and the pin was emitted, False otherwise.
+        """
+        corner = self.known_corner()
+        if corner is None:
+            self.calibrated = False
+            if self.debug:
+                self.log('pin: no known corner; absolute calibration unavailable')
+            return False
         self.mouse.pin_corner()
-        self.pos[0], self.pos[1] = self.known_corner()
+        self.pos[0], self.pos[1] = corner
         self.close_overview()
         self.later(0.35, self.close_overview)   # the gesture may open after the pin
         if self.debug:
             self.log(f'pin -> {self.pos[0]:.1f},{self.pos[1]:.1f}')
+        return True
 
     def set_rect(self, rect, transform=None):
         """re-read the output geometry; absolute mode has to find its position again."""
@@ -404,8 +414,8 @@ class TouchpadCore:
         self.rect = new
         self.transform = new_t
         if changed and self.mode == 'absolute':
+            self.calibrated = False
             self.pin()
-            self.calibrated = True
 
     def move_to(self, xr, yr):
         """absolute: put the pointer under the finger, given the last known position."""
@@ -439,8 +449,7 @@ class TouchpadCore:
         self.multi_max_excursion = 0.0
         if self.mode == 'absolute':
             if not self.calibrated:
-                self.pin()             # the startup pin may have been dropped
-                self.calibrated = True
+                self.calibrated = self.pin()   # the startup pin may have been dropped
             self.move_to(x, y)
         if self.debug:
             self.log(f'single down raw({x},{y}) drag_ready={self.drag_ready}')
@@ -494,8 +503,7 @@ class TouchpadCore:
             # A multi-finger tap should click under the fingers, not at the last
             # single-touch position.
             if not self.calibrated:
-                self.pin()
-                self.calibrated = True
+                self.calibrated = self.pin()
             self.move_to(c[0], c[1])
         if self.debug:
             self.log(f'multi start n={n} centroid=({c[0]:.1f},{c[1]:.1f})')
@@ -628,6 +636,9 @@ def main():
     speed = float(os.environ.get('DUOTOUCH_GAIN', '1.0'))
     mode = os.environ.get('DUOTOUCH_MODE', 'relative')
     rot = os.environ.get('DUOTOUCH_ROTATE', '')        # '0'|'90'|'180'|'270' overrides niri's transform
+    if mode == 'absolute' and focused_output() is None and layout_bounds() is None:
+        sys.exit('absolute mode without niri needs DUOTOUCH_LAYOUT_SIZE="w,h" '
+                 '(and DUOTOUCH_OUTPUT_RECT for the panel)')
     node = find_device(target)
     dev = os.open(node, os.O_RDONLY | os.O_NONBLOCK)
     fcntl.ioctl(dev, EVIOCGRAB, 1)
@@ -662,7 +673,12 @@ def main():
         # Without niri there is no focused-output query. The pin lands at the
         # compositor's clamp corner; the closest documented equivalent is the
         # whole-layout bottom-right. DUOTOUCH_LAYOUT_SIZE supplies it.
-        w, h = layout_bounds()
+        bounds = layout_bounds()
+        if bounds is None:
+            log('pin: no focused output and no DUOTOUCH_LAYOUT_SIZE; '
+                'absolute calibration unavailable')
+            return None
+        w, h = bounds
         log(f'pin: no focused output; assuming layout corner {w:.0f},{h:.0f}')
         return (w - 1, h - 1)
 
