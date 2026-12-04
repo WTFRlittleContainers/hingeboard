@@ -20,6 +20,8 @@ matrix-duo image (niri on Fedora aarch64). The `matrix-duo` branch adds, on top 
   clicks, no buttons and no wheel scroll; the bar's own mouse buttons still work. The current contact stays
   move-only until the finger lifts, so a modal operator (e.g. a Blender pie-menu command) cannot receive a
   surprise click when hover is released before the finger.
+- A dock-aware landscape strip: the supervisor keeps the Matrix dock's 66 logical-px reserve free below
+  Hingeboard instead of covering it; tune with `HINGEBOARD_DOCK_STRIP` (0 disables).
 - `duo-touchpad` / `duo-touchpad.py` — a trackpad that does not need iptsd: it reads the panel through
   `touchfilter-<output>` when present, honours the compositor's output transform (inverted, because the digitizer
   is mounted opposite to the display), and supports relative and absolute modes. Relative mode is a laptop
@@ -115,6 +117,8 @@ Environment variables for `hingeboard` (defaults are the Surface Duo's):
 | `HINGEBOARD_OTHER` | `DSI-2` | the screen that becomes the desktop |
 | `HINGEBOARD_OTHER_TOUCH` | `045E:0C01` | that screen's touchscreen (vendor:product) |
 | `HINGEBOARD_ROTATE` | `90` | 0 = portrait, 90 = laptop posture |
+| `HINGEBOARD_HEIGHT` | `1` | keyboard height as a screen fraction; values below 1 reserve a bottom strip |
+| `HINGEBOARD_BOTTOM_MARGIN` | `0` | logical px between that strip and the bottom edge; used to clear the Matrix dock |
 | `HINGEBOARD_MODE` | `keys` | start in `keys` or `pad` (gamepad) mode |
 | `HINGEBOARD_TOP_PAD` | `0.14` | free space above the keys (fraction of the screen) |
 | `HINGEBOARD_GAP` | `3.5` | space around each key (logical px) |

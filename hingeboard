@@ -948,7 +948,9 @@ def activate(app):
     # HINGEBOARD_HEIGHT: 1 (default) = the whole screen. A smaller fraction keeps the keyboard on a strip at
     # the bottom edge and reserves that strip with an exclusive zone, so the compositor lays windows out in
     # the space above instead of underneath (portrait: app on top, keyboard below).
+    # HINGEBOARD_BOTTOM_MARGIN lifts that strip above a dock at the bottom edge.
     frac = min(1.0, max(0.2, float(os.environ.get("HINGEBOARD_HEIGHT", "1") or 1)))
+    bottom_margin = max(0, int(round(float(os.environ.get("HINGEBOARD_BOTTOM_MARGIN", "0") or 0))))
     # HINGEBOARD_LAYER: defaults to overlay for a full-screen surface (covers even fullscreen windows) and to
     # top for a split, because niri only applies an exclusive zone from a non-overlay surface. Force it with
     # HINGEBOARD_LAYER=overlay|top|bottom.
@@ -958,6 +960,8 @@ def activate(app):
     if frac < 0.999:
         h = int(round((mon.get_geometry().height if mon else 1080) * frac))
         for edge in (LS.Edge.BOTTOM, LS.Edge.LEFT, LS.Edge.RIGHT): LS.set_anchor(win, edge, True)
+        if bottom_margin:
+            LS.set_margin(win, LS.Edge.BOTTOM, bottom_margin)
         LS.set_exclusive_zone(win, h)                      # reserve the strip: windows get the rest
         win.area.set_size_request(-1, h); win.set_default_size(-1, h)
     else:
