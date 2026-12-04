@@ -14,8 +14,12 @@ matrix-duo image (niri on Fedora aarch64). The `matrix-duo` branch adds, on top 
 
 - `HINGEBOARD_HEIGHT` — keep the keyboard on a bottom strip and tell windows to reserve that strip.
 - `HINGEBOARD_LAYER` — layer-shell level per mode: overlay full screen, top for a split.
-- A sixth bar button that runs `duo-touchpad` on the opposite panel: tap starts the trackpad, tap again stops it,
+- A bar button that runs `duo-touchpad` on the opposite panel: tap starts the trackpad, tap again stops it,
   a long press starts the positional (absolute) mode instead. Orange = trackpad, purple = positional.
+- A **hover** bar button: hold it while touching the pad and the pointer moves, but `duo-touchpad` emits no
+  clicks, no buttons and no wheel scroll; the bar's own mouse buttons still work. The current contact stays
+  move-only until the finger lifts, so a modal operator (e.g. a Blender pie-menu command) cannot receive a
+  surprise click when hover is released before the finger.
 - `duo-touchpad` / `duo-touchpad.py` — a trackpad that does not need iptsd: it reads the panel through
   `touchfilter-<output>` when present, honours the compositor's output transform (inverted, because the digitizer
   is mounted opposite to the display), and supports relative and absolute modes. Relative mode is a laptop
@@ -140,6 +144,12 @@ wrapper.
 
 In absolute mode “no double tap” means no double-tap-drag: a press-drag holds the button directly. A double
 click is still two clicks, exactly as on any mouse.
+
+Hold the bar's **hover** button to move the pointer without any touchpad-synthesized button, click or wheel
+event. Release it and the current contact stays move-only until it lifts; the next contact is normal again. The
+bar's own left/right buttons are unaffected, so use hover to drive a modal operator and a bar click to confirm
+it. The latch is published as `$XDG_RUNTIME_DIR/duotouchpad.hover`; the bar refreshes it while held and
+`duo-touchpad` ignores a stale latch (bar exited) after 0.8 s.
 
 The laptop session treats `HINGEBOARD_OUTPUT` / `HINGEBOARD_OTHER` as screens A and B (the keyboard starts on A)
 and their touchscreens as `HINGEBOARD_KB_TOUCH` (default `IPTSD Virtual Touchscreen 045E:0C02`) and

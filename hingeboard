@@ -78,7 +78,8 @@ PAD_COLORS = {K.BTN_SOUTH: (0.30, 0.68, 0.30), K.BTN_EAST: (0.82, 0.26, 0.24),  
               K.BTN_WEST: (0.22, 0.48, 0.86), K.BTN_NORTH: (0.90, 0.72, 0.15)}     # X blue, Y yellow
 # 2026-11-06: right click top LEFT (a mouse symbol, right button orange), a gamepad/keyboard SYMBOL in the
 # centre (one switch), Phone/Exit on the right
-BAR = [("", "lclick"), ("", "rclick"), ("", "mic"), ("", "touchpad"), ("", "toggle"), ("Exit", "exit")]   # Enter: the key on the keyboard
+BAR = [("", "lclick"), ("", "rclick"), ("", "mic"), ("", "touchpad"), ("", "hover"), ("", "toggle"), ("Exit", "exit")]   # Enter: the key on the keyboard
+BAR_STATEFUL = ("lclick", "rclick", "hover")   # held controls that a ghost touch must not steal or release
 # enter beside the mic: say it, then send it (2026-11-06)
 # left + right mouse buttons (held while the finger is down: hold left + drag on the trackpad = select / move),
 # mic = voice to text (moved up from the bottom row), mode switch, phone (2026-11-06)   # one Keys<->Gamepad switch (2026-11-06); Desktop dropped 2026-11-06 (its live
@@ -87,6 +88,18 @@ ACTIVE_FLAG = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "hingeboar
 SCREENS_FILE = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "hingeboard-screens")   # mirror | tv
 NOTOUCH_FILE = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "hingeboard-notouch")   # 1 = touchpad off
 TOUCHPAD_PID = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "duotouchpad.pid")      # duo-touchpad's pid file
+HOVER_FILE = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "duotouchpad.hover")      # 1 <monotonic> while the bar's hover button is held
+
+
+def write_hover(on):
+    """Publish the bar's hover latch for duo-touchpad (atomic: it polls this file)."""
+    try:
+        tmp = HOVER_FILE + ".tmp"
+        with open(tmp, "w") as f:
+            f.write(f"1 {time.monotonic():.3f}\n" if on else "0 0\n")
+        os.replace(tmp, HOVER_FILE)
+    except OSError:
+        pass
 
 
 def touchpad_on():
@@ -138,7 +151,10 @@ class App(Gtk.ApplicationWindow):
         super().__init__(application=app, title="Hingeboard")
         self.mode, self.desktop, self.latched, self.caps = os.environ.get("HINGEBOARD_MODE", "keys"), False, set(), False
         self.touch = {}                    # sequence -> pressed item
-        self.mouse_owner = {}              # bar mouse code -> the touch sequence holding it down
+        self.mouse_owner = {}              # stateful bar control (lclick/rclick/hover) -> touch sequence holding it
+        self.hover = False                 # bar hover held: touchpad moves the pointer without buttons
+        self.hover_timer = None
+        write_hover(False)                 # clear a latch left by a previous bar process
         self.stick = (0.0, 0.0)            # thumbstick deflection, -1..1 each (drawn as the knob position)
         self.sticks = {}                   # floating sticks: code -> deflection
         self.dpad = (0, 0)                 # D-pad hat x, y (-1, 0, 1)
@@ -325,14 +341,16 @@ class App(Gtk.ApplicationWindow):
                 st = getattr(self, "dict_state", None) if code == "mic" else None
                 tp = code == "touchpad" and touchpad_on()   # orange = trackpad, purple = positional
                 tp_abs = tp and touchpad_mode() == "absolute"
-                if down or st or tp:                         # mic: orange = loading the model, red = listening
+                hv = code == "hover" and self.hover
+                if down or st or tp or hv:                   # mic: orange = loading the model, red = listening
                     rrect(cr, x, y, iw, ih, 8)
                     cr.set_source_rgb(*((0.85, 0.20, 0.18) if st == "listening"
                                         else (0.55, 0.33, 0.85) if tp_abs
                                         else (0.95, 0.55, 0.10) if (st or tp)
+                                        else (0.25, 0.55, 0.95) if hv
                                         else (0.16, 0.17, 0.20))); cr.fill()
                 self.draw_icon(cr, x, y, iw, ih, {"lclick": "mouse-l", "rclick": "mouse", "exit": "phone", "mic": "mic",
-                                                  "touchpad": "touchpad",
+                                                  "touchpad": "touchpad", "hover": "hover",
                                                   "enter": "enter", "swap": "swap", "flip": "flip",
                                                   "notouch": "lock" if getattr(self, "notouch", False) else "unlock",
                                                   "screens": "screens-tv" if self.screens_mode() == "tv" else "screens"}.get(
@@ -503,6 +521,13 @@ class App(Gtk.ApplicationWindow):
             cr.rectangle(cx if what == "mouse" else x0, y0, mw / 2, mh * 0.42); cr.fill(); cr.restore()
             cr.move_to(cx, y0); cr.line_to(cx, y0 + mh * 0.42)                      # split between the buttons
             cr.move_to(x0, y0 + mh * 0.42); cr.line_to(x0 + mw, y0 + mh * 0.42); cr.stroke()
+        elif what == "hover":          # a mouse hovering: the body plus two motion arcs above it
+            mw, mh = s * 0.62, s * 0.92
+            x0, y0 = cx - mw / 2, cy - mh / 2 + s * 0.10
+            rrect(x0, y0, mw, mh, mw * 0.45); cr.stroke()
+            cr.move_to(cx, y0); cr.line_to(cx, y0 + mh * 0.38); cr.stroke()
+            for rr in (s * 0.22, s * 0.34):
+                cr.arc(cx, y0 - s * 0.04, rr, 1.18 * math.pi, 1.82 * math.pi); cr.stroke()
         elif what == "pad":
             bw, bh = s * 1.7, s * 0.95
             rrect(cx - bw / 2, cy - bh / 2, bw, bh, bh * 0.45); cr.stroke()
@@ -552,18 +577,18 @@ class App(Gtk.ApplicationWindow):
         it = self.hit(*self.to_frame(px, py))
         if DEBUG: print("  frame", self.to_frame(px, py), "hit", it and it[:3], flush=True)
         if it:
-            if it[0] == "bar" and it[1] in ("lclick", "rclick"):
+            if it[0] == "bar" and it[1] in BAR_STATEFUL:
                 # Ghost contacts on the keyboard digitizer can appear while a
                 # finger is already holding a bar button. They used to send
                 # extra press/release pairs (and their release ended the real
-                # hold). Only the first sequence owns the button; ignore extras
+                # hold). Only the first sequence owns the control; ignore extras
                 # until that owner lifts.
                 code = it[1]
                 if code in self.mouse_owner:
                     owner = self.mouse_owner[code]
                     if owner in self.touch or (owner is None and None in self.touch):
                         if DEBUG:
-                            print("  ignoring extra bar mouse contact", code, seq, flush=True)
+                            print("  ignoring extra bar control contact", code, seq, flush=True)
                         self.area.queue_draw()
                         return
                     self.mouse_owner.pop(code, None)   # owner vanished; allow a fresh press
@@ -583,9 +608,9 @@ class App(Gtk.ApplicationWindow):
     def t_end(self, seq):
         it = self.touch.pop(seq, None)
         if it:
-            if it[0] == "bar" and it[1] in ("lclick", "rclick"):
+            if it[0] == "bar" and it[1] in BAR_STATEFUL:
                 # Only the owner may release it. An ignored ghost sequence must
-                # not end the button held by the real finger.
+                # not end the control held by the real finger.
                 if self.mouse_owner.get(it[1]) == seq:
                     self.mouse_owner.pop(it[1], None)
                     self.release(it)
@@ -699,8 +724,21 @@ class App(Gtk.ApplicationWindow):
             kbd.write(E.EV_KEY, K.KEY_ENTER, 1); kbd.syn()
         elif kind == "bar" and code in ("lclick", "rclick"):   # mouse button down at the pointer, held while the finger is
             mouse.write(E.EV_KEY, K.BTN_LEFT if code == "lclick" else K.BTN_RIGHT, 1); mouse.syn()
+        elif kind == "bar" and code == "hover":
+            self.hover = True
+            write_hover(True)
+            if self.hover_timer is None:
+                self.hover_timer = GLib.timeout_add(200, self.hover_tick)
         elif kind == "bar" and code == "touchpad":
             self.tp_press = time.monotonic()      # long press = switch mode, short tap = on/off
+
+    def hover_tick(self):
+        """Refresh the hover latch while the bar button is held; stop if it was released."""
+        if not self.hover:
+            self.hover_timer = None
+            return False
+        write_hover(True)
+        return True
 
     def poll_windows(self):
         """the open windows for the window row: lswt (wlr-foreign-toplevel); its 'identifier' is not quoted, so the
@@ -813,6 +851,12 @@ class App(Gtk.ApplicationWindow):
                 last[code] = now; self.bar_last = last
             if code in ("lclick", "rclick"):
                 mouse.write(E.EV_KEY, K.BTN_LEFT if code == "lclick" else K.BTN_RIGHT, 0); mouse.syn()
+            elif code == "hover":
+                self.hover = False
+                write_hover(False)
+                if self.hover_timer is not None:
+                    GLib.source_remove(self.hover_timer)
+                    self.hover_timer = None
             elif code == "enter":
                 kbd.write(E.EV_KEY, K.KEY_ENTER, 0); kbd.syn()
             elif code == "exit":

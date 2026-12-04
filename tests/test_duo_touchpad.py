@@ -5,7 +5,10 @@ The tests feed raw contact frames directly to TouchpadCore with a fake uinput mo
 They do not touch /dev/uinput, /dev/input, the compositor, or the panel.
 """
 import importlib.util
+import os
 import sys
+import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -297,6 +300,124 @@ class AbsoluteTests(unittest.TestCase):
         self.assertFalse(clicks(mouse))
         self.assertEqual(buttons(mouse), [('button', BTN_LEFT, True),
                                           ('button', BTN_LEFT, False)])
+
+
+class HoverTests(unittest.TestCase):
+    """Hover: pointer motion only; no synthesized buttons, clicks or wheel."""
+
+    def make_absolute(self):
+        core, mouse = make_core('absolute')
+        core.pin()
+        core.calibrated = True
+        core.pos = [719.0, 539.0]
+        mouse.events.clear()
+        return core, mouse
+
+    def test_absolute_hover_moves_without_pressing(self):
+        core, mouse = self.make_absolute()
+        core.set_hover(True)
+        core.frame(0.00, [(500, 500)])
+        core.frame(0.10, [(540, 500)])      # well over tap_move
+        core.frame(0.20, [])
+        self.assertTrue(moves(mouse))
+        self.assertFalse(buttons(mouse))
+        self.assertFalse(clicks(mouse))
+
+    def test_absolute_hover_released_mid_contact_still_does_not_click(self):
+        core, mouse = self.make_absolute()
+        core.set_hover(True)
+        core.frame(0.00, [(500, 500)])
+        core.frame(0.10, [(540, 500)])
+        core.set_hover(False)               # finger is still down
+        core.frame(0.20, [(560, 500)])
+        core.frame(0.30, [])
+        self.assertTrue(moves(mouse))
+        self.assertFalse(buttons(mouse))
+        self.assertFalse(clicks(mouse))
+
+    def test_hover_pressed_mid_drag_releases_and_does_not_repress(self):
+        core, mouse = self.make_absolute()
+        core.frame(0.00, [(500, 500)])
+        core.frame(0.10, [(540, 500)])      # drag starts
+        self.assertEqual(buttons(mouse), [('button', BTN_LEFT, True)])
+        core.set_hover(True)
+        core.frame(0.20, [(580, 500)])
+        core.frame(0.30, [])
+        self.assertEqual(buttons(mouse), [('button', BTN_LEFT, True),
+                                          ('button', BTN_LEFT, False)])
+        self.assertFalse(clicks(mouse))
+
+    def test_hover_release_does_not_leak_into_next_contact(self):
+        core, mouse = self.make_absolute()
+        core.set_hover(True)
+        core.frame(0.00, [(500, 500)])
+        core.frame(0.10, [(540, 500)])
+        core.set_hover(False)
+        core.frame(0.20, [])
+        self.assertFalse(clicks(mouse))
+        core.frame(1.00, [(500, 500)])      # fresh contact, hover off
+        core.frame(1.10, [])
+        self.assertEqual(len(clicks(mouse)), 1)
+
+    def test_relative_hover_suppresses_double_tap_drag(self):
+        core, mouse = make_core()
+        core.frame(0.00, [(500, 500)])
+        core.frame(0.05, [])
+        self.assertEqual(len(clicks(mouse)), 1)
+        core.set_hover(True)
+        core.frame(0.30, [(500, 500)])
+        core.frame(0.40, [(540, 500)])      # would normally hold BTN_LEFT
+        core.frame(0.50, [])
+        self.assertEqual(len(clicks(mouse)), 1)
+        self.assertFalse(buttons(mouse))
+        self.assertTrue(moves(mouse))
+
+    def test_hover_suppresses_two_finger_tap(self):
+        core, mouse = make_core()
+        core.set_hover(True)
+        core.frame(0.00, [(500, 500), (600, 500)])
+        core.frame(0.10, [])
+        self.assertFalse(clicks(mouse, BTN_RIGHT))
+        self.assertFalse(clicks(mouse, BTN_LEFT))
+        self.assertFalse([e for e in mouse.events if e[0] == 'scroll'])
+
+    def test_hover_released_before_two_finger_tap_does_not_suppress(self):
+        core, mouse = make_core()
+        core.set_hover(True)
+        core.set_hover(False)               # no contact while hover was on
+        core.frame(0.00, [(500, 500), (600, 500)])
+        core.frame(0.10, [])
+        self.assertEqual(len(clicks(mouse, BTN_RIGHT)), 1)
+
+    def test_hover_suppresses_two_finger_scroll(self):
+        core, mouse = make_core()
+        core.set_hover(True)
+        core.frame(0.00, [(500, 500), (600, 500)])
+        core.frame(0.10, [(600, 500), (700, 500)])
+        core.frame(0.20, [])
+        self.assertFalse([e for e in mouse.events if e[0] == 'scroll'])
+        self.assertFalse(clicks(mouse, BTN_RIGHT))
+
+
+class HoverFileTests(unittest.TestCase):
+    def test_fresh_latch_is_on_and_stale_or_zero_is_off(self):
+        with tempfile.TemporaryDirectory() as d:
+            old = tp.HOVER_FILE
+            tp.HOVER_FILE = os.path.join(d, 'hover')  # type: ignore[attr-defined]
+            try:
+                with open(tp.HOVER_FILE, 'w') as f:
+                    f.write(f'1 {time.monotonic():.3f}\n')
+                self.assertTrue(tp.hover_active())
+                with open(tp.HOVER_FILE, 'w') as f:
+                    f.write(f'1 {time.monotonic() - 10:.3f}\n')
+                self.assertFalse(tp.hover_active())
+                with open(tp.HOVER_FILE, 'w') as f:
+                    f.write('0 0\n')
+                self.assertFalse(tp.hover_active())
+                os.unlink(tp.HOVER_FILE)
+                self.assertFalse(tp.hover_active())
+            finally:
+                tp.HOVER_FILE = old  # type: ignore[attr-defined]
 
 
 class MultiFingerTests(unittest.TestCase):

@@ -31,6 +31,13 @@ Gestures:
     2 fingers, tap ............ right click
     3 fingers, tap ............ middle click
 
+  hover (the Hingeboard bar's hover button, held)
+    1 finger, move on either panel ... pointer moves only: no clicks, no button down,
+                                        and no wheel scroll; the bar's own mouse buttons
+                                        still work. Releasing hover leaves the current
+                                        contact move-only until it lifts, so a modal
+                                        operator cannot receive a surprise click.
+
 Dragging in relative mode is also done the way a laptop does it: hold the Hingeboard bar's
 mouse-1 button with one finger and move on the pad with another — the button stays down
 while you move.
@@ -75,10 +82,26 @@ CLICK_PX = 28.0        # logical px of two-finger travel per wheel click
 PIN = 40000            # REL units to slam the pointer into the bottom-right corner
 DEBUG = os.environ.get('DUOTOUCH_DEBUG', '').strip().lower() not in ('', '0', 'false', 'no', 'off')
 CMD_TIMEOUT = 1.0      # s; niri queries run on the input thread
+HOVER_FILE = os.path.join(os.environ.get('XDG_RUNTIME_DIR', '/tmp'), 'duotouchpad.hover')
+HOVER_STALE = 0.8      # s; a hover file older than this is a dead bar, not a held button
 
 
 def log(*a):
     print(time.strftime('%H:%M:%S'), *a, flush=True)
+
+
+def hover_active():
+    """Read the Hingeboard hover latch: `1 <monotonic>` while the bar button is held.
+
+    The bar refreshes the timestamp while held. A stale file (bar crashed, or the
+    process was replaced) must not leave the touchpad permanently buttonless.
+    """
+    try:
+        with open(HOVER_FILE) as f:
+            state, stamp = f.read().split()[:2]
+        return state == '1' and (time.monotonic() - float(stamp)) <= HOVER_STALE
+    except (OSError, ValueError):
+        return False
 
 
 def close_overview():
@@ -365,6 +388,8 @@ class TouchpadCore:
         self.pos = [0.0, 0.0]
         self.calibrated = False
         self.last_tap = None
+        self.hover = False
+        self.hover_gesture = False
         self._reset_gesture()
 
     def _default_corner(self):
@@ -386,6 +411,34 @@ class TouchpadCore:
         self.multi_tail = None
         self.multi_moved = False
         self.multi_max_excursion = 0.0
+        self.hover_gesture = False
+
+    def set_hover(self, on):
+        """Hover: move the pointer but never synthesize a button, click or wheel.
+
+        The latch is refreshed by the bar; a current gesture stays move-only after the
+        button is released, so a modal operator cannot get a click when the finger
+        finally lifts. A new contact after release behaves normally again.
+        """
+        on = bool(on)
+        if on == self.hover:
+            return
+        self.hover = on
+        if on:
+            self.hover_gesture = True
+            self.last_tap = None
+            if self.dragging:
+                self.mouse.button(BTN_LEFT, False)
+                self.dragging = False
+            if self.debug:
+                self.log('hover on; buttons suppressed')
+        elif self.debug:
+            self.log('hover off; current contact stays move-only' if self.hover_gesture
+                     else 'hover off')
+        if not on and self.gesture_max == 0:
+            # No contact to protect: do not let a pre-contact hover latch bleed into
+            # a later two-finger gesture (which starts without _start_single).
+            self.hover_gesture = False
 
     def pin(self):
         """park the pointer in a corner we can compute from, then undo any gesture it opened.
@@ -447,6 +500,7 @@ class TouchpadCore:
         self.multi_tail = None
         self.multi_moved = False
         self.multi_max_excursion = 0.0
+        self.hover_gesture = bool(self.hover)
         if self.mode == 'absolute':
             if not self.calibrated:
                 self.calibrated = self.pin()   # the startup pin may have been dropped
@@ -460,6 +514,16 @@ class TouchpadCore:
             return
         t0, x0, y0 = self.down
         self.max_excursion = max(self.max_excursion, abs(x - x0), abs(y - y0))
+        if self.hover_gesture or self.hover:
+            if self.mode == 'absolute':
+                if self.calibrated:
+                    self.move_to(x, y)
+            else:
+                dx, dy = rotate_delta(x - self.x_prev, y - self.y_prev, self.transform)
+                self.mouse.move(dx / self.rect['scale'] * self.speed,
+                                dy / self.rect['scale'] * self.speed)
+            self.x_prev, self.y_prev = x, y
+            return
         if self.mode == 'absolute':
             if not self.calibrated:
                 return
@@ -496,6 +560,7 @@ class TouchpadCore:
         self.multi_tail = None
         self.multi_max_excursion = 0.0
         self.multi_moved = bool(prior_moved)
+        self.hover_gesture = self.hover_gesture or bool(self.hover)
         self.acc_w = self.acc_h = 0.0
         if self.dragging:                  # a second finger cancels a single-finger drag
             self.mouse.button(BTN_LEFT, False)
@@ -514,6 +579,10 @@ class TouchpadCore:
 
     def _move_two(self, now, points):
         c = centroid(points)
+        if self.hover_gesture or self.hover:
+            self.multi_last = c
+            self.multi_moved = True
+            return
         if self.multi_start is None or self.multi_last is None:
             self.multi_start = self.multi_last = c
             return
@@ -555,6 +624,8 @@ class TouchpadCore:
                                                abs(c[0] - self.multi_start[0]),
                                                abs(c[1] - self.multi_start[1]))
         if self.multi_max_excursion > self.tap_move:
+            self.multi_moved = True
+        if self.hover_gesture or self.hover:
             self.multi_moved = True
         self.gesture_max = max(self.gesture_max, n)
 
@@ -612,6 +683,16 @@ class TouchpadCore:
             if self.dragging:
                 self.mouse.button(BTN_LEFT, False)
             self.last_tap = None
+            self._reset_gesture()
+            return
+        if self.hover_gesture or self.hover:
+            # Hover is pointer-only: no left/right/middle click on lift, even if the
+            # bar button was released while the finger was still down.
+            if self.dragging:
+                self.mouse.button(BTN_LEFT, False)
+            self.last_tap = None
+            if self.debug:
+                self.log('finish: hover contact, no click')
             self._reset_gesture()
             return
         duration = now - (self.gesture_t0 if self.gesture_t0 is not None else now)
@@ -702,6 +783,17 @@ def main():
         later=lambda delay, fn: threading.Timer(delay, fn).start(),
         debug=DEBUG, logfn=log)
 
+    last_hover = [False]
+
+    def sync_hover():
+        on = hover_active()
+        if on != last_hover[0]:
+            last_hover[0] = on
+            core.set_hover(on)
+            log(f'hover {"on" if on else "off"}')
+
+    sync_hover()
+
     def refresh():
         """re-read the output geometry: rotation and size change when the panel folds."""
         r = output_rect(target)
@@ -736,6 +828,7 @@ def main():
     try:
         while not stopping['v']:
             r, _, _ = select.select([dev], [], [], 0.25)
+            sync_hover()
             if not r:
                 if time.monotonic() - last_refresh[0] > 2.0:   # the panel may have folded
                     last_refresh[0] = time.monotonic()

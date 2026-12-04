@@ -27,6 +27,7 @@ set -e
 R="${XDG_RUNTIME_DIR:-/tmp}"
 PIDF="$R/duotouchpad.pid"; MODEF="$R/duotouchpad.mode"; DEVF="$R/duotouchpad.dev"
 ROTF="$R/duotouchpad.rot";   LOG="$R/duotouchpad.log"
+HOVERF="$R/duotouchpad.hover"
 SELF=$(readlink -f "$0" 2>/dev/null || echo "$0")
 SCRIPT="${DUOTOUCH_SCRIPT:-$(dirname "$SELF")/duo-touchpad.py}"
 [ -f "$SCRIPT" ] || SCRIPT=$(command -v duo-touchpad.py 2>/dev/null || echo "$SCRIPT")
@@ -46,6 +47,7 @@ start() {
   if [ -z "$DEV" ]; then echo "no output given: duo-touchpad start DSI-2"; return 2; fi
   if alive; then echo "touchpad already running (pid $(cat "$PIDF"), $DEV, $MODE)"; return 0; fi
   [ -f "$SCRIPT" ] || { echo "duo-touchpad.py not found (looked next to $0 and on PATH)"; return 2; }
+  rm -f "$HOVERF"
   echo "$MODE" > "$MODEF"; echo "$DEV" > "$DEVF"; echo "$ROT" > "$ROTF"
   DUOTOUCH_DEVICE="$DEV" DUOTOUCH_MODE="$MODE" \
   DUOTOUCH_ROTATE="$([ "$ROT" = auto ] && echo '' || echo "$ROT")" \
@@ -71,10 +73,10 @@ case "${1:-toggle}" in
   stop)
     if alive; then
       kill -TERM "$(cat "$PIDF")" 2>/dev/null || true
-      rm -f "$PIDF"
+      rm -f "$PIDF" "$HOVERF"
       echo "touchpad stopped — $DEV is a touchscreen again"
     else
-      rm -f "$PIDF"; echo "touchpad not running"
+      rm -f "$PIDF" "$HOVERF"; echo "touchpad not running"
     fi
     ;;
   mode)
