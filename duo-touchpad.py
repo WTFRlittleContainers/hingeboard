@@ -119,19 +119,48 @@ def close_overview():
         pass
 
 
+def _udev_properties(node):
+    try:
+        return subprocess.run(['udevadm', 'info', '--query=property', '--name', node],
+                              capture_output=True, text=True, timeout=2).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ''
+
+
 def find_device(target):
     if target.startswith('/dev/'):
         return target
     want = f'touchfilter-{target}'
+    events = []
     for ev in sorted(os.listdir('/sys/class/input')):
         if not ev.startswith('event'):
             continue
         try:
             with open(f'/sys/class/input/{ev}/device/name') as f:
-                if f.read().strip() == want:
-                    return '/dev/input/' + ev
+                name = f.read().strip()
         except OSError:
             continue
+        events.append((ev, name))
+    for ev, name in events:
+        if name == want:
+            return '/dev/input/' + ev
+
+    # The filter is optional: without it, use the real panel directly. Match by the
+    # udev WL_OUTPUT tag first so a renumber (event4/event7) cannot pick the wrong panel.
+    for ev, name in events:
+        if name.startswith('touchfilter-'):
+            continue
+        node = '/dev/input/' + ev
+        props = _udev_properties(node)
+        if f'WL_OUTPUT={target}' in props and 'ID_INPUT_TOUCHSCREEN=1' in props:
+            return node
+
+    fallback = {'DSI-1': 'Surface Duo Touch A', 'DSI-2': 'Surface Duo Touch B'}.get(target)
+    if fallback:
+        for ev, name in events:
+            if name == fallback:
+                return '/dev/input/' + ev
+
     sys.exit(f'no device named {want} (is touchfilter running?)')
 
 
