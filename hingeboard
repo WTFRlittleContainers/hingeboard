@@ -15,6 +15,15 @@ landscape (hingeboard-display-mode keyboard); this screen is only the keyboard. 
 Run as the session user: hingeboard (it preloads gtk4-layer-shell itself).
 Needs py3-gobject3, py3-cairo, py3-evdev, gtk4-layer-shell, wlr-randr; /dev/uinput writable by the input group."""
 import glob, json, math, os, re, signal, subprocess, sys, time
+# The supervisor may request an in-place resize while Gtk is still starting.
+# Install a harmless early handler before the expensive gi imports so a SIGUSR2
+# cannot hit the default terminate action; activate() replays the latest geometry
+# once the window exists.
+SIGUSR2_PENDING = False
+def _early_usr2(_signum, _frame):
+    global SIGUSR2_PENDING
+    SIGUSR2_PENDING = True
+signal.signal(signal.SIGUSR2, _early_usr2)
 # gtk4-layer-shell must be loaded before libwayland-client: run again with it preloaded (Alpine: /usr/lib, Debian:
 # the multiarch dir /usr/lib/<triplet>)
 _LS = next(iter(glob.glob("/usr/lib/libgtk4-layer-shell.so.0") + glob.glob("/usr/lib/*/libgtk4-layer-shell.so.0")), "")
@@ -1000,6 +1009,8 @@ def activate(app):
     win.frac, win.bottom_margin = frac, bottom_margin
     win.apply_geometry(frac, bottom_margin)
     win.present()
+    if SIGUSR2_PENDING:
+        on_geometry()
     win.display_mode("keyboard")
     if IN_DESKTOP and not os.environ.get("HINGEBOARD_NO_RAW"):
         win.raw_touch_start()
@@ -1015,6 +1026,8 @@ def on_term(*_):                      # SIGTERM/SIGINT: same clean exit as the E
 
 
 def on_geometry(*_):                  # SIGUSR2: supervisor wrote a new fraction/margin for the same output
+    global SIGUSR2_PENDING
+    SIGUSR2_PENDING = False
     try:
         with open(GEOMETRY_FILE, encoding="utf-8") as f:
             spec = json.load(f)
