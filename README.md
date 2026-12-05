@@ -125,8 +125,8 @@ Environment variables for `hingeboard` (defaults are the Surface Duo's):
 | `HINGEBOARD_BOTTOM_MARGIN` | `0` | logical px between that strip and the bottom edge; used to clear the Matrix dock |
 | `HINGEBOARD_MODE` | `keys` | start in `keys` or `pad` (gamepad) mode |
 | `HINGEBOARD_TOP_PAD` | `0.14` | free space above the keys (fraction of the screen) |
-| `HINGEBOARD_RAW_TOUCH` | desktop: `IPTSD Virtual Touchscreen 045E:0C02`; niri supervisor: `touchfilter-<output>` | grab this touchscreen directly instead of relying on compositor touch delivery |
-| `HINGEBOARD_RAW_MIRROR_X` | off (supervisor sets `1`) | mirror the raw panel's X axis to match the drawn landscape frame |
+| `HINGEBOARD_RAW_TOUCH` | unset | opt-in WIP: grab this touchscreen directly instead of relying on compositor touch delivery |
+| `HINGEBOARD_RAW_MIRROR_X` | off | WIP raw-touch axis mirror; only meaningful with `HINGEBOARD_RAW_TOUCH` |
 | `HINGEBOARD_NO_RAW` | off | never grab a touchscreen directly |
 | `HINGEBOARD_GAP` | `3.5` | space around each key (logical px) |
 | `HINGEBOARD_WINDOWS` | off | show a row of open windows on the keyboard |
@@ -134,6 +134,10 @@ Environment variables for `hingeboard` (defaults are the Surface Duo's):
 | `HINGEBOARD_DEBUG` | off | print every touch and its hit test |
 
 `hingeboard-touchpad.py --help` lists the touchpad's options (device, rotation, gain, zoom style).
+
+Raw keyboard touch is opt-in and still work in progress. The default path is the
+compositor's touch delivery; `HINGEBOARD_RAW_TOUCH` currently has no complete
+orientation mapping and must not be enabled by default.
 
 Environment variables for `duo-touchpad` (raw pixels are digitizer pixels; on the Duo 1 raw px is about
 0.063 mm):
