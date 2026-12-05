@@ -43,6 +43,7 @@ DEBUG = bool(os.environ.get("HINGEBOARD_DEBUG"))                 # print every t
 # an empty, dead strip along the top (hinge) edge, ~ one finger wide (request 2026-11-06: "padd the top of the keyboard
 # area by a finger width to reduce accidental touches on the other screen"); fraction of the keyboard height
 TOP_PAD = float(os.environ.get("HINGEBOARD_TOP_PAD", "0.14"))   # 0.10 -> 0.14: "squeeze the keyboard a bit more from the top"
+RAW_MIRROR_X = bool(os.environ.get("HINGEBOARD_RAW_MIRROR_X"))  # niri hands the raw panel axes opposite to the drawn frame
 KB_WINDOWS = bool(os.environ.get("HINGEBOARD_WINDOWS"))   # the open-windows row on the keyboard (off by default)
 GAP = float(os.environ.get("HINGEBOARD_GAP", "3.5"))   # black space around each key, logical px per side (2 too tight,
                                                    # 5 too much - 2026-11-06)
@@ -714,7 +715,8 @@ class App(Gtk.ApplicationWindow):
                         self.t_end(seq); del self.rslots[s]; continue
                     if st[0] is None or st[1] is None: continue
                     nx, ny = (st[0] - x0) / xs, (st[1] - y0) / ys
-                    px, py = (1 - ny) * W, (1 - nx) * H
+                    px = (ny if RAW_MIRROR_X else 1 - ny) * W
+                    py = (1 - nx) * H
                     if st[3] == "new": st[3] = "down"; self.t_begin(seq, px, py)
                     else: self.t_move(seq, px, py)
                 self.rdirty.clear()
