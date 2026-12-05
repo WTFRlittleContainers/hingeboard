@@ -249,6 +249,9 @@ class App(Gtk.ApplicationWindow):
             self.area.set_size_request(-1, -1)
             self.set_default_size(-1, -1)
         self.queue_resize()
+        surface = self.get_surface()
+        if surface:
+            surface.set_input_region(None)   # a live layer-shell resize can leave the old input region
         self.area.queue_draw()
 
     # ---- geometry: everything is laid out in the ROTATED (laptop) frame, w x h
