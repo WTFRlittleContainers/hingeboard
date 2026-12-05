@@ -14,7 +14,7 @@ While it runs there is ONE display: the other screen is Phosh's primary display 
 landscape (hingeboard-display-mode keyboard); this screen is only the keyboard. Exit (or SIGTERM) restores phone mode.
 Run as the session user: hingeboard (it preloads gtk4-layer-shell itself).
 Needs py3-gobject3, py3-cairo, py3-evdev, gtk4-layer-shell, wlr-randr; /dev/uinput writable by the input group."""
-import glob, math, os, re, signal, subprocess, sys, time
+import glob, json, math, os, re, signal, subprocess, sys, time
 # gtk4-layer-shell must be loaded before libwayland-client: run again with it preloaded (Alpine: /usr/lib, Debian:
 # the multiarch dir /usr/lib/<triplet>)
 _LS = next(iter(glob.glob("/usr/lib/libgtk4-layer-shell.so.0") + glob.glob("/usr/lib/*/libgtk4-layer-shell.so.0")), "")
@@ -89,6 +89,8 @@ SCREENS_FILE = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "hingeboa
 NOTOUCH_FILE = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "hingeboard-notouch")   # 1 = touchpad off
 TOUCHPAD_PID = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "duotouchpad.pid")      # duo-touchpad's pid file
 HOVER_FILE = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "duotouchpad.hover")      # 1 <monotonic> while the bar's hover button is held
+GEOMETRY_FILE = os.environ.get("HINGEBOARD_GEOMETRY") or os.path.join(
+    os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "hingeboard.geometry")
 
 
 def write_hover(on):
@@ -203,6 +205,42 @@ class App(Gtk.ApplicationWindow):
             return open(SCREENS_FILE).read().strip()
         except OSError:
             return "mirror"
+
+    def monitor(self):
+        mons = Gdk.Display.get_default().get_monitors()
+        return next((mons.get_item(i) for i in range(mons.get_n_items())
+                     if mons.get_item(i).get_connector() == OUT), None)
+
+    def apply_geometry(self, frac, bottom_margin):
+        """Resize the layer surface in place (SIGUSR2 from hingeboard-smart).
+
+        The supervisor used to stop and restart this process whenever the keyboard
+        fraction changed, which left the panel blank for one to two seconds on every
+        rotation. The output stays the same during those changes, so anchors, margin,
+        exclusive zone and size can be updated on the mapped surface instead.
+        """
+        frac = min(1.0, max(0.2, float(frac)))
+        bottom_margin = max(0, int(round(float(bottom_margin or 0))))
+        self.frac, self.bottom_margin = frac, bottom_margin
+        if frac < 0.999:
+            for edge in (LS.Edge.TOP, LS.Edge.BOTTOM, LS.Edge.LEFT, LS.Edge.RIGHT):
+                LS.set_anchor(self, edge, True)
+            LS.set_anchor(self, LS.Edge.TOP, False)
+            LS.set_margin(self, LS.Edge.BOTTOM, bottom_margin)
+            mon = self.monitor()
+            h = int(round((mon.get_geometry().height if mon else 1080) * frac))
+            LS.set_exclusive_zone(self, h)
+            self.area.set_size_request(-1, h)
+            self.set_default_size(-1, h)
+        else:
+            for edge in (LS.Edge.TOP, LS.Edge.BOTTOM, LS.Edge.LEFT, LS.Edge.RIGHT):
+                LS.set_anchor(self, edge, True)
+            LS.set_margin(self, LS.Edge.BOTTOM, 0)
+            LS.set_exclusive_zone(self, -1)
+            self.area.set_size_request(-1, -1)
+            self.set_default_size(-1, -1)
+        self.queue_resize()
+        self.area.queue_draw()
 
     # ---- geometry: everything is laid out in the ROTATED (laptop) frame, w x h
     def frame(self):
@@ -957,18 +995,10 @@ def activate(app):
     layer = os.environ.get("HINGEBOARD_LAYER", "").strip().lower() or ("overlay" if frac >= 0.999 else "top")
     LS.set_layer(win, {"top": LS.Layer.TOP, "bottom": LS.Layer.BOTTOM}.get(layer, LS.Layer.OVERLAY))
     LS.set_namespace(win, "hingeboard")
-    if frac < 0.999:
-        h = int(round((mon.get_geometry().height if mon else 1080) * frac))
-        for edge in (LS.Edge.BOTTOM, LS.Edge.LEFT, LS.Edge.RIGHT): LS.set_anchor(win, edge, True)
-        if bottom_margin:
-            LS.set_margin(win, LS.Edge.BOTTOM, bottom_margin)
-        LS.set_exclusive_zone(win, h)                      # reserve the strip: windows get the rest
-        win.area.set_size_request(-1, h); win.set_default_size(-1, h)
-    else:
-        for edge in (LS.Edge.TOP, LS.Edge.BOTTOM, LS.Edge.LEFT, LS.Edge.RIGHT): LS.set_anchor(win, edge, True)
-        LS.set_exclusive_zone(win, -1)                     # cover everything on that screen, even Phosh's bars
     LS.set_keyboard_mode(win, LS.KeyboardMode.NONE)        # never take keyboard focus: keys go to the other app
     if mon: LS.set_monitor(win, mon)
+    win.frac, win.bottom_margin = frac, bottom_margin
+    win.apply_geometry(frac, bottom_margin)
     win.present()
     win.display_mode("keyboard")
     if IN_DESKTOP and not os.environ.get("HINGEBOARD_NO_RAW"):
@@ -982,6 +1012,25 @@ def on_term(*_):                      # SIGTERM/SIGINT: same clean exit as the E
     for w in app.get_windows():
         if isinstance(w, App): w.quit()
     app.quit(); return GLib.SOURCE_REMOVE
+
+
+def on_geometry(*_):                  # SIGUSR2: supervisor wrote a new fraction/margin for the same output
+    try:
+        with open(GEOMETRY_FILE, encoding="utf-8") as f:
+            spec = json.load(f)
+        if spec.get("output", OUT) != OUT:
+            return GLib.SOURCE_CONTINUE
+        frac = float(spec["height"])
+        margin = int(spec.get("margin", 0))
+        for w in app.get_windows():
+            if isinstance(w, App):
+                w.apply_geometry(frac, margin)
+    except (OSError, ValueError, TypeError, KeyError):
+        pass
+    return GLib.SOURCE_CONTINUE
+
+
 GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, on_term)
 GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, on_term)
+GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR2, on_geometry)
 app.run([])

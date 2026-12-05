@@ -22,6 +22,10 @@ matrix-duo image (niri on Fedora aarch64). The `matrix-duo` branch adds, on top 
   surprise click when hover is released before the finger.
 - A dock-aware landscape strip: the supervisor keeps the Matrix dock's 66 logical-px reserve free below
   Hingeboard instead of covering it; tune with `HINGEBOARD_DOCK_STRIP` (0 disables).
+- An in-place geometry update: the supervisor writes
+  `$XDG_RUNTIME_DIR/hingeboard.geometry` (`{"output","height","margin"}`) and sends `SIGUSR2` when only
+  the height or dock margin changed, so the mapped keyboard resizes without being stopped and restarted.
+  A different output still uses the normal restart path.
 - `duo-touchpad` / `duo-touchpad.py` — a trackpad that does not need iptsd: it reads the panel through
   `touchfilter-<output>` when present, honours the compositor's output transform (inverted, because the digitizer
   is mounted opposite to the display), and supports relative and absolute modes. Relative mode is a laptop
