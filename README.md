@@ -125,6 +125,8 @@ Environment variables for `hingeboard` (defaults are the Surface Duo's):
 | `HINGEBOARD_BOTTOM_MARGIN` | `0` | logical px between that strip and the bottom edge; used to clear the Matrix dock |
 | `HINGEBOARD_MODE` | `keys` | start in `keys` or `pad` (gamepad) mode |
 | `HINGEBOARD_TOP_PAD` | `0.14` | free space above the keys (fraction of the screen) |
+| `HINGEBOARD_RAW_TOUCH` | desktop: `IPTSD Virtual Touchscreen 045E:0C02`; niri supervisor: `touchfilter-<output>` | grab this touchscreen directly instead of relying on compositor touch delivery |
+| `HINGEBOARD_NO_RAW` | off | never grab a touchscreen directly |
 | `HINGEBOARD_GAP` | `3.5` | space around each key (logical px) |
 | `HINGEBOARD_WINDOWS` | off | show a row of open windows on the keyboard |
 | `HINGEBOARD_DISPLAY_TRANSFORM` | `3` | rotation of the desktop screen in keyboard mode (3 = 270) |

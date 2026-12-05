@@ -1015,7 +1015,8 @@ def activate(app):
     if SIGUSR2_PENDING:
         on_geometry()
     win.display_mode("keyboard")
-    if IN_DESKTOP and not os.environ.get("HINGEBOARD_NO_RAW"):
+    raw_touch = os.environ.get("HINGEBOARD_RAW_TOUCH", "").strip()
+    if (IN_DESKTOP or raw_touch) and not os.environ.get("HINGEBOARD_NO_RAW"):
         win.raw_touch_start()
     if KB_WINDOWS:
         win.poll_windows(); GLib.timeout_add(2000, win.poll_windows)
