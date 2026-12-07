@@ -721,6 +721,8 @@ class Runtime:
             return
         btn = MOUSE_BUTTONS[hold]
         if down:
+            if code in self.stick_mods:      # drag() runs on every touch move: hold once per stick
+                return
             mods = []
             for spec in act.get("mods") or []:
                 key, _ = parse_keyspec(spec)
@@ -792,6 +794,7 @@ class Runtime:
             self.emit([{"ev": "mousebtn", "code": btn, "down": False}])
         self.mouse_holds.clear()
         self.toggled.clear()
+        self.stick_mods.clear()
         for key in list(self.mod_hold):
             self.mod_hold.pop(key, None)
             self.emit([{"ev": "key", "code": key, "down": False}])

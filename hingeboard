@@ -168,6 +168,25 @@ def touchpad_mode():
     except OSError:
         return "relative"
 IN_DESKTOP = os.environ.get("HINGEBOARD_SESSION") == "desktop"   # running inside the labwc desktop session (laptop mode)
+STATE_DIR = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "hingeboard")
+CAPS_STATE = os.path.join(STATE_DIR, "caps")
+
+def read_caps_state():
+    """CapsLock belongs to the seat, not to this process: remember it across
+    overlay restarts, otherwise a restart leaves the indicator inverted."""
+    try:
+        with open(CAPS_STATE, encoding="utf-8") as f:
+            return f.read().strip() == "on"
+    except OSError:
+        return False
+
+def write_caps_state(on):
+    try:
+        os.makedirs(STATE_DIR, exist_ok=True)
+        with open(CAPS_STATE, "w", encoding="utf-8") as f:
+            f.write("on\n" if on else "off\n")
+    except OSError:
+        pass
 
 def rrect(cr, x0, y0, w, h, r):
     """a rounded-rectangle path"""
@@ -200,7 +219,7 @@ pad = UInput({E.EV_KEY: [K.BTN_SOUTH, K.BTN_EAST, K.BTN_NORTH, K.BTN_WEST, K.BTN
 class App(Gtk.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title="Hingeboard")
-        self.mode, self.desktop, self.latched, self.caps = os.environ.get("HINGEBOARD_MODE", "keys"), False, set(), False
+        self.mode, self.desktop, self.latched, self.caps = os.environ.get("HINGEBOARD_MODE", "keys"), False, set(), read_caps_state()
         self.lpack = None                  # active layout pack (mode == "pack")
         self.lrt = None                    # its Runtime: presses -> effects
         self.pack_id = None
@@ -1025,7 +1044,12 @@ class App(Gtk.ApplicationWindow):
             if code in MODS:
                 self.latched ^= {code}; return
             if code == K.KEY_CAPSLOCK:
+                # CapsLock is a toggle in the kernel: send a complete tap so a
+                # lost touch-up can never leave the key down or skip a toggle.
                 self.caps = not self.caps
+                write_caps_state(self.caps)
+                kbd.write(E.EV_KEY, code, 1); kbd.write(E.EV_KEY, code, 0); kbd.syn()
+                return
             for m in self.latched: kbd.write(E.EV_KEY, m, 1)
             kbd.write(E.EV_KEY, code, 1); kbd.syn()
             it_repeat = GLib.timeout_add(450, self.repeat_start, code)
@@ -1148,6 +1172,8 @@ class App(Gtk.ApplicationWindow):
             return
         if code == "mic":
             return
+        if kind == "key" and code == K.KEY_CAPSLOCK:
+            return                                 # the tap in press() already released it
         if kind == "key" and code not in MODS:
             if getattr(self, "rep", None): GLib.source_remove(self.rep[1]); self.rep = None
             kbd.write(E.EV_KEY, code, 0)

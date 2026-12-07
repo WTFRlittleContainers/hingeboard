@@ -276,6 +276,37 @@ class RuntimeTests(unittest.TestCase):
         rt.tick()
         self.assertIn({"ev": "mousebtn", "code": "BTN_RIGHT", "down": False}, out)
 
+    def test_repeated_drag_does_not_leak_stick_mods(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            write(tmp, "zones.json", {
+                "schema": 1, "id": "zones",
+                "items": [
+                    {"id": "pan", "type": "zone", "x": 0.0, "y": 0.0, "w": 0.4, "h": 1.0,
+                     "action": {"stick": "mouse", "hold": "middle", "mods": ["KEY_LEFTSHIFT"],
+                                "deadzone": 0.1}},
+                    {"id": "orbit", "type": "zone", "x": 0.6, "y": 0.0, "w": 0.4, "h": 1.0,
+                     "action": {"stick": "mouse", "hold": "middle", "deadzone": 0.1}},
+                ],
+            })
+            ps = hp.PackSet([tmp])
+            self.assertEqual(ps.errors, [])
+            out = []
+            rt = hp.Runtime(ps.get("zones"), out.extend)
+            shift, _ = hp.parse_keyspec("KEY_LEFTSHIFT")
+            rt.press("pan")
+            for step in (0.1, 0.2, 0.3, 0.4):           # every touch move re-enters the hold
+                rt.drag("pan", step, 0.5, 0.0, 0.5, 0.5)
+            rt.release("pan")
+            self.assertEqual([e for e in out if e["ev"] == "key" and e["code"] == shift and not e["down"]],
+                             [{"ev": "key", "code": shift, "down": False}])
+            self.assertEqual(len([e for e in out if e["ev"] == "mousebtn" and not e["down"]]), 1)
+            out.clear()
+            rt.press("orbit")
+            rt.drag("orbit", 0.8, 0.5, 0.6, 0.5, 0.4)
+            self.assertEqual([e for e in out if e["ev"] == "key" and e["code"] == shift], [])
+            self.assertEqual([e for e in out if e["ev"] == "mousebtn" and e["down"]],
+                             [{"ev": "mousebtn", "code": "BTN_MIDDLE", "down": True}])
+
     def test_mouse_toggle_latches(self):
         with tempfile.TemporaryDirectory() as tmp:
             write(tmp, "tog.json", {
