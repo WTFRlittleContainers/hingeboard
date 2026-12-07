@@ -79,7 +79,7 @@ A minimal pack:
 | `base` | `"keyboard"` composes the built-in key rows with an F row and a bottom stick strip. Absent = a whole-screen pack. |
 | `fkeys` | With `base: "keyboard"`, adds an F1–F12 row above the number row. |
 | `stick_strip` | With `base: "keyboard"`, `{"height": 0.24}` is the fraction of the height given to the strip below the keys (0.15–0.45; default 0.24). |
-| `match` | `app_ids` and `titles` are regex lists; `priority` breaks ties (higher wins). Used by `hb-packs match` and reserved for automatic switching. |
+| `match` | `app_ids` and `titles` are regex lists; `priority` breaks ties (higher wins). Used when the bar's single pack button opens a pack for the focused app, and by `hb-packs match`. |
 | `grid` | `gap` (layout px) and `rows`. A row is a list of cells: a button id, `null`/number for a spacer, or `{"button": "id", "units": 1.5}`. |
 | `buttons` | Named button definitions used by the grid. |
 | `items` | Free-positioned controls (`button`, `stick`, `dpad`). |
@@ -183,9 +183,10 @@ and `pad` uinput devices. Because effects are dicts, the whole format is tested
 without a compositor or a device node.
 
 The pack bar is the keyboard bar. One grid button next to the mode switch toggles
-between the keyboard and the last pack; there are no other pack buttons. The
-selection survives the supervisor's rotation restarts because it is a state file,
-not a process argument.
+between the keyboard and a pack: opening uses the pack matching the focused
+window's app-id/title, falling back to the last pack. There are no other pack
+buttons. The selection survives the supervisor's rotation restarts because it is
+a state file, not a process argument.
 
 Editing a pack while the app runs:
 

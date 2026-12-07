@@ -132,6 +132,24 @@ def write_hover(on):
         pass
 
 
+def focused_app():
+    """(app_id, title) of niri's focused window, or (None, None).
+
+    The keyboard has no focus of its own (a layer surface with keyboard mode
+    none), so the focused window is the application on the other panel.  Any
+    failure is a normal "unknown": the pack button falls back to the last pack.
+    """
+    try:
+        out = subprocess.run(["niri", "msg", "--json", "windows"],
+                             capture_output=True, text=True, timeout=2).stdout
+        for win in json.loads(out or "[]"):
+            if win.get("is_focused"):
+                return win.get("app_id"), win.get("title")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    return None, None
+
+
 def touchpad_on():
     """True while duo-touchpad holds the opposite panel (its pid file is live)."""
     try:
@@ -246,16 +264,22 @@ class App(Gtk.ApplicationWindow):
         self.sticks.clear(); self.stick_origin.clear()
 
     def enter_pack(self):
-        """The keys bar's pack button: reopen the last pack, else the first one."""
+        """The keys bar's pack button: open the pack for the app in front, else
+        the last pack, else the first one."""
         if PACKSET is None:
             return
-        pid = PACKS.read_last_pack() or PACKS.read_state("keys")
-        if not PACKSET.get(pid):
+        app_id, title = focused_app()
+        pack = PACKSET.match(app_id, title)
+        if pack is None:
+            pid = PACKS.read_last_pack() or PACKS.read_state("keys")
+            pack = PACKSET.get(pid)
+        if pack is None:
             ids = PACKSET.ids()
             if not ids:
                 return
-            pid = ids[0]
-        self.set_pack(pid)
+            pack = PACKSET.get(ids[0])
+        if pack:
+            self.set_pack(pack.id)
 
     def reload_packs(self):
         """SIGUSR1: re-read the files so a pack can be edited live."""

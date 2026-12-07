@@ -74,13 +74,13 @@ Everything else is upstream's. Device names, commands and rotations are environm
     hb-packs new my-task             # starter file in ~/.config/hingeboard/packs
     hb-packs use my-task --reload    # select it; SIGUSR1 re-reads a running keyboard
 
-A pack opens with the grid button in its bar (next pack) or with
-`HINGEBOARD_PACK=<id>`; once one has been open, the keyboard's bar gains a grid
-button next to the mode switch that reopens the last pack, so leaving is never a
-one-way door. The selection is remembered. `HINGEBOARD_MODE=keys|pad` still
-forces the built-in modes. Packs can inherit (`extends`), carry `match` rules for a
-window's app-id, and Squeekboard YAML layouts can be imported one view at a time
-(`hb-packs import-squeekboard`).
+A pack opens with the grid button in its bar: it picks the pack matching the app
+in front (TrenchBroom → `quake-brush`, Blender → `blender-nav`, a terminal →
+`terminal`) and falls back to the last pack. The same button toggles back to plain
+typing, so leaving is never a one-way door. The selection is remembered.
+`HINGEBOARD_MODE=keys|pad` still forces the built-in modes. Packs can inherit
+(`extends`), carry `match` rules for a window's app-id, and Squeekboard YAML
+layouts can be imported one view at a time (`hb-packs import-squeekboard`).
 
 ## Requirements
 
