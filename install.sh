@@ -19,8 +19,14 @@ if [ -e "$TP" ] && ! grep -qx '# hingeboard-duo-touchpad-wrapper' "$TP" 2>/dev/n
 	exit 1
 fi
 
-for f in hingeboard hingeboard-touchpad.py duo-touchpad duo-touchpad.py hingeboard-display-mode hingeboard-dictate.py hingeboard-dock-watch hingeboard-session; do
+for f in hingeboard hingeboard_packs.py hb-packs hingeboard-touchpad.py duo-touchpad duo-touchpad.py hingeboard-display-mode hingeboard-dictate.py hingeboard-dock-watch hingeboard-session; do
 	tr -d '\r' < "$S/$f" | put /usr/local/bin/$f 755
+done
+# layout packs: the shipped examples.  User packs live in ~/.config/hingeboard/packs and override these by id.
+mkdir -p "$R/usr/share/hingeboard/packs"
+for f in "$S"/packs/*.json; do
+	cp -f "$f" "$R/usr/share/hingeboard/packs/"
+	chmod 644 "$R/usr/share/hingeboard/packs/$(basename "$f")"
 done
 # the keyboard and touchpad create virtual input devices: /dev/uinput for the input group (the session user is in it)
 echo 'KERNEL=="uinput", SUBSYSTEM=="misc", GROUP="input", MODE="0660", OPTIONS+="static_node=uinput"' |

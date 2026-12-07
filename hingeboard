@@ -24,6 +24,13 @@ def _early_usr2(_signum, _frame):
     global SIGUSR2_PENDING
     SIGUSR2_PENDING = True
 signal.signal(signal.SIGUSR2, _early_usr2)
+# SIGUSR1 = re-read the layout packs (hb-packs use --reload).  Installed early
+# for the same reason: a reload that lands during Gtk startup must not kill us.
+SIGUSR1_PENDING = False
+def _early_usr1(_signum, _frame):
+    global SIGUSR1_PENDING
+    SIGUSR1_PENDING = True
+signal.signal(signal.SIGUSR1, _early_usr1)
 # gtk4-layer-shell must be loaded before libwayland-client: run again with it preloaded (Alpine: /usr/lib, Debian:
 # the multiarch dir /usr/lib/<triplet>)
 _LS = next(iter(glob.glob("/usr/lib/libgtk4-layer-shell.so.0") + glob.glob("/usr/lib/*/libgtk4-layer-shell.so.0")), "")
@@ -35,6 +42,17 @@ gi.require_version("Gtk", "4.0"); gi.require_version("Gtk4LayerShell", "1.0")
 from gi.repository import Gtk, Gdk, GLib, Gtk4LayerShell as LS
 import evdev
 from evdev import ecodes as E, UInput
+
+# Layout packs (docs/layout-packs.md): user-editable JSON overlays beside the
+# built-in keyboard and gamepad modes.  The module is optional on purpose - a
+# broken pack install must never take the keyboard down.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+try:
+    import hingeboard_packs as PACKS
+except Exception as _pack_ex:
+    PACKS = None
+    print("hingeboard: layout packs unavailable:", _pack_ex, flush=True)
+PACKSET = PACKS.PackSet() if PACKS else None
 
 OUT = os.environ.get("HINGEBOARD_OUTPUT", "DSI-1")             # the keyboard screen
 OTHER = os.environ.get("HINGEBOARD_OTHER", "DSI-2")            # the screen the mode switch acts on
@@ -162,6 +180,11 @@ class App(Gtk.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title="Hingeboard")
         self.mode, self.desktop, self.latched, self.caps = os.environ.get("HINGEBOARD_MODE", "keys"), False, set(), False
+        self.lpack = None                  # active layout pack (mode == "pack")
+        self.lrt = None                    # its Runtime: presses -> effects
+        self.pack_id = None
+        self.mfrac = [0.0, 0.0]            # fractional pointer motion from a pack's look stick
+        self.stick_origin = {}
         self.touch = {}                    # sequence -> pressed item
         self.mouse_owner = {}              # stateful bar control (lclick/rclick/hover) -> touch sequence holding it
         self.hover = False                 # bar hover held: touchpad moves the pointer without buttons
@@ -177,6 +200,130 @@ class App(Gtk.ApplicationWindow):
         self.ext = False                   # an external display (TV / monitor) is connected: the screens button shows
         if IN_DESKTOP:
             GLib.timeout_add(2000, self.poll_ext)
+        self.lpack_startup()
+
+    # ---- layout packs (docs/layout-packs.md) ---------------------------------
+    def lpack_startup(self):
+        """Pick the opening mode: HINGEBOARD_MODE=keys|pad wins, otherwise the
+        remembered pack.  Anything unusable falls back to the keyboard."""
+        if PACKS is None or PACKSET is None:
+            if self.mode == "pack":
+                self.mode = "keys"
+            return
+        want = os.environ.get("HINGEBOARD_MODE", "").strip().lower()
+        if want in ("keys", "pad"):
+            self.mode = want
+            return
+        pid = (os.environ.get("HINGEBOARD_PACK") or PACKS.read_state("keys")).strip()
+        if PACKSET.get(pid) and self.set_pack(pid, persist=False):
+            return
+        self.mode = "keys"
+
+    def set_pack(self, pid, persist=True):
+        """Switch to a pack by id; returns False (and leaves keys mode) if it is gone."""
+        pack = PACKSET.get(pid) if PACKSET else None
+        self.leave_pack()                  # release anything the old pack held down
+        if pack is None:
+            self.mode = "keys"
+            return False
+        self.mode, self.pack_id, self.lpack = "pack", pid, pack
+        self.lrt = PACKS.Runtime(pack, self.apply_effects)
+        if persist:
+            try:
+                PACKS.write_state(pid)
+            except OSError:
+                pass
+        self.area.queue_draw()
+        return True
+
+    def leave_pack(self):
+        """Drop the active pack, releasing every key/button it is holding."""
+        if self.lrt:
+            self.lrt.release_all()
+        self.lpack = self.lrt = None
+        self.pack_id = None
+        self.sticks.clear(); self.stick_origin.clear()
+
+    def reload_packs(self):
+        """SIGUSR1: re-read the files so a pack can be edited live."""
+        if PACKSET is None:
+            return
+        PACKSET.reload()
+        for e in PACKSET.errors:
+            print("hingeboard: pack:", e, flush=True)
+        if self.mode == "pack" and self.pack_id and not self.set_pack(self.pack_id, persist=False):
+            print(f"hingeboard: pack {self.pack_id!r} disappeared, back to the keyboard", flush=True)
+        self.area.queue_draw()
+
+    def pack_tick(self):
+        if self.mode == "pack" and self.lrt:
+            self.lrt.tick()
+        return True
+
+    def apply_effects(self, effects):
+        """Apply the effects a pack's Runtime emitted.  A sleep schedules the rest."""
+        pending = list(effects)
+        while pending:
+            eff = pending.pop(0)
+            ev = eff.get("ev")
+            if ev == "sleep":
+                GLib.timeout_add(max(1, int(eff.get("ms", 0))),
+                                 lambda rest=list(pending): (self.apply_effects(rest), False)[1])
+                return
+            if ev == "keytap":
+                code = getattr(K, eff["code"], None)
+                if code is None:
+                    continue
+                mods = [getattr(K, m, None) for m in eff.get("mods", [])]
+                for m in mods:
+                    if m: kbd.write(E.EV_KEY, m, 1)
+                kbd.write(E.EV_KEY, code, 1); kbd.syn(); time.sleep(0.01)
+                kbd.write(E.EV_KEY, code, 0)
+                for m in reversed(mods):
+                    if m: kbd.write(E.EV_KEY, m, 0)
+                kbd.syn()
+            elif ev == "key":
+                code = getattr(K, eff["code"], None)
+                if code is not None:
+                    kbd.write(E.EV_KEY, code, 1 if eff.get("down") else 0); kbd.syn()
+            elif ev == "mousebtn":
+                code = getattr(K, eff["code"], None)
+                if code is not None:
+                    mouse.write(E.EV_KEY, code, 1 if eff.get("down") else 0); mouse.syn()
+            elif ev == "mousemove":
+                self.mfrac[0] += float(eff.get("dx", 0)); self.mfrac[1] += float(eff.get("dy", 0))
+                ix, iy = int(self.mfrac[0]), int(self.mfrac[1])
+                if ix or iy:
+                    self.mfrac[0] -= ix; self.mfrac[1] -= iy
+                    mouse.write(E.EV_REL, K.REL_X, ix); mouse.write(E.EV_REL, K.REL_Y, iy); mouse.syn()
+            elif ev == "abs":
+                code = getattr(K, eff["axis"], None)
+                if code is not None:
+                    pad.write(E.EV_ABS, code, int(eff.get("value", 0))); pad.syn()
+            elif ev == "padbtn":
+                code = getattr(K, eff["code"], None)
+                if code is not None:
+                    pad.write(E.EV_KEY, code, 1 if eff.get("down") else 0); pad.syn()
+            elif ev == "text":
+                self.type_text(eff.get("text") or "")
+            elif ev == "exec":
+                try:
+                    subprocess.Popen(list(eff.get("argv") or []), stdout=subprocess.DEVNULL,
+                                     stderr=subprocess.DEVNULL, start_new_session=True)
+                except OSError as ex:
+                    print("hingeboard: pack exec failed:", ex, flush=True)
+            elif ev == "pack":
+                target = eff.get("id")
+                if target == "keys":
+                    self.leave_pack()
+                    self.mode = "keys"
+                    if PACKS: PACKS.write_state("keys")
+                elif target == "next":
+                    nxt = PACKSET.next_id(self.pack_id) if PACKSET else None
+                    if nxt: self.set_pack(nxt)
+                else:
+                    self.set_pack(target)
+                self.area.queue_draw()
 
     # ---- external display in the laptop session: the screens button switches between MIRROR (the TV copies the
     # desktop screen; default) and TV ONLY (the desktop screen is off and only a touchpad, the pointer lives on the
@@ -275,7 +422,7 @@ class App(Gtk.ApplicationWindow):
                 for it in out]
 
     def layout(self, w, h):
-        bar0 = h * 0.11 if self.mode == "keys" else 0; out = []   # the gamepad has no top bar
+        bar0 = h * 0.11 if self.mode in ("keys", "pack") else 0; out = []   # a pack keeps the app bar
         # a row of the open windows under the icons (request 2026-11-06: "add a line of all the open windows"); tap = focus
         # window row: OFF (request 2026-11-06: "we don't want the windows listed on the keyboard side" - the taskbar on
         # the desktop screen lists them); HINGEBOARD_WINDOWS=1 brings it back
@@ -289,7 +436,8 @@ class App(Gtk.ApplicationWindow):
         bar = bar0 + wr + h * (0.025 if wins else 0.02)   # small gap under the bar / window row
         # laptop session: swap (keyboard <-> desktop screen), flip (both upside down), screens (only with a TV)
         extra = ([("", "swap"), ("", "flip")] if IN_DESKTOP else []) + ([("", "screens")] if getattr(self, "ext", False) else [])
-        bar_items = BAR[:-1] + extra + BAR[-1:] if self.mode == "keys" else []
+        bar_items = BAR[:-1] + extra + BAR[-1:] if self.mode == "keys" else \
+            ([("", "toggle"), ("", "packnext"), ("", "exit")] if self.mode == "pack" else [])
         bw = w / max(1, len(bar_items))
         for i, (lab, act) in enumerate(bar_items):
             if act == "toggle": lab = ""          # drawn as a symbol (draw_icon): the mode a tap goes TO
@@ -301,7 +449,7 @@ class App(Gtk.ApplicationWindow):
                 units = sum(u for (_, _, u) in row); kw = w / units; x = 0
                 for (lab, code, u) in row:
                     out.append(("key", code, lab, x + GAP, bar + r * rh + GAP, kw * u - 2 * GAP, rh - 2 * GAP)); x += kw * u
-        else:
+        elif self.mode == "pad":
             base = min(w, h - bar)
             for (kind, code, lab, fx, fy, fs) in PAD:
                 r = fs * base; cx, cy = fx * w, bar + fy * (h - bar)
@@ -328,6 +476,10 @@ class App(Gtk.ApplicationWindow):
                 out.insert(i, (kind, code, lab, w / 2 - bs / 2, yc - bs / 2, bs, bs))
             out.append(("stickzone", "ls", "", 0, zy, w / 2, h - zy))
             out.append(("stickzone", "rs", "", w / 2, zy, w / 2, h - zy))
+        else:                                    # layout pack: its own grid / free controls
+            body = bar + h * 0.01
+            for it in (self.lpack.layout(w, max(1.0, h - body)) if self.lpack else []):
+                out.append(it[:4] + (it[4] + body,) + it[5:])
         return out
     def hit(self, fx, fy):
         for it in self.items():
@@ -363,7 +515,7 @@ class App(Gtk.ApplicationWindow):
         for it in self.items():
             kind, code, lab, x, y, iw, ih = it
             down = any(v[:3] == it[:3] for v in self.touch.values())
-            if kind == "stickzone":                      # drawn only while a thumb holds it, centred under the thumb
+            if kind in ("stickzone", "pstick"):          # drawn only while a thumb holds it, centred under the thumb
                 if code == "ls":                         # a small dashed line in the middle: where the halves meet
                     cr.save(); cr.set_source_rgb(0.30, 0.31, 0.36); cr.set_line_width(1.5); cr.set_dash([6, 8])
                     cr.move_to(x + iw, y + ih * 0.15); cr.line_to(x + iw, y + ih * 0.85); cr.stroke(); cr.restore()
@@ -381,7 +533,7 @@ class App(Gtk.ApplicationWindow):
             if on: edge = (0.25, 0.55, 0.95)
             if kind == "pad" and code in PAD_COLORS: edge = PAD_COLORS[code]
             if down: fill = PAD_COLORS.get(code, (0.25, 0.55, 0.95)) if kind == "pad" else (0.25, 0.55, 0.95)
-            if lab in ("&", "\u2212", "+") and self.mode != "keys":   # the gamepad's sign buttons: just the sign
+            if lab in ("&", "\u2212", "+") and self.mode == "pad":   # the gamepad's sign buttons: just the sign
                 if down:
                     rrect(cr, x, y, iw, ih, 8); cr.set_source_rgb(0.16, 0.17, 0.20); cr.fill()
                 cr.set_source_rgb(0.92, 0.93, 0.95); cr.select_font_face("Sans", 0, 1); cr.set_font_size(ih * 0.5)
@@ -403,6 +555,7 @@ class App(Gtk.ApplicationWindow):
                 self.draw_icon(cr, x, y, iw, ih, {"lclick": "mouse-l", "rclick": "mouse", "exit": "phone", "mic": "mic",
                                                   "touchpad": "touchpad", "hover": "hover",
                                                   "enter": "enter", "swap": "swap", "flip": "flip",
+                                                  "packnext": "grid",
                                                   "notouch": "lock" if getattr(self, "notouch", False) else "unlock",
                                                   "screens": "screens-tv" if self.screens_mode() == "tv" else "screens"}.get(
                     code, "pad" if self.mode == "keys" else "keys"))
@@ -416,7 +569,7 @@ class App(Gtk.ApplicationWindow):
                 st = getattr(self, "dict_state", None)
                 fill = (0.85, 0.20, 0.18) if st == "listening" else (0.95, 0.55, 0.10) if st == "loading" else fill
             def shape():
-                if kind in ("pad", "dir"): cr.new_path(); cr.arc(x + iw / 2, y + ih / 2, iw / 2 - 1, 0, 2 * math.pi)
+                if kind in ("pad", "dir", "pbtn"): cr.new_path(); cr.arc(x + iw / 2, y + ih / 2, iw / 2 - 1, 0, 2 * math.pi)
                 else: rrect(cr, x + 0.75, y + 0.75, iw - 1.5, ih - 1.5, min(8, iw / 4, ih / 4))
             if fill:
                 shape(); cr.set_source_rgb(*fill); cr.fill()
@@ -523,6 +676,13 @@ class App(Gtk.ApplicationWindow):
             for dy in (-0.45, 0, 0.45):
                 cr.move_to(cx - q, cy + dy * q); cr.line_to(cx + q, cy + dy * q)
             cr.stroke()
+        elif what == "grid":           # a layout pack: four pads in a square
+            q, gp = s * 0.36, s * 0.12
+            for ox in (-1, 1):
+                for oy in (-1, 1):
+                    rrect(cx + ox * (q + gp) / 2 - q / 2, cy + oy * (q + gp) / 2 - q / 2,
+                          q, q, q * 0.2)
+                    cr.stroke()
         elif what in ("touch", "touch-off"):   # the touchpad screen: a screen with a fingertip; off = struck through
             sw, sh = s * 0.75, s * 1.1; x0, y0 = cx - sw / 2, cy - sh / 2
             rrect(x0, y0, sw, sh, sw * 0.15); cr.stroke()
@@ -644,16 +804,16 @@ class App(Gtk.ApplicationWindow):
                         return
                     self.mouse_owner.pop(code, None)   # owner vanished; allow a fresh press
                 self.mouse_owner[code] = seq
-            if it[0] == "stickzone":                     # the stick's centre = where the thumb landed
+            if it[0] in ("stickzone", "pstick"):         # the stick's centre = where the thumb landed
                 fx, fy = self.to_frame(px, py); w, h0 = self.frame()
                 self.stick_origin = getattr(self, "stick_origin", None) or {}
-                self.stick_origin[it[1]] = (fx, fy, STICK_R * h0)
+                self.stick_origin[it[1]] = (fx, fy, it[5] / 2 if it[0] == "pstick" else STICK_R * h0)
             self.touch[seq] = it; self.press(it)
-            if it[0] in ("stickzone", "dpad"): self.drag(it, *self.to_frame(px, py))
+            if it[0] in ("stickzone", "dpad", "pstick"): self.drag(it, *self.to_frame(px, py))
         self.area.queue_draw()
     def t_move(self, seq, px, py):
         it = self.touch.get(seq)                  # the finger that grabbed the stick / D-pad keeps it
-        if not it or it[0] not in ("stickzone", "dpad"):
+        if not it or it[0] not in ("stickzone", "dpad", "pstick"):
             return False
         self.drag(it, *self.to_frame(px, py)); return True
     def t_end(self, seq):
@@ -755,6 +915,10 @@ class App(Gtk.ApplicationWindow):
 
     def press(self, it):
         kind, code = it[0], it[1]
+        if kind in ("pkey", "pbtn", "pstick") and isinstance(code, str):
+            if self.lrt:
+                self.lrt.press(code)
+            return
         if code == "mic":
             self.dictate(); return
         if kind == "key":
@@ -813,6 +977,13 @@ class App(Gtk.ApplicationWindow):
         """thumbstick: deflection from the ring's centre -> ABS_X/ABS_Y (full range at the ring edge, clamped);
         D-pad: direction from the cross's centre -> hat, 8 ways (a component counts when it is >= 40 % of the larger)"""
         kind, _, _, x, y, w, h = it
+        if kind == "pstick":                     # a pack stick: fixed centre, drag = deflection
+            R = w / 2; cx, cy = x + R, y + R
+            ax = max(-1.0, min(1.0, (fx - cx) / R)); ay = max(-1.0, min(1.0, (fy - cy) / R))
+            self.sticks[it[1]] = (ax, ay)
+            if self.lrt:
+                self.lrt.drag(it[1], fx, fy, cx, cy, R)
+            self.area.queue_draw(); return
         if kind == "stickzone":
             ox, oy, R = self.stick_origin[it[1]]; dx, dy = (fx - ox) / R, (fy - oy) / R
         else:
@@ -861,6 +1032,13 @@ class App(Gtk.ApplicationWindow):
 
     def release(self, it):
         kind, code = it[0], it[1]
+        if kind in ("pkey", "pbtn", "pstick") and isinstance(code, str):
+            if self.lrt:
+                self.lrt.release(code)
+            if kind == "pstick":                 # the ring disappears with the thumb
+                self.sticks.pop(code, None)
+                self.stick_origin.pop(code, None)
+            return
         if code == "mic":
             return
         if kind == "key" and code not in MODS:
@@ -896,7 +1074,7 @@ class App(Gtk.ApplicationWindow):
             # switches (keys/gamepad, swap, flip, screens): a quick second tap must not undo the first.
             # The touchpad button is deliberately not debounced: tap on/off and a long press for
             # absolute must work immediately after each other.
-            if code in ("toggle", "swap", "flip", "screens", "notouch"):
+            if code in ("toggle", "swap", "flip", "screens", "notouch", "packnext"):
                 now = time.monotonic(); last = getattr(self, "bar_last", {})
                 if now - last.get(code, 0) < 1.5:
                     return
@@ -917,9 +1095,20 @@ class App(Gtk.ApplicationWindow):
                 self.confirm = True
                 GLib.timeout_add(6000, self.confirm_timeout)
             elif code == "toggle":
-                self.mode = "pad" if self.mode == "keys" else "keys"
+                if self.mode == "pack":           # a pack -> back to typing, and remember that
+                    self.leave_pack()
+                    self.mode = "keys"
+                    if PACKS:
+                        try: PACKS.write_state("keys")
+                        except OSError: pass
+                else:
+                    self.mode = "pad" if self.mode == "keys" else "keys"
                 if self.mode == "keys" and getattr(self, "notouch", False):
                     self.set_notouch(False)       # back to typing = the touchpad screen works again
+            elif code == "packnext":
+                nxt = PACKSET.next_id(self.pack_id) if (PACKSET and self.pack_id) else None
+                if nxt:
+                    self.set_pack(nxt)
             elif code == "notouch":
                 self.set_notouch(not getattr(self, "notouch", False))
             elif code == "touchpad":
@@ -988,6 +1177,8 @@ class App(Gtk.ApplicationWindow):
         # (2026-11-06: 'desktop' restart -> SIGTERM -> 'phone' -> the phone landed in Phosh)
         if IN_DESKTOP and switch:
             subprocess.Popen(["doas", "/usr/local/bin/hingeboard-session", "phone"])
+        if self.lrt:
+            self.lrt.release_all()          # never leave a pack's held key/mouse button down
         self.display_mode("phone")
         kbd.close(); pad.close(); self.close()
 
@@ -1022,6 +1213,9 @@ def activate(app):
         win.raw_touch_start()
     if KB_WINDOWS:
         win.poll_windows(); GLib.timeout_add(2000, win.poll_windows)
+    GLib.timeout_add(16, win.pack_tick)       # pack look sticks integrate pointer motion per frame
+    if SIGUSR1_PENDING:
+        win.reload_packs()
 
 app = Gtk.Application(application_id="org.hingeboard.Hingeboard")
 app.connect("activate", activate)
@@ -1049,7 +1243,17 @@ def on_geometry(*_):                  # SIGUSR2: supervisor wrote a new fraction
     return GLib.SOURCE_CONTINUE
 
 
+def on_reload(*_):                    # SIGUSR1: re-read the pack files while running
+    global SIGUSR1_PENDING
+    SIGUSR1_PENDING = False
+    for w in app.get_windows():
+        if isinstance(w, App):
+            w.reload_packs()
+    return GLib.SOURCE_CONTINUE
+
+
 GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, on_term)
 GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, on_term)
+GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, on_reload)
 GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR2, on_geometry)
 app.run([])

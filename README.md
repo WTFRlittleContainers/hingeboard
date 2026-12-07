@@ -61,6 +61,23 @@ Everything else is upstream's. Device names, commands and rotations are environm
   off and stays a touchpad, and the desktop and pointer live on the TV alone (and back).
 - **Dock watcher** (`hingeboard-dock-watch`): plugging in a USB-C dock (DisplayPort / HDMI) while in Phosh switches
   to the laptop session.
+- **Layout packs** (this fork): whole-screen overlays described in JSON files — a grid of buttons, free-positioned
+  buttons and sticks, or both. Users can add their own under `~/.config/hingeboard/packs/`; a pack can hold keys,
+  mouse buttons, pointer motion, text, macros and commands, and can switch to another pack. `blender`, `quake-brush`
+  (the TrenchBroom pad as data) and `terminal` ship as examples. See `docs/layout-packs.md`.
+
+## Layout packs
+
+    hb-packs list                    # what is installed and where it came from
+    hb-packs validate                # the files the app would load
+    hb-packs new my-task             # starter file in ~/.config/hingeboard/packs
+    hb-packs use my-task --reload    # select it; SIGUSR1 re-reads a running keyboard
+
+A pack opens with the grid button in its bar (next pack) or with
+`HINGEBOARD_PACK=<id>`; the selection is remembered. `HINGEBOARD_MODE=keys|pad` still
+forces the built-in modes. Packs can inherit (`extends`), carry `match` rules for a
+window's app-id, and Squeekboard YAML layouts can be imported one view at a time
+(`hb-packs import-squeekboard`).
 
 ## Requirements
 
