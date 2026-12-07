@@ -1,0 +1,47 @@
+{
+  "schema": 1,
+  "id": "terminal",
+  "name": "Terminal",
+  "description": "Terminal chores without the full keyboard: control keys, arrows, and text macros for the things a phone keyboard makes painful.",
+  "match": {
+    "app_ids": ["^foot$", "^kgx$", "^Alacritty$", "^org\\.wezfurlong\\.wezterm$", "^com\\.mitchellh\\.ghostty$"],
+    "titles": ["~", "bash", "zsh", "fish"],
+    "priority": 5
+  },
+  "grid": {
+    "gap": 3.5,
+    "rows": [
+      ["esc", "tab", "cc", "cd", "cz", "cl", "cr", "enter"],
+      ["up", "down", "left", "right", "home", "end", "pgup", "pgdn"],
+      ["bang", "sudo", "pipe", "bg", "less", "grep", "quote", "clear"]
+    ]
+  },
+  "buttons": {
+    "esc":   {"label": "esc",   "action": {"key": "KEY_ESC"}},
+    "tab":   {"label": "tab",   "action": {"key": "KEY_TAB"}},
+    "cc":    {"label": "^C",    "action": {"key": "ctrl+KEY_C"}},
+    "cd":    {"label": "^D",    "action": {"key": "ctrl+KEY_D"}},
+    "cz":    {"label": "^Z",    "action": {"key": "ctrl+KEY_Z"}},
+    "cl":    {"label": "^L",    "action": {"key": "ctrl+KEY_L"}},
+    "cr":    {"label": "^R",    "action": {"key": "ctrl+KEY_R"}},
+    "enter": {"label": "enter", "action": {"key": "KEY_ENTER"}},
+
+    "up":    {"label": "up",    "action": {"key": "KEY_UP"}},
+    "down":  {"label": "down",  "action": {"key": "KEY_DOWN"}},
+    "left":  {"label": "left",  "action": {"key": "KEY_LEFT"}},
+    "right": {"label": "right", "action": {"key": "KEY_RIGHT"}},
+    "home":  {"label": "home",  "action": {"key": "KEY_HOME"}},
+    "end":   {"label": "end",   "action": {"key": "KEY_END"}},
+    "pgup":  {"label": "pgup",  "action": {"key": "KEY_PAGEUP"}},
+    "pgdn":  {"label": "pgdn",  "action": {"key": "KEY_PAGEDOWN"}},
+
+    "bang":  {"label": "!!",    "action": {"macro": [{"text": "!!"}, {"key": "KEY_ENTER"}]}},
+    "sudo":  {"label": "sudo",  "action": {"text": "sudo "}},
+    "pipe":  {"label": "|",     "action": {"text": " | "}},
+    "bg":    {"label": "&",     "action": {"text": " & "}},
+    "less":  {"label": "less",  "action": {"macro": [{"text": " | less"}, {"key": "KEY_ENTER"}]}},
+    "grep":  {"label": "grep",  "action": {"text": "grep -rn '' ."}},
+    "quote": {"label": "\"\"",  "action": {"macro": [{"text": "\"\""}, {"key": "KEY_LEFT"}]}},
+    "clear": {"label": "clear", "action": {"macro": [{"text": "clear"}, {"key": "KEY_ENTER"}]}}
+  }
+}

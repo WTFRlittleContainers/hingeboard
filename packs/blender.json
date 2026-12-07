@@ -1,0 +1,57 @@
+{
+  "schema": 1,
+  "id": "blender",
+  "name": "Blender",
+  "description": "Modeling shortcuts for Blender on a phone screen: transforms, edit-mode selection, add/delete, undo and the numpad views.",
+  "match": {
+    "app_ids": ["^blender$"],
+    "titles": ["Blender"],
+    "priority": 20
+  },
+  "grid": {
+    "gap": 3.5,
+    "rows": [
+      ["esc", "tab", "move", "rotate", "scale", "dup", "extrude", "fill"],
+      ["v1", "v2", "v3", "add", "delete", "separate", "link", "isolate"],
+      ["shade", "xray", "snap", "pivot", "undo", "redo", "save", "render"],
+      ["front", "right", "top", "persp", "zoomall", "cam", "wire", "solid"]
+    ]
+  },
+  "buttons": {
+    "esc":      {"label": "esc",  "action": {"key": "KEY_ESC"}},
+    "tab":      {"label": "edit", "action": {"key": "KEY_TAB"}},
+    "move":     {"label": "G",    "action": {"key": "KEY_G", "hold": false}},
+    "rotate":   {"label": "R",    "action": {"key": "KEY_R"}},
+    "scale":    {"label": "S",    "action": {"key": "KEY_S"}},
+    "dup":      {"label": "dup",  "action": {"key": "shift+KEY_D"}},
+    "extrude":  {"label": "ext",  "action": {"key": "KEY_E"}},
+    "fill":     {"label": "fill", "action": {"key": "KEY_F"}},
+
+    "v1":       {"label": "vtx",  "action": {"key": "KEY_1"}},
+    "v2":       {"label": "edge", "action": {"key": "KEY_2"}},
+    "v3":       {"label": "face", "action": {"key": "KEY_3"}},
+    "add":      {"label": "add",  "action": {"key": "shift+KEY_A"}},
+    "delete":   {"label": "del",  "action": {"key": "KEY_X"}},
+    "separate": {"label": "sep",  "action": {"key": "KEY_P"}},
+    "link":     {"label": "link", "action": {"key": "KEY_L"}},
+    "isolate":  {"label": "solo", "action": {"key": "KEY_SLASH"}},
+
+    "shade":    {"label": "shade", "action": {"key": "KEY_Z"}},
+    "xray":     {"label": "xray",  "action": {"key": "alt+KEY_Z"}},
+    "snap":     {"label": "snap",  "action": {"key": "shift+KEY_TAB"}},
+    "pivot":    {"label": "pivot", "action": {"key": "KEY_DOT"}},
+    "undo":     {"label": "undo",  "action": {"key": "ctrl+KEY_Z"}},
+    "redo":     {"label": "redo",  "action": {"key": "shift+ctrl+KEY_Z"}},
+    "save":     {"label": "save",  "action": {"key": "ctrl+KEY_S"}},
+    "render":   {"label": "f12",   "action": {"key": "KEY_F12"}},
+
+    "front":    {"label": "front", "action": {"key": "KEY_KP1"}},
+    "right":    {"label": "right", "action": {"key": "KEY_KP3"}},
+    "top":      {"label": "top",   "action": {"key": "KEY_KP7"}},
+    "persp":    {"label": "persp", "action": {"key": "KEY_KP5"}},
+    "zoomall":  {"label": "all",   "action": {"key": "KEY_HOME"}},
+    "cam":      {"label": "cam",   "action": {"key": "KEY_KP0"}},
+    "wire":     {"label": "wire",  "action": {"key": "shift+KEY_Z"}},
+    "solid":    {"label": "solid", "action": {"key": "ctrl+KEY_1"}}
+  }
+}

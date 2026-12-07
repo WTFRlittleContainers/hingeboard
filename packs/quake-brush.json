@@ -1,0 +1,45 @@
+{
+  "schema": 1,
+  "id": "quake-brush",
+  "name": "TrenchBroom",
+  "description": "Brush editing + mouse look from the pad. Mirrors the tb-pad bridge as data: left stick moves the camera, right stick is mouselook with the right mouse button held, every button is a TrenchBroom shortcut.",
+  "match": {
+    "app_ids": ["^TrenchBroom$", "^trenchbroom$"],
+    "titles": ["TrenchBroom"],
+    "priority": 20
+  },
+  "items": [
+    {"id": "select", "type": "button", "label": "sel", "x": 0.76, "y": 0.34, "size": 0.060,
+     "action": {"mouse": "left"}},
+    {"id": "brush", "type": "button", "label": "B", "x": 0.60, "y": 0.24, "size": 0.060,
+     "action": {"key": "KEY_B"}},
+    {"id": "vertex", "type": "button", "label": "V", "x": 0.76, "y": 0.14, "size": 0.060,
+     "action": {"key": "KEY_V"}},
+    {"id": "clip", "type": "button", "label": "C", "x": 0.92, "y": 0.24, "size": 0.060,
+     "action": {"key": "KEY_C"}},
+    {"id": "face", "type": "button", "label": "F", "x": 0.06, "y": 0.10, "size": 0.050,
+     "action": {"key": "KEY_F"}},
+    {"id": "look", "type": "button", "label": "RMB", "x": 0.94, "y": 0.10, "size": 0.050,
+     "action": {"mouse": "right"}},
+    {"id": "deselect", "type": "button", "label": "esc", "x": 0.50, "y": 0.10, "size": 0.045,
+     "action": {"key": "KEY_ESC"}},
+    {"id": "layout", "type": "button", "label": "view", "x": 0.44, "y": 0.10, "size": 0.045,
+     "action": {"key": "KEY_SPACE"}},
+
+    {"id": "tools", "type": "dpad", "x": 0.24, "y": 0.26, "size": 0.055,
+     "labels": {"up": "+", "down": "-", "left": "rot", "right": "scl"},
+     "actions": {
+       "up": {"key": "shift+KEY_EQUAL"},
+       "down": {"key": "KEY_MINUS"},
+       "left": {"key": "KEY_R"},
+       "right": {"key": "KEY_T"}
+     }},
+
+    {"id": "move", "type": "stick", "x": 0.24, "y": 0.70, "size": 0.17,
+     "action": {"stick": "keys", "deadzone": 0.35, "release_margin": 0.6,
+                "up": "KEY_W", "down": "KEY_S", "left": "KEY_A", "right": "KEY_D"}},
+    {"id": "aim", "type": "stick", "x": 0.76, "y": 0.70, "size": 0.17,
+     "action": {"stick": "mouse", "hold": "right", "speed": 1100, "curve": 1.7,
+                "deadzone": 0.18, "release_delay_ms": 300}}
+  ]
+}

@@ -1,0 +1,328 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""hb-packs -- inspect, validate and select Hingeboard layout packs.
+
+    hb-packs list                      every pack, its source and match rules
+    hb-packs validate [ID ...]         check the files the app would load
+    hb-packs show ID                   the resolved pack (extends applied)
+    hb-packs match --app-id ID         which pack would open for that window
+    hb-packs use ID [--reload]         remember ID and optionally reload the app
+    hb-packs new ID                    write a starter pack to ~/.config
+    hb-packs import-squeekboard FILE   convert one Squeekboard YAML view
+    hb-packs dirs                      the search path, lowest priority first
+"""
+import argparse
+import json
+import os
+import signal
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import hingeboard_packs as hp  # noqa: E402
+
+USER_DIR = os.path.expanduser("~/.config/hingeboard/packs")
+TEMPLATE = {
+    "schema": 1,
+    "id": "example",
+    "name": "Example",
+    "description": "A starter pack: edit the rows and the buttons, then run `hb-packs validate example`.",
+    "grid": {"gap": 3.5, "rows": [["one", "two", "three"], ["four", "five", "six"]]},
+    "buttons": {
+        "one": {"label": "1", "action": {"key": "KEY_1"}},
+        "two": {"label": "2", "action": {"key": "KEY_2"}},
+        "three": {"label": "3", "action": {"key": "KEY_3"}},
+        "four": {"label": "A", "action": {"key": "KEY_A"}},
+        "five": {"label": "hold", "action": {"key": "KEY_LEFTSHIFT", "hold": True}},
+        "six": {"label": "text", "action": {"text": "hello"}},
+    },
+}
+
+
+def packset(args):
+    dirs = args.dir or None
+    return hp.PackSet(dirs)
+
+
+def cmd_dirs(args):
+    for d in packset(args).dirs:
+        print(d)
+
+
+def cmd_list(args):
+    ps = packset(args)
+    if args.json:
+        print(json.dumps({pid: {"name": ps.packs[pid].name,
+                                "description": ps.packs[pid].description,
+                                "source": ps.packs[pid].source,
+                                "match": ps.packs[pid].match} for pid in ps.ids()}, indent=2))
+    else:
+        for pid in ps.ids():
+            pack = ps.packs[pid]
+            rules = []
+            if pack.match.get("app_ids"):
+                rules.append("app " + ",".join(pack.match["app_ids"]))
+            if pack.match.get("titles"):
+                rules.append("title " + ",".join(pack.match["titles"]))
+            print(f"{pid:16} {pack.name:18} {os.path.relpath(pack.source)}"
+                  + (f"   [{'; '.join(rules)}]" if rules else ""))
+        for err in ps.errors:
+            print(f"error: {err}", file=sys.stderr)
+    return 1 if ps.errors else 0
+
+
+def cmd_validate(args):
+    ps = packset(args)
+    ids = args.ids or ps.ids()
+    for pid in ids:
+        if pid not in ps.packs:
+            print(f"error: no pack {pid!r}", file=sys.stderr)
+            return 1
+    bad = 0
+    for err in ps.errors:
+        print(f"error: {err}")
+        bad += 1
+    for warn in ps.warnings:
+        print(f"warning: {warn}")
+    print(f"{len(ids)} pack(s) checked: {len(ps.errors)} error(s), {len(ps.warnings)} warning(s)")
+    return 1 if bad else 0
+
+
+def cmd_show(args):
+    ps = packset(args)
+    pack = ps.get(args.id)
+    if not pack:
+        print(f"error: no pack {args.id!r}", file=sys.stderr)
+        return 1
+    if args.layout:
+        w, h = args.width, args.height
+        for item in pack.layout(w, h):
+            print("%-7s %-16s %-8s %7.1f %7.1f %7.1f %7.1f" % item)
+    else:
+        print(json.dumps(pack.raw, indent=2))
+    return 0
+
+
+def cmd_match(args):
+    ps = packset(args)
+    pack = ps.match(args.app_id, args.title)
+    print(pack.id if pack else args.fallback)
+    return 0
+
+
+def cmd_use(args):
+    ps = packset(args)
+    if args.id not in ("keys", "pad") and args.id not in ps.packs:
+        print(f"error: no pack {args.id!r} (see `hb-packs list`)", file=sys.stderr)
+        return 1
+    hp.write_state(args.id)
+    print(f"selected {args.id}")
+    if args.reload:
+        pids = []
+        for name in os.listdir("/proc"):
+            if not name.isdigit():
+                continue
+            try:
+                with open(f"/proc/{name}/comm") as f:
+                    if f.read().strip() == "hingeboard":
+                        pids.append(int(name))
+            except OSError:
+                continue
+        for pid in pids:
+            try:
+                os.kill(pid, signal.SIGUSR1)
+                print(f"reloaded pid {pid}")
+            except OSError as ex:
+                print(f"pid {pid}: {ex}", file=sys.stderr)
+        if not pids:
+            print("no running hingeboard to reload", file=sys.stderr)
+    return 0
+
+
+def cmd_new(args):
+    pid = args.id
+    if not hp.PACK_ID_RE.match(pid):
+        print("error: id must be lowercase letters, digits, '-' or '_'", file=sys.stderr)
+        return 1
+    directory = args.dir[0] if args.dir else USER_DIR
+    os.makedirs(directory, exist_ok=True)
+    path = os.path.join(directory, f"{pid}.json")
+    if os.path.exists(path) and not args.force:
+        print(f"error: {path} exists (use --force)", file=sys.stderr)
+        return 1
+    template = json.loads(json.dumps(TEMPLATE))
+    template["id"] = pid
+    template["name"] = pid.replace("-", " ").title()
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(template, f, indent=2)
+        f.write("\n")
+    print(path)
+    return 0
+
+
+# ------------------------------------------------------- Squeekboard import
+
+KEYSYMS = {
+    "Return": "KEY_ENTER", "KP_Enter": "KEY_ENTER", "BackSpace": "KEY_BACKSPACE",
+    "space": "KEY_SPACE", "Tab": "KEY_TAB", "ISO_Left_Tab": "shift+KEY_TAB",
+    "Escape": "KEY_ESC", "Delete": "KEY_DELETE", "Left": "KEY_LEFT", "Right": "KEY_RIGHT",
+    "Up": "KEY_UP", "Down": "KEY_DOWN", "Home": "KEY_HOME", "End": "KEY_END",
+    "Prior": "KEY_PAGEUP", "Next": "KEY_PAGEDOWN", "minus": "KEY_MINUS",
+    "equal": "KEY_EQUAL", "plus": "shift+KEY_EQUAL", "underscore": "shift+KEY_MINUS",
+    "slash": "KEY_SLASH", "period": "KEY_DOT", "comma": "KEY_COMMA",
+    "semicolon": "KEY_SEMICOLON", "apostrophe": "KEY_APOSTROPHE",
+    "bracketleft": "KEY_LEFTBRACE", "bracketright": "KEY_RIGHTBRACE",
+    "backslash": "KEY_BACKSLASH", "grave": "KEY_GRAVE", "asterisk": "shift+KEY_8",
+    "Shift_L": "KEY_LEFTSHIFT", "Shift_R": "KEY_RIGHTSHIFT",
+    "Control_L": "KEY_LEFTCTRL", "Control_R": "KEY_RIGHTCTRL",
+    "Alt_L": "KEY_LEFTALT", "Alt_R": "KEY_RIGHTALT", "Super_L": "KEY_LEFTMETA",
+}
+
+
+def keysym_key(name):
+    if name in KEYSYMS:
+        return KEYSYMS[name]
+    if len(name) == 1 and (name.isalnum()):
+        return "KEY_" + name.upper()
+    return None
+
+
+def squeekboard_view(doc, view):
+    """Map one Squeekboard view to (rows, buttons)."""
+    outlines = doc.get("outlines") or {}
+    specs = doc.get("buttons") or {}
+    rows_out, buttons = [], {}
+    warn = []
+    for row in view:
+        cells = []
+        for name in row.split():
+            spec = specs.get(name) or {}
+            if name not in buttons:
+                action = None
+                label = spec.get("label")
+                if "text" in spec:
+                    action = {"text": spec["text"]}
+                elif "keysym" in spec:
+                    key = keysym_key(spec["keysym"])
+                    action = {"key": key} if key else None
+                    if not key:
+                        warn.append(f"{name}: unknown keysym {spec['keysym']!r}")
+                elif "modifier" in spec:
+                    key = keysym_key(spec["modifier"])
+                    action = {"key": key, "hold": True} if key else None
+                else:
+                    act = spec.get("action")
+                    if act == "erase":
+                        action = {"key": "KEY_BACKSPACE"}
+                    elif isinstance(act, dict) and ("set_view" in act or "lock_view" in act
+                                                    or "locking" in act):
+                        action = {"nothing": True}
+                        warn.append(f"{name}: view switch dropped (one pack per view)")
+                    elif act in ("show_prefs", "show_preferences"):
+                        action = {"nothing": True}
+                if action is None:
+                    if len(name) == 1:
+                        action = {"text": name}
+                    else:
+                        action = {"nothing": True}
+                buttons[name] = {"label": label or spec.get("label") or name[:6], "action": action}
+            width = float((outlines.get(spec.get("outline", "default")) or {}).get("width", 32))
+            cells.append({"button": name, "units": width})
+        rows_out.append(cells)
+    return rows_out, buttons, warn
+
+
+def cmd_import_squeekboard(args):
+    try:
+        import yaml
+    except ImportError:
+        print("error: this importer needs PyYAML (/usr/bin/python3 has it on Fedora)", file=sys.stderr)
+        return 1
+    with open(args.file, encoding="utf-8") as f:
+        doc = yaml.safe_load(f) or {}
+    views = doc.get("views") or {}
+    if not views:
+        print("error: no views in the layout", file=sys.stderr)
+        return 1
+    name = args.view or ("base" if "base" in views else next(iter(views)))
+    if name not in views:
+        print(f"error: no view {name!r}; have {', '.join(views)}", file=sys.stderr)
+        return 1
+    rows, buttons, warn = squeekboard_view(doc, views[name])
+    pid = args.id or os.path.splitext(os.path.basename(args.file))[0].lower().replace("+", "-")
+    if not hp.PACK_ID_RE.match(pid):
+        print(f"error: {pid!r} is not a valid pack id; pass --id", file=sys.stderr)
+        return 1
+    pack = {
+        "schema": 1,
+        "id": pid,
+        "name": args.name or pid.replace("-", " ").title(),
+        "description": f"Imported from {os.path.basename(args.file)} view {name!r} (Squeekboard layout).",
+        "grid": {"gap": 3.5, "rows": rows},
+        "buttons": buttons,
+    }
+    directory = args.dir[0] if args.dir else USER_DIR
+    os.makedirs(directory, exist_ok=True)
+    path = os.path.join(directory, f"{pid}.json")
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(pack, f, indent=2)
+        f.write("\n")
+    for w in warn:
+        print(f"warning: {w}", file=sys.stderr)
+    print(path)
+    return 0
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--dir", action="append", help="pack directory (repeatable; replaces the default path)")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    p = sub.add_parser("dirs", help="show the search path")
+    p.set_defaults(func=cmd_dirs)
+
+    p = sub.add_parser("list", help="list packs")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(func=cmd_list)
+
+    p = sub.add_parser("validate", help="validate every pack")
+    p.add_argument("ids", nargs="*")
+    p.set_defaults(func=cmd_validate)
+
+    p = sub.add_parser("show", help="print a resolved pack")
+    p.add_argument("id")
+    p.add_argument("--layout", action="store_true", help="print the computed rectangles")
+    p.add_argument("--width", type=int, default=490)
+    p.add_argument("--height", type=int, default=580)
+    p.set_defaults(func=cmd_show)
+
+    p = sub.add_parser("match", help="which pack matches a window")
+    p.add_argument("--app-id", default=None)
+    p.add_argument("--title", default=None)
+    p.add_argument("--fallback", default="keys")
+    p.set_defaults(func=cmd_match)
+
+    p = sub.add_parser("use", help="select a pack for the next start")
+    p.add_argument("id")
+    p.add_argument("--reload", action="store_true", help="SIGUSR1 running Hingeboard instances")
+    p.set_defaults(func=cmd_use)
+
+    p = sub.add_parser("new", help="write a starter pack")
+    p.add_argument("id")
+    p.add_argument("--force", action="store_true")
+    p.set_defaults(func=cmd_new)
+
+    p = sub.add_parser("import-squeekboard", help="convert one view of a Squeekboard YAML layout")
+    p.add_argument("file")
+    p.add_argument("--id")
+    p.add_argument("--name")
+    p.add_argument("--view")
+    p.set_defaults(func=cmd_import_squeekboard)
+
+    args = ap.parse_args(argv)
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
