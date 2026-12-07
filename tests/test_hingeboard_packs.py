@@ -52,12 +52,15 @@ class FormatTests(unittest.TestCase):
         ps = hp.PackSet([os.path.join(ROOT, "packs")])
         pack = ps.get("blender-nav")
         self.assertEqual(pack.base, "keyboard")
-        self.assertAlmostEqual(pack.rail_width, 0.22)
-        items = pack.layout(158, 400)
-        self.assertTrue(any(kind == "pstick" for kind, *_ in items))
+        self.assertTrue(pack.fkeys)
+        self.assertAlmostEqual(pack.strip_height, 0.24)
+        items = pack.layout(720, 114)
+        kinds = [kind for kind, *_ in items]
+        self.assertEqual(kinds.count("pzone"), 2)
+        self.assertTrue(any(kind == "pbtn" for kind in kinds))
         for kind, code, label, x, y, iw, ih in items:
-            self.assertLessEqual(x + iw, 158.01, code)
-            self.assertLessEqual(y + ih, 400.01, code)
+            self.assertLessEqual(x + iw, 720.01, code)
+            self.assertLessEqual(y + ih, 114.01, code)
 
     def test_keyboard_base_rejects_grid_rows(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -68,6 +71,16 @@ class FormatTests(unittest.TestCase):
             })
             ps = hp.PackSet([tmp])
             self.assertTrue(any("uses the built-in rows" in e for e in ps.errors), ps.errors)
+
+    def test_zone_needs_a_stick_action(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            write(tmp, "bad.json", {
+                "schema": 1, "id": "bad", "base": "keyboard",
+                "items": [{"id": "z", "type": "zone", "x": 0, "y": 0, "w": 0.3, "h": 1,
+                           "action": {"key": "KEY_A"}}],
+            })
+            ps = hp.PackSet([tmp])
+            self.assertTrue(any("zone z" in e for e in ps.errors), ps.errors)
 
     def test_extends_and_override(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -126,18 +139,21 @@ class LayoutTests(unittest.TestCase):
         for pid in self.ps.ids():
             pack = self.ps.get(pid)
             for w, h in ((490, 560), (654, 380), (300, 700)):
-                # a keyboard-base pack is laid out inside its rail, not the full width
-                lay_w = w * pack.rail_width if pack.base == "keyboard" else w
-                items = pack.layout(lay_w, h)
+                # a keyboard-base pack is laid out in its bottom strip
+                if pack.base == "keyboard":
+                    items = pack.layout(w, h * pack.strip_height)
+                else:
+                    items = pack.layout(w, h)
                 self.assertTrue(items)
                 for kind, code, label, x, y, iw, ih in items:
-                    self.assertIn(kind, ("pkey", "pbtn", "pstick"))
+                    self.assertIn(kind, ("pkey", "pbtn", "pstick", "pzone"))
                     self.assertGreater(iw, 0)
                     self.assertGreater(ih, 0)
                     self.assertGreaterEqual(x, -0.01, f"{pid} {code} x")
                     self.assertGreaterEqual(y, -0.01, f"{pid} {code} y")
-                    self.assertLessEqual(x + iw, lay_w + 0.01, f"{pid} {code} right")
-                    self.assertLessEqual(y + ih, h + 0.01, f"{pid} {code} bottom")
+                    self.assertLessEqual(x + iw, w + 0.01, f"{pid} {code} right")
+                    self.assertLessEqual(y + ih, (h * pack.strip_height if pack.base == "keyboard" else h) + 0.01,
+                                         f"{pid} {code} bottom")
 
     def test_grid_units_and_dpad(self):
         quake = self.ps.get("quake-brush")

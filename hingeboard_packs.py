@@ -196,8 +196,9 @@ class Pack:
         self.items = raw.get("items") or []
         self.buttons = raw.get("buttons") or {}
         self.base = raw.get("base") or ""
-        default_rail = 0.24 if self.base == "keyboard" else 0.0
-        self.rail_width = float((raw.get("rail") or {}).get("width", default_rail) or default_rail)
+        self.fkeys = bool(raw.get("fkeys"))
+        default_strip = 0.24 if self.base == "keyboard" else 0.0
+        self.strip_height = float((raw.get("stick_strip") or {}).get("height", default_strip) or default_strip)
         self.actions = {}
         self._build_actions()
 
@@ -268,7 +269,13 @@ class Pack:
             s = float(item.get("size", 0.07)) * base
             cx, cy = float(item.get("x", 0.5)) * w, float(item.get("y", 0.5)) * h
             kind = item.get("type", "button")
-            if kind == "stick":
+            if kind == "zone":
+                zx = float(item.get("x", 0.0)) * w
+                zy = float(item.get("y", 0.0)) * h
+                zw = float(item.get("w", 0.5)) * w
+                zh = float(item.get("h", 1.0)) * h
+                out.append(("pzone", item["id"], "", zx, zy, zw, zh))
+            elif kind == "stick":
                 out.append(("pstick", item["id"], "", cx - s, cy - s, 2 * s, 2 * s))
             elif kind == "dpad":
                 arm = s * 1.12
@@ -378,12 +385,15 @@ class PackSet:
             if pack.base not in ("", "keyboard"):
                 self.errors.append(f"{pid}: base must be \"keyboard\" or absent, not {pack.base!r}")
             if pack.base == "keyboard":
-                if not 0.12 <= pack.rail_width <= 0.45:
-                    self.errors.append(f"{pid}: rail width {pack.rail_width} is outside 0.12..0.45")
+                if not 0.15 <= pack.strip_height <= 0.45:
+                    self.errors.append(f"{pid}: stick_strip height {pack.strip_height} is outside 0.15..0.45")
                 if pack.grid.get("rows"):
                     self.errors.append(f"{pid}: base \"keyboard\" uses the built-in rows; remove grid.rows")
-            elif pack.rail_width:
-                self.warnings.append(f"{pid}: rail width is ignored without base \"keyboard\"")
+            else:
+                if pack.strip_height:
+                    self.warnings.append(f"{pid}: stick_strip is ignored without base \"keyboard\"")
+                if pack.fkeys:
+                    self.warnings.append(f"{pid}: fkeys is ignored without base \"keyboard\"")
             for i, row in enumerate(pack.grid.get("rows") or []):
                 for j, cell in enumerate(row):
                     bid, units = _cell(cell)
@@ -406,15 +416,22 @@ class PackSet:
                     self.errors.append(f"{pid}: duplicate item id {iid!r}")
                 ids.add(iid)
                 kind = item.get("type", "button")
-                if kind not in ("button", "stick", "dpad"):
+                if kind not in ("button", "stick", "dpad", "zone"):
                     self.errors.append(f"{pid}: item {iid} has unknown type {kind!r}")
                 for axis in ("x", "y"):
                     v = float(item.get(axis, 0.5))
                     if not 0.0 <= v <= 1.0:
                         self.errors.append(f"{pid}: item {iid} {axis}={v} is outside 0..1")
                 size = float(item.get("size", 0.07))
-                if not 0.02 <= size <= 0.5:
+                if kind != "zone" and not 0.02 <= size <= 0.5:
                     self.errors.append(f"{pid}: item {iid} size={size} outside 0.02..0.5")
+                if kind == "zone":
+                    zw, zh = float(item.get("w", 0.5)), float(item.get("h", 1.0))
+                    if not (0.02 <= zw <= 1.0 and 0.02 <= zh <= 1.0):
+                        self.errors.append(f"{pid}: zone {iid} w/h outside 0.02..1.0")
+                    if float(item.get("x", 0.0)) + zw > 1.001 or float(item.get("y", 0.0)) + zh > 1.001:
+                        self.errors.append(f"{pid}: zone {iid} extends past its area")
+                    _check_stick(item.get("action"), f"{pid}: zone {iid}", self.errors)
                 if kind == "stick":
                     _check_stick(item.get("action"), f"{pid}: stick {iid}", self.errors)
                 elif kind == "dpad":
@@ -528,6 +545,11 @@ def _check_stick(action, where, errors):
                 errors.append(f"{where}: hold must be left|right|middle")
         if float(action.get("speed", 1)) <= 0:
             errors.append(f"{where}: speed must be > 0")
+        for spec in action.get("mods") or []:
+            try:
+                parse_keyspec(spec)
+            except PackError as ex:
+                errors.append(f"{where}: mods: {ex}")
     elif mode == "pad":
         axes = action.get("axes") or []
         if len(axes) != 2 or any(not isinstance(a, str) or not a.startswith("ABS_") for a in axes):
@@ -550,7 +572,9 @@ class Runtime:
         self.held = {}          # code -> release effects
         self.vectors = {}       # stick code -> (ax, ay)
         self.move_keys = {}     # stick code -> set of held KEY codes
-        self.mouse_hold = set()
+        self.mouse_hold = {}    # mouse button -> number of sticks holding it
+        self.mod_hold = {}      # key code -> number of sticks holding it
+        self.stick_mods = {}    # stick code -> key codes held while it moves
         self.last_move = 0.0
         self.last_tick = clock()
         self.dt = 0.0
@@ -633,7 +657,7 @@ class Runtime:
         else:                       # mouse: integrate in tick()
             dead = float(act.get("deadzone", 0.18))
             if math.hypot(ax, ay) > dead:
-                self._mouse_hold(act, True)
+                self._mouse_hold(code, act, True)
                 self.last_move = self.clock()
 
     def _stick_keys(self, code, act, ax, ay):
@@ -657,17 +681,38 @@ class Runtime:
             self.emit([{"ev": "key", "code": k, "down": False} for k in sorted(gone)])
         self.move_keys[code] = want
 
-    def _mouse_hold(self, act, down):
+    def _mouse_hold(self, code, act, down):
         hold = act.get("hold")
         if not hold:
             return
         btn = MOUSE_BUTTONS[hold]
-        if down and btn not in self.mouse_hold:
-            self.mouse_hold.add(btn)
-            self.emit([{"ev": "mousebtn", "code": btn, "down": True}])
-        elif not down and btn in self.mouse_hold:
-            self.mouse_hold.discard(btn)
-            self.emit([{"ev": "mousebtn", "code": btn, "down": False}])
+        if down:
+            mods = []
+            for spec in act.get("mods") or []:
+                key, _ = parse_keyspec(spec)
+                mods.append(key)
+                if self.mod_hold.get(key, 0) == 0:
+                    self.emit([{"ev": "key", "code": key, "down": True}])
+                self.mod_hold[key] = self.mod_hold.get(key, 0) + 1
+            self.stick_mods[code] = mods
+            n = self.mouse_hold.get(btn, 0)
+            self.mouse_hold[btn] = n + 1
+            if n == 0:
+                self.emit([{"ev": "mousebtn", "code": btn, "down": True}])
+        else:
+            n = self.mouse_hold.get(btn, 0)
+            if n > 1:
+                self.mouse_hold[btn] = n - 1
+            elif n == 1:
+                del self.mouse_hold[btn]
+                self.emit([{"ev": "mousebtn", "code": btn, "down": False}])
+            for key in self.stick_mods.pop(code, []):
+                m = self.mod_hold.get(key, 0)
+                if m > 1:
+                    self.mod_hold[key] = m - 1
+                elif m == 1:
+                    del self.mod_hold[key]
+                    self.emit([{"ev": "key", "code": key, "down": False}])
 
     def _stop_stick(self, code, act):
         mode = act.get("stick")
@@ -681,7 +726,7 @@ class Runtime:
             self.emit([{"ev": "abs", "axis": axes[0], "value": 0},
                        {"ev": "abs", "axis": axes[1], "value": 0}])
         else:
-            self._mouse_hold(act, False)
+            self._mouse_hold(code, act, False)
 
     def tick(self):
         now = self.clock()
@@ -707,7 +752,7 @@ class Runtime:
             else:
                 delay = float(act.get("release_delay_ms", 300)) / 1000.0
                 if now - self.last_move >= delay:
-                    self._mouse_hold(act, False)
+                    self._mouse_hold(code, act, False)
 
     def release_all(self):
         for code in list(self.held):
@@ -717,8 +762,11 @@ class Runtime:
             if act:
                 self._stop_stick(code, act)
         for btn in list(self.mouse_hold):
-            self.mouse_hold.discard(btn)
+            self.mouse_hold.pop(btn, None)
             self.emit([{"ev": "mousebtn", "code": btn, "down": False}])
+        for key in list(self.mod_hold):
+            self.mod_hold.pop(key, None)
+            self.emit([{"ev": "key", "code": key, "down": False}])
 
 
 def _macro_effects(steps):

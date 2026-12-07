@@ -76,8 +76,9 @@ A minimal pack:
 | `id` | Lowercase `[a-z0-9_-]`, max 48 chars; defaults to the filename. |
 | `name`, `description` | Shown by `hb-packs list`. |
 | `extends` | Another pack id. Its `buttons` merge key-wise, `grid` options merge, and `rows`/`items` replace. Cycles are an error. |
-| `base` | `"keyboard"` composes the built-in key rows with the pack's `items` in a side rail. Absent = a whole-screen pack. |
-| `rail` | With `base: "keyboard"`, `{"width": 0.22}` is the fraction of the width given to the rail (0.12–0.45; default 0.24). |
+| `base` | `"keyboard"` composes the built-in key rows with an F row and a bottom stick strip. Absent = a whole-screen pack. |
+| `fkeys` | With `base: "keyboard"`, adds an F1–F12 row above the number row. |
+| `stick_strip` | With `base: "keyboard"`, `{"height": 0.24}` is the fraction of the height given to the strip below the keys (0.15–0.45; default 0.24). |
 | `match` | `app_ids` and `titles` are regex lists; `priority` breaks ties (higher wins). Used by `hb-packs match` and reserved for automatic switching. |
 | `grid` | `gap` (layout px) and `rows`. A row is a list of cells: a button id, `null`/number for a spacer, or `{"button": "id", "units": 1.5}`. |
 | `buttons` | Named button definitions used by the grid. |
@@ -96,32 +97,37 @@ A minimal pack:
   own action. Multi-touch can press two at once for diagonals; there is no
   drag-across d-pad yet (the TrenchBroom tools are safer as separate hit zones).
 
-### Keyboard + rail
+### Keyboard + stick strip
 
-A pack can keep the familiar keyboard instead of replacing it:
+A pack can keep the familiar keyboard and put controls below it:
 
 ```json
 {
-  "schema": 1, "id": "blender-nav", "base": "keyboard", "rail": {"width": 0.22},
+  "schema": 1, "id": "blender-nav", "base": "keyboard",
+  "fkeys": true, "stick_strip": {"height": 0.24},
   "items": [
-    {"id": "orbit", "type": "stick", "x": 0.5, "y": 0.24, "size": 0.30,
-     "action": {"stick": "mouse", "hold": "middle", "speed": 900, "curve": 1.5}}
+    {"id": "orbit", "type": "zone", "x": 0.60, "y": 0.0, "w": 0.40, "h": 1.0,
+     "action": {"stick": "mouse", "hold": "middle", "speed": 900, "curve": 1.5}},
+    {"id": "frame", "type": "button", "label": "frame", "x": 0.44, "y": 0.72,
+     "size": 0.16, "action": {"key": "KEY_KPDOT"}}
   ]
 }
 ```
 
-The app draws the **built-in `KEYS` rows unchanged** in the remaining width — same
-kinds, same evdev codes, same latching and repeat path as keys mode — and lays the
-pack's items out in the rail. That means typing feels identical while the rail adds
-task controls. The bar stays the keyboard bar and gains two buttons: next pack (grid)
-and back to plain keys (keyboard icon).
+The app draws the **built-in `KEYS` rows unchanged** — same kinds, same evdev
+codes, same latching and repeat path as keys mode — with an optional F1–F12 row
+on top, and lays the pack's items out in a strip at the bottom. A `zone` is a
+floating thumbstick like the native gamepad's: the ring appears where the thumb
+lands inside the zone and disappears on release; a faint ring marks the zone
+until then. That is the "keyboard above thumbsticks" arrangement rather than a
+side rail.
 
-`packs/blender-nav.json` is the first one: a thumbstick that holds the middle mouse
-button and moves the pointer, i.e. Blender's own tumble gesture, plus zoom (+/-),
-frame selected (numpad `.`) and persp/ortho (numpad 5). It is not an NDOF device: a
-real SpaceMouse needs a 3Dconnexion device or a spacenav-compatible emulation layer,
-which uinput cannot impersonate. The stick drives the viewport under the pointer, so
-tap the viewport once before tumbling.
+`packs/blender-nav.json` is the first one: the right zone holds the middle mouse
+button and moves the pointer (Blender's tumble), the left adds Shift for pan,
+and four small buttons do zoom, frame selected and persp/ortho. It is not an
+NDOF device: a real SpaceMouse needs a 3Dconnexion device or a spacenav
+emulation layer that uinput cannot impersonate. The stick drives the viewport
+under the pointer, so tap the viewport once before tumbling.
 
 ### Actions
 
@@ -176,11 +182,10 @@ like its floating sticks, and applies effects to its existing `kbd`, `mouse`
 and `pad` uinput devices. Because effects are dicts, the whole format is tested
 without a compositor or a device node.
 
-The pack bar has three controls: keyboard (back to typing), grid (next pack),
-phone (exit). Leaving a pack is reversible: in keyboard mode a grid button next
-to the mode switch reopens the last pack (or the first one). The selection
-survives the supervisor's rotation restarts because it is a state file, not a
-process argument.
+The pack bar is the keyboard bar. One grid button next to the mode switch toggles
+between the keyboard and the last pack; there are no other pack buttons. The
+selection survives the supervisor's rotation restarts because it is a state file,
+not a process argument.
 
 Editing a pack while the app runs:
 
