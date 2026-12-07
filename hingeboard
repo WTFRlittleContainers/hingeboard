@@ -86,7 +86,7 @@ KEYS = [  # (label, keycode, width units); None keycode = spacer
 ]
 LETTERS = {getattr(K, "KEY_" + c) for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"}      # drawn bright; other keys dimmer
 SHIFTED = dict(zip("1234567890-=[]\\;',./`", "!@#$%^&*()_+{}|:\"<>?~"))
-MODS = {K.KEY_LEFTSHIFT, K.KEY_RIGHTSHIFT, K.KEY_LEFTCTRL, K.KEY_LEFTMETA, K.KEY_LEFTALT, K.KEY_RIGHTALT}
+MODS = {K.KEY_LEFTSHIFT, K.KEY_RIGHTSHIFT, K.KEY_LEFTCTRL, K.KEY_RIGHTCTRL, K.KEY_LEFTMETA, K.KEY_RIGHTMETA, K.KEY_LEFTALT, K.KEY_RIGHTALT}
 # Gamepad v2 (request 2026-11-06: "make a better gamepad with a dpad and a thumbstick"), Xbox-style:
 # (kind, code, label, cx, cy, size) - cx as a fraction of the width, cy of the height below the bar, size (a radius /
 # half-width) as a fraction of min(width, height below the bar).
@@ -168,25 +168,6 @@ def touchpad_mode():
     except OSError:
         return "relative"
 IN_DESKTOP = os.environ.get("HINGEBOARD_SESSION") == "desktop"   # running inside the labwc desktop session (laptop mode)
-STATE_DIR = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "hingeboard")
-CAPS_STATE = os.path.join(STATE_DIR, "caps")
-
-def read_caps_state():
-    """CapsLock belongs to the seat, not to this process: remember it across
-    overlay restarts, otherwise a restart leaves the indicator inverted."""
-    try:
-        with open(CAPS_STATE, encoding="utf-8") as f:
-            return f.read().strip() == "on"
-    except OSError:
-        return False
-
-def write_caps_state(on):
-    try:
-        os.makedirs(STATE_DIR, exist_ok=True)
-        with open(CAPS_STATE, "w", encoding="utf-8") as f:
-            f.write("on\n" if on else "off\n")
-    except OSError:
-        pass
 
 def rrect(cr, x0, y0, w, h, r):
     """a rounded-rectangle path"""
@@ -219,7 +200,7 @@ pad = UInput({E.EV_KEY: [K.BTN_SOUTH, K.BTN_EAST, K.BTN_NORTH, K.BTN_WEST, K.BTN
 class App(Gtk.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title="Hingeboard")
-        self.mode, self.desktop, self.latched, self.caps = os.environ.get("HINGEBOARD_MODE", "keys"), False, set(), read_caps_state()
+        self.mode, self.desktop, self.latched, self.caps = os.environ.get("HINGEBOARD_MODE", "keys"), False, set(), False
         self.lpack = None                  # active layout pack (mode == "pack")
         self.lrt = None                    # its Runtime: presses -> effects
         self.pack_id = None
@@ -281,6 +262,7 @@ class App(Gtk.ApplicationWindow):
         """Drop the active pack, releasing every key/button it is holding."""
         if self.lrt:
             self.lrt.release_all()
+        self.release_mods()                # a pack can leave a latch the keys base should not inherit
         self.lpack = self.lrt = None
         self.pack_id = None
         self.sticks.clear(); self.stick_origin.clear()
@@ -1042,12 +1024,16 @@ class App(Gtk.ApplicationWindow):
             self.dictate(); return
         if kind == "key":
             if code in MODS:
-                self.latched ^= {code}; return
+                if code in self.latched:
+                    self.latched.discard(code)
+                    kbd.write(E.EV_KEY, code, 0); kbd.syn()   # clear a modifier the seat still holds
+                else:
+                    self.latched.add(code)
+                return
             if code == K.KEY_CAPSLOCK:
                 # CapsLock is a toggle in the kernel: send a complete tap so a
                 # lost touch-up can never leave the key down or skip a toggle.
                 self.caps = not self.caps
-                write_caps_state(self.caps)
                 kbd.write(E.EV_KEY, code, 1); kbd.write(E.EV_KEY, code, 0); kbd.syn()
                 return
             for m in self.latched: kbd.write(E.EV_KEY, m, 1)
@@ -1306,6 +1292,20 @@ class App(Gtk.ApplicationWindow):
         except OSError:
             pass
 
+    def release_mods(self):
+        """Clear Shift/Ctrl/Alt/Meta on the seat.
+
+        The seat keeps its modifier state across keyboard devices, so a touch-up
+        lost by the previous overlay (or a key held while the device went away)
+        can leave Ctrl on. A fresh keyboard inherits that; send explicit ups.
+        """
+        for code in MODS:
+            kbd.write(E.EV_KEY, code, 0)
+        kbd.syn()
+        self.latched = set()
+        self.area.queue_draw()
+        return False
+
     def quit(self, switch=False):
         if getattr(self, "quitting", False): return
         self.quitting = True
@@ -1317,6 +1317,7 @@ class App(Gtk.ApplicationWindow):
             subprocess.Popen(["doas", "/usr/local/bin/hingeboard-session", "phone"])
         if self.lrt:
             self.lrt.release_all()          # never leave a pack's held key/mouse button down
+        self.release_mods()
         self.display_mode("phone")
         kbd.close(); pad.close(); self.close()
 
@@ -1343,6 +1344,7 @@ def activate(app):
     win.frac, win.bottom_margin = frac, bottom_margin
     win.apply_geometry(frac, bottom_margin)
     win.present()
+    GLib.timeout_add(400, win.release_mods)     # the seat may still hold a modifier from the previous keyboard
     if SIGUSR2_PENDING:
         on_geometry()
     win.display_mode("keyboard")
