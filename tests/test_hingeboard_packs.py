@@ -263,8 +263,15 @@ class StateAndMatchTests(unittest.TestCase):
             os.environ["XDG_STATE_HOME"] = tmp
             try:
                 self.assertEqual(hp.read_state(), "keys")
+                self.assertIsNone(hp.read_last_pack())
                 hp.write_state("quake-brush")
+                hp.write_last_pack("quake-brush")
                 self.assertEqual(hp.read_state(), "quake-brush")
+                self.assertEqual(hp.read_last_pack(), "quake-brush")
+                # leaving a pack keeps the way back
+                hp.write_state("keys")
+                self.assertEqual(hp.read_state(), "keys")
+                self.assertEqual(hp.read_last_pack(), "quake-brush")
             finally:
                 if old is None:
                     os.environ.pop("XDG_STATE_HOME", None)
@@ -302,6 +309,21 @@ class CliTests(unittest.TestCase):
         out = subprocess.run([sys.executable, exe, "match", "--app-id", "TrenchBroom"],
                              capture_output=True, text=True)
         self.assertEqual(out.stdout.strip(), "quake-brush")
+
+    def test_use_remembers_the_last_pack(self):
+        exe = os.path.join(ROOT, "hb-packs")
+        with tempfile.TemporaryDirectory() as tmp:
+            env = dict(os.environ, XDG_STATE_HOME=tmp)
+            out = subprocess.run([sys.executable, exe, "use", "terminal"], capture_output=True,
+                                 text=True, env=env)
+            self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+            self.assertEqual(open(os.path.join(tmp, "hingeboard", "pack")).read().strip(), "terminal")
+            self.assertEqual(open(os.path.join(tmp, "hingeboard", "last-pack")).read().strip(), "terminal")
+            out = subprocess.run([sys.executable, exe, "use", "keys"], capture_output=True,
+                                 text=True, env=env)
+            self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+            self.assertEqual(open(os.path.join(tmp, "hingeboard", "pack")).read().strip(), "keys")
+            self.assertEqual(open(os.path.join(tmp, "hingeboard", "last-pack")).read().strip(), "terminal")
 
 
 if __name__ == "__main__":

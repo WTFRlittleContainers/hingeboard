@@ -148,8 +148,10 @@ and `pad` uinput devices. Because effects are dicts, the whole format is tested
 without a compositor or a device node.
 
 The pack bar has three controls: keyboard (back to typing), grid (next pack),
-phone (exit). The selection survives the supervisor's rotation restarts because
-it is a state file, not a process argument.
+phone (exit). Leaving a pack is reversible: in keyboard mode a grid button next
+to the mode switch reopens the last pack (or the first one). The selection
+survives the supervisor's rotation restarts because it is a state file, not a
+process argument.
 
 Editing a pack while the app runs:
 

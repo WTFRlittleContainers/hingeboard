@@ -116,18 +116,24 @@ def cmd_use(args):
         print(f"error: no pack {args.id!r} (see `hb-packs list`)", file=sys.stderr)
         return 1
     hp.write_state(args.id)
+    if args.id not in ("keys", "pad"):
+        hp.write_last_pack(args.id)
     print(f"selected {args.id}")
     if args.reload:
         pids = []
+        me = os.getpid()
         for name in os.listdir("/proc"):
-            if not name.isdigit():
+            if not name.isdigit() or int(name) == me:
                 continue
             try:
-                with open(f"/proc/{name}/comm") as f:
-                    if f.read().strip() == "hingeboard":
-                        pids.append(int(name))
+                argv = open(f"/proc/{name}/cmdline", "rb").read().split(b"\0")
             except OSError:
                 continue
+            # The app is `python3 .../hingeboard`: comm is "python3", so match
+            # the script's basename in argv, not /proc/<pid>/comm.
+            if any(os.path.basename(a.decode(errors="replace")) == "hingeboard"
+                   for a in argv if a):
+                pids.append(int(name))
         for pid in pids:
             try:
                 os.kill(pid, signal.SIGUSR1)

@@ -231,6 +231,7 @@ class App(Gtk.ApplicationWindow):
         if persist:
             try:
                 PACKS.write_state(pid)
+                PACKS.write_last_pack(pid)
             except OSError:
                 pass
         self.area.queue_draw()
@@ -243,6 +244,18 @@ class App(Gtk.ApplicationWindow):
         self.lpack = self.lrt = None
         self.pack_id = None
         self.sticks.clear(); self.stick_origin.clear()
+
+    def enter_pack(self):
+        """The keys bar's pack button: reopen the last pack, else the first one."""
+        if PACKSET is None:
+            return
+        pid = PACKS.read_last_pack() or PACKS.read_state("keys")
+        if not PACKSET.get(pid):
+            ids = PACKSET.ids()
+            if not ids:
+                return
+            pid = ids[0]
+        self.set_pack(pid)
 
     def reload_packs(self):
         """SIGUSR1: re-read the files so a pack can be edited live."""
@@ -438,6 +451,11 @@ class App(Gtk.ApplicationWindow):
         extra = ([("", "swap"), ("", "flip")] if IN_DESKTOP else []) + ([("", "screens")] if getattr(self, "ext", False) else [])
         bar_items = BAR[:-1] + extra + BAR[-1:] if self.mode == "keys" else \
             ([("", "toggle"), ("", "packnext"), ("", "exit")] if self.mode == "pack" else [])
+        if self.mode == "keys" and PACKSET and PACKSET.ids():
+            # one way back into a pack from the keyboard (next to the mode switch):
+            # leaving a pack must never be a one-way door
+            i = next((k for k, (_, act) in enumerate(bar_items) if act == "toggle"), len(bar_items))
+            bar_items = bar_items[:i] + [("", "packenter")] + bar_items[i:]
         bw = w / max(1, len(bar_items))
         for i, (lab, act) in enumerate(bar_items):
             if act == "toggle": lab = ""          # drawn as a symbol (draw_icon): the mode a tap goes TO
@@ -555,7 +573,7 @@ class App(Gtk.ApplicationWindow):
                 self.draw_icon(cr, x, y, iw, ih, {"lclick": "mouse-l", "rclick": "mouse", "exit": "phone", "mic": "mic",
                                                   "touchpad": "touchpad", "hover": "hover",
                                                   "enter": "enter", "swap": "swap", "flip": "flip",
-                                                  "packnext": "grid",
+                                                  "packnext": "grid", "packenter": "grid",
                                                   "notouch": "lock" if getattr(self, "notouch", False) else "unlock",
                                                   "screens": "screens-tv" if self.screens_mode() == "tv" else "screens"}.get(
                     code, "pad" if self.mode == "keys" else "keys"))
@@ -1109,6 +1127,8 @@ class App(Gtk.ApplicationWindow):
                 nxt = PACKSET.next_id(self.pack_id) if (PACKSET and self.pack_id) else None
                 if nxt:
                     self.set_pack(nxt)
+            elif code == "packenter":
+                self.enter_pack()
             elif code == "notouch":
                 self.set_notouch(not getattr(self, "notouch", False))
             elif code == "touchpad":

@@ -731,20 +731,37 @@ def state_dir():
     return os.path.join(base, "hingeboard")
 
 
-def read_state(default="keys"):
-    """The last selected pack (written by the app and by `hb-packs use`)."""
+def _read(name, default=None):
     try:
-        with open(os.path.join(state_dir(), "pack"), encoding="utf-8") as f:
+        with open(os.path.join(state_dir(), name), encoding="utf-8") as f:
             value = f.read().strip()
         return value or default
     except OSError:
         return default
 
 
-def write_state(pack_id):
+def _write(name, value):
     directory = state_dir()
     os.makedirs(directory, exist_ok=True)
-    tmp = os.path.join(directory, "pack.tmp")
+    tmp = os.path.join(directory, name + ".tmp")
     with open(tmp, "w", encoding="utf-8") as f:
-        f.write(pack_id + "\n")
-    os.replace(tmp, os.path.join(directory, "pack"))
+        f.write(value + "\n")
+    os.replace(tmp, os.path.join(directory, name))
+
+
+def read_state(default="keys"):
+    """The current selection: 'keys', 'pad' or a pack id."""
+    return _read("pack", default)
+
+
+def write_state(selection):
+    _write("pack", selection)
+
+
+def read_last_pack(default=None):
+    """The last pack that was open, kept when the user goes back to typing."""
+    return _read("last-pack", default)
+
+
+def write_last_pack(pack_id):
+    _write("last-pack", pack_id)
