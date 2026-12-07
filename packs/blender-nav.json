@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "id": "blender-nav",
+  "name": "Blender (keyboard + nav)",
+  "description": "The standard Hingeboard keyboard, narrowed by a right rail: a thumbstick that tumbles the Blender viewport like the middle mouse button, plus zoom, frame-selected and persp/ortho helpers.",
+  "base": "keyboard",
+  "rail": {"width": 0.22},
+  "match": {
+    "app_ids": ["^blender$"],
+    "titles": ["Blender"],
+    "priority": 30
+  },
+  "items": [
+    {"id": "orbit", "type": "stick", "x": 0.50, "y": 0.24, "size": 0.30,
+     "action": {"stick": "mouse", "hold": "middle", "speed": 900, "curve": 1.5,
+                "deadzone": 0.12, "release_delay_ms": 120}},
+
+    {"id": "zoom-in", "type": "button", "label": "+", "x": 0.30, "y": 0.55, "size": 0.13,
+     "action": {"key": "KEY_KPADD"}},
+    {"id": "zoom-out", "type": "button", "label": "-", "x": 0.70, "y": 0.55, "size": 0.13,
+     "action": {"key": "KEY_KPSUB"}},
+    {"id": "frame", "type": "button", "label": "frame", "x": 0.50, "y": 0.75, "size": 0.14,
+     "action": {"key": "KEY_KPDOT"}},
+    {"id": "view", "type": "button", "label": "5", "x": 0.50, "y": 0.93, "size": 0.12,
+     "action": {"key": "KEY_KP5"}}
+  ]
+}

@@ -63,8 +63,9 @@ Everything else is upstream's. Device names, commands and rotations are environm
   to the laptop session.
 - **Layout packs** (this fork): whole-screen overlays described in JSON files — a grid of buttons, free-positioned
   buttons and sticks, or both. Users can add their own under `~/.config/hingeboard/packs/`; a pack can hold keys,
-  mouse buttons, pointer motion, text, macros and commands, and can switch to another pack. `blender`, `quake-brush`
-  (the TrenchBroom pad as data) and `terminal` ship as examples. See `docs/layout-packs.md`.
+  mouse buttons, pointer motion, text, macros and commands, and can switch to another pack. `blender`, `blender-nav`
+  (the keyboard plus a viewport-tumble rail), `quake-brush` (the TrenchBroom pad as data) and `terminal` ship as
+  examples. See `docs/layout-packs.md`.
 
 ## Layout packs
 

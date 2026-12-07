@@ -195,6 +195,9 @@ class Pack:
         self.grid = raw.get("grid") or {}
         self.items = raw.get("items") or []
         self.buttons = raw.get("buttons") or {}
+        self.base = raw.get("base") or ""
+        default_rail = 0.24 if self.base == "keyboard" else 0.0
+        self.rail_width = float((raw.get("rail") or {}).get("width", default_rail) or default_rail)
         self.actions = {}
         self._build_actions()
 
@@ -372,6 +375,15 @@ class PackSet:
                 self.warnings.append(f"{pid}: no \"schema\" field (assumed {SCHEMA})")
             elif pack.raw.get("schema") != SCHEMA:
                 self.errors.append(f"{pid}: schema {pack.raw.get('schema')!r} is not {SCHEMA}")
+            if pack.base not in ("", "keyboard"):
+                self.errors.append(f"{pid}: base must be \"keyboard\" or absent, not {pack.base!r}")
+            if pack.base == "keyboard":
+                if not 0.12 <= pack.rail_width <= 0.45:
+                    self.errors.append(f"{pid}: rail width {pack.rail_width} is outside 0.12..0.45")
+                if pack.grid.get("rows"):
+                    self.errors.append(f"{pid}: base \"keyboard\" uses the built-in rows; remove grid.rows")
+            elif pack.rail_width:
+                self.warnings.append(f"{pid}: rail width is ignored without base \"keyboard\"")
             for i, row in enumerate(pack.grid.get("rows") or []):
                 for j, cell in enumerate(row):
                     bid, units = _cell(cell)

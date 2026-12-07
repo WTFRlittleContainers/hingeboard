@@ -14,6 +14,11 @@ sys.path.insert(0, ROOT)
 import hingeboard_packs as hp  # noqa: E402
 
 
+def read_text(path):
+    with open(path, encoding="utf-8") as f:
+        return f.read().strip()
+
+
 def write(tmp, name, data):
     path = os.path.join(tmp, name)
     with open(path, "w", encoding="utf-8") as f:
@@ -41,7 +46,28 @@ class FormatTests(unittest.TestCase):
     def test_shipped_packs(self):
         ps = hp.PackSet([os.path.join(ROOT, "packs")])
         self.assertEqual(ps.errors, [], ps.errors)
-        self.assertEqual(ps.ids(), ["blender", "quake-brush", "terminal"])
+        self.assertEqual(ps.ids(), ["blender", "blender-nav", "quake-brush", "terminal"])
+
+    def test_keyboard_base_pack(self):
+        ps = hp.PackSet([os.path.join(ROOT, "packs")])
+        pack = ps.get("blender-nav")
+        self.assertEqual(pack.base, "keyboard")
+        self.assertAlmostEqual(pack.rail_width, 0.22)
+        items = pack.layout(158, 400)
+        self.assertTrue(any(kind == "pstick" for kind, *_ in items))
+        for kind, code, label, x, y, iw, ih in items:
+            self.assertLessEqual(x + iw, 158.01, code)
+            self.assertLessEqual(y + ih, 400.01, code)
+
+    def test_keyboard_base_rejects_grid_rows(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            write(tmp, "bad.json", {
+                "schema": 1, "id": "bad", "base": "keyboard",
+                "grid": {"rows": [["a"]]},
+                "buttons": {"a": {"action": {"key": "KEY_A"}}},
+            })
+            ps = hp.PackSet([tmp])
+            self.assertTrue(any("uses the built-in rows" in e for e in ps.errors), ps.errors)
 
     def test_extends_and_override(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -98,8 +124,11 @@ class LayoutTests(unittest.TestCase):
 
     def test_every_rect_is_inside_the_surface(self):
         for pid in self.ps.ids():
+            pack = self.ps.get(pid)
             for w, h in ((490, 560), (654, 380), (300, 700)):
-                items = self.ps.get(pid).layout(w, h)
+                # a keyboard-base pack is laid out inside its rail, not the full width
+                lay_w = w * pack.rail_width if pack.base == "keyboard" else w
+                items = pack.layout(lay_w, h)
                 self.assertTrue(items)
                 for kind, code, label, x, y, iw, ih in items:
                     self.assertIn(kind, ("pkey", "pbtn", "pstick"))
@@ -107,7 +136,7 @@ class LayoutTests(unittest.TestCase):
                     self.assertGreater(ih, 0)
                     self.assertGreaterEqual(x, -0.01, f"{pid} {code} x")
                     self.assertGreaterEqual(y, -0.01, f"{pid} {code} y")
-                    self.assertLessEqual(x + iw, w + 0.01, f"{pid} {code} right")
+                    self.assertLessEqual(x + iw, lay_w + 0.01, f"{pid} {code} right")
                     self.assertLessEqual(y + ih, h + 0.01, f"{pid} {code} bottom")
 
     def test_grid_units_and_dpad(self):
@@ -302,7 +331,7 @@ class CliTests(unittest.TestCase):
         exe = os.path.join(ROOT, "hb-packs")
         out = subprocess.run([sys.executable, exe, "validate"], capture_output=True, text=True)
         self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
-        self.assertIn("3 pack(s) checked", out.stdout)
+        self.assertIn("4 pack(s) checked", out.stdout)
         out = subprocess.run([sys.executable, exe, "list"], capture_output=True, text=True)
         self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
         self.assertIn("quake-brush", out.stdout)
@@ -317,13 +346,13 @@ class CliTests(unittest.TestCase):
             out = subprocess.run([sys.executable, exe, "use", "terminal"], capture_output=True,
                                  text=True, env=env)
             self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
-            self.assertEqual(open(os.path.join(tmp, "hingeboard", "pack")).read().strip(), "terminal")
-            self.assertEqual(open(os.path.join(tmp, "hingeboard", "last-pack")).read().strip(), "terminal")
+            self.assertEqual(read_text(os.path.join(tmp, "hingeboard", "pack")), "terminal")
+            self.assertEqual(read_text(os.path.join(tmp, "hingeboard", "last-pack")), "terminal")
             out = subprocess.run([sys.executable, exe, "use", "keys"], capture_output=True,
                                  text=True, env=env)
             self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
-            self.assertEqual(open(os.path.join(tmp, "hingeboard", "pack")).read().strip(), "keys")
-            self.assertEqual(open(os.path.join(tmp, "hingeboard", "last-pack")).read().strip(), "terminal")
+            self.assertEqual(read_text(os.path.join(tmp, "hingeboard", "pack")), "keys")
+            self.assertEqual(read_text(os.path.join(tmp, "hingeboard", "last-pack")), "terminal")
 
 
 if __name__ == "__main__":

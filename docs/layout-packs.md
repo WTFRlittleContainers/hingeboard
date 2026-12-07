@@ -76,6 +76,8 @@ A minimal pack:
 | `id` | Lowercase `[a-z0-9_-]`, max 48 chars; defaults to the filename. |
 | `name`, `description` | Shown by `hb-packs list`. |
 | `extends` | Another pack id. Its `buttons` merge key-wise, `grid` options merge, and `rows`/`items` replace. Cycles are an error. |
+| `base` | `"keyboard"` composes the built-in key rows with the pack's `items` in a side rail. Absent = a whole-screen pack. |
+| `rail` | With `base: "keyboard"`, `{"width": 0.22}` is the fraction of the width given to the rail (0.12–0.45; default 0.24). |
 | `match` | `app_ids` and `titles` are regex lists; `priority` breaks ties (higher wins). Used by `hb-packs match` and reserved for automatic switching. |
 | `grid` | `gap` (layout px) and `rows`. A row is a list of cells: a button id, `null`/number for a spacer, or `{"button": "id", "units": 1.5}`. |
 | `buttons` | Named button definitions used by the grid. |
@@ -93,6 +95,33 @@ A minimal pack:
 - A `dpad` is four buttons around its centre (`size * 1.12` away), each with its
   own action. Multi-touch can press two at once for diagonals; there is no
   drag-across d-pad yet (the TrenchBroom tools are safer as separate hit zones).
+
+### Keyboard + rail
+
+A pack can keep the familiar keyboard instead of replacing it:
+
+```json
+{
+  "schema": 1, "id": "blender-nav", "base": "keyboard", "rail": {"width": 0.22},
+  "items": [
+    {"id": "orbit", "type": "stick", "x": 0.5, "y": 0.24, "size": 0.30,
+     "action": {"stick": "mouse", "hold": "middle", "speed": 900, "curve": 1.5}}
+  ]
+}
+```
+
+The app draws the **built-in `KEYS` rows unchanged** in the remaining width — same
+kinds, same evdev codes, same latching and repeat path as keys mode — and lays the
+pack's items out in the rail. That means typing feels identical while the rail adds
+task controls. The bar stays the keyboard bar and gains two buttons: next pack (grid)
+and back to plain keys (keyboard icon).
+
+`packs/blender-nav.json` is the first one: a thumbstick that holds the middle mouse
+button and moves the pointer, i.e. Blender's own tumble gesture, plus zoom (+/-),
+frame selected (numpad `.`) and persp/ortho (numpad 5). It is not an NDOF device: a
+real SpaceMouse needs a 3Dconnexion device or a spacenav-compatible emulation layer,
+which uinput cannot impersonate. The stick drives the viewport under the pointer, so
+tap the viewport once before tumbling.
 
 ### Actions
 

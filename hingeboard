@@ -449,8 +449,19 @@ class App(Gtk.ApplicationWindow):
         bar = bar0 + wr + h * (0.025 if wins else 0.02)   # small gap under the bar / window row
         # laptop session: swap (keyboard <-> desktop screen), flip (both upside down), screens (only with a TV)
         extra = ([("", "swap"), ("", "flip")] if IN_DESKTOP else []) + ([("", "screens")] if getattr(self, "ext", False) else [])
-        bar_items = BAR[:-1] + extra + BAR[-1:] if self.mode == "keys" else \
-            ([("", "toggle"), ("", "packnext"), ("", "exit")] if self.mode == "pack" else [])
+        if self.mode == "keys":
+            bar_items = BAR[:-1] + extra + BAR[-1:]
+        elif self.mode == "pack":
+            if self.lpack and self.lpack.base == "keyboard":
+                # the familiar keyboard bar, plus next pack and back-to-keyboard
+                bar_items = list(BAR[:-1])
+                i = next((k for k, (_, act) in enumerate(bar_items) if act == "toggle"), len(bar_items))
+                bar_items = bar_items[:i] + [("", "packnext"), ("", "packexit")] + bar_items[i:]
+                bar_items += BAR[-1:]
+            else:
+                bar_items = [("", "toggle"), ("", "packnext"), ("", "exit")]
+        else:
+            bar_items = []
         if self.mode == "keys" and PACKSET and PACKSET.ids():
             # one way back into a pack from the keyboard (next to the mode switch):
             # leaving a pack must never be a one-way door
@@ -494,10 +505,26 @@ class App(Gtk.ApplicationWindow):
                 out.insert(i, (kind, code, lab, w / 2 - bs / 2, yc - bs / 2, bs, bs))
             out.append(("stickzone", "ls", "", 0, zy, w / 2, h - zy))
             out.append(("stickzone", "rs", "", w / 2, zy, w / 2, h - zy))
-        else:                                    # layout pack: its own grid / free controls
+        else:                                    # layout pack
+            pack = self.lpack
             body = bar + h * 0.01
-            for it in (self.lpack.layout(w, max(1.0, h - body)) if self.lpack else []):
-                out.append(it[:4] + (it[4] + body,) + it[5:])
+            if pack and pack.base == "keyboard":
+                # the built-in rows, narrowed by the pack's rail: every key keeps
+                # the exact kind/code it has in keys mode, so the input path is
+                # identical; the rail holds the pack's own controls.
+                rw = max(80.0, min(w * 0.45, pack.rail_width * w))
+                kw = w - rw
+                rh = (h - bar) / len(KEYS)
+                for r, row in enumerate(KEYS):
+                    units = sum(u for (_, _, u) in row); uw = kw / units; x = 0
+                    for (lab, code, u) in row:
+                        out.append(("key", code, lab, x + GAP, bar + r * rh + GAP,
+                                    uw * u - 2 * GAP, rh - 2 * GAP)); x += uw * u
+                for it in pack.layout(rw, max(1.0, h - bar)):
+                    out.append((it[0], it[1], it[2], it[3] + kw, it[4] + bar, it[5], it[6]))
+            else:
+                for it in (pack.layout(w, max(1.0, h - body)) if pack else []):
+                    out.append(it[:4] + (it[4] + body,) + it[5:])
         return out
     def hit(self, fx, fy):
         for it in self.items():
@@ -573,7 +600,7 @@ class App(Gtk.ApplicationWindow):
                 self.draw_icon(cr, x, y, iw, ih, {"lclick": "mouse-l", "rclick": "mouse", "exit": "phone", "mic": "mic",
                                                   "touchpad": "touchpad", "hover": "hover",
                                                   "enter": "enter", "swap": "swap", "flip": "flip",
-                                                  "packnext": "grid", "packenter": "grid",
+                                                  "packnext": "grid", "packenter": "grid", "packexit": "keys",
                                                   "notouch": "lock" if getattr(self, "notouch", False) else "unlock",
                                                   "screens": "screens-tv" if self.screens_mode() == "tv" else "screens"}.get(
                     code, "pad" if self.mode == "keys" else "keys"))
@@ -1129,6 +1156,12 @@ class App(Gtk.ApplicationWindow):
                     self.set_pack(nxt)
             elif code == "packenter":
                 self.enter_pack()
+            elif code == "packexit":
+                self.leave_pack()
+                self.mode = "keys"
+                if PACKS:
+                    try: PACKS.write_state("keys")
+                    except OSError: pass
             elif code == "notouch":
                 self.set_notouch(not getattr(self, "notouch", False))
             elif code == "touchpad":
