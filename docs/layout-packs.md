@@ -139,6 +139,7 @@ Exactly one verb per action:
 {"key": "KEY_W", "hold": true}           down on press, up on release
 {"mouse": "left"}                         held mouse button (default)
 {"mouse": "left", "hold": false}          click
+{"mouse": "middle", "toggle": true}       latch: press to hold, press again to release
 {"pad": "BTN_SOUTH"}                      held virtual-gamepad button
 {"text": "hello"}                         type text through the keyboard
 {"exec": ["playerctl", "play-pause"]}     run a command (argv list, detached)

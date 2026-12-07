@@ -141,6 +141,8 @@ def _check_action(action, where, errors):
     elif verb == "mouse":
         if action["mouse"] not in MOUSE_BUTTONS:
             errors.append(f"{where}: mouse must be one of {', '.join(MOUSE_BUTTONS)}")
+        if "toggle" in action and action["toggle"] not in (True, 1):
+            errors.append(f"{where}: toggle must be true")
     elif verb == "pad":
         if not isinstance(action["pad"], str) or not KEY_RE.match(action["pad"]) or not action["pad"].startswith("BTN_"):
             errors.append(f"{where}: pad needs a BTN_* name")
@@ -572,7 +574,9 @@ class Runtime:
         self.held = {}          # code -> release effects
         self.vectors = {}       # stick code -> (ax, ay)
         self.move_keys = {}     # stick code -> set of held KEY codes
-        self.mouse_hold = {}    # mouse button -> number of sticks holding it
+        self.mouse_hold = {}    # mouse button -> number of owners holding it
+        self.mouse_holds = {}   # action code -> button held by press/release
+        self.toggled = set()    # buttons latched by a toggle action
         self.mod_hold = {}      # key code -> number of sticks holding it
         self.stick_mods = {}    # stick code -> key codes held while it moves
         self.last_move = 0.0
@@ -596,6 +600,26 @@ class Runtime:
         evs += [{"ev": "key", "code": m, "down": False} for m in reversed(mods)]
         return evs
 
+    def _btn_down(self, btn):
+        n = self.mouse_hold.get(btn, 0)
+        self.mouse_hold[btn] = n + 1
+        if n == 0:
+            self.emit([{"ev": "mousebtn", "code": btn, "down": True}])
+
+    def _btn_up(self, btn):
+        n = self.mouse_hold.get(btn, 0)
+        if n > 1:
+            self.mouse_hold[btn] = n - 1
+        elif n == 1:
+            del self.mouse_hold[btn]
+            self.emit([{"ev": "mousebtn", "code": btn, "down": False}])
+
+    def is_toggled(self, code):
+        """True while a toggle action has its mouse button latched down."""
+        act = self._action(code)
+        return bool(act and "mouse" in act and act.get("toggle")
+                    and MOUSE_BUTTONS[act["mouse"]] in self.toggled)
+
     # -- buttons ---------------------------------------------------------
     def press(self, code):
         act = self._action(code)
@@ -610,11 +634,19 @@ class Runtime:
                 self.emit([{"ev": "keytap", "code": c, "mods": list(mods)}])
         elif "mouse" in act:
             btn = MOUSE_BUTTONS[act["mouse"]]
-            self.emit([{"ev": "mousebtn", "code": btn, "down": True}])
-            if act.get("hold", True):
-                self.held[code] = [{"ev": "mousebtn", "code": btn, "down": False}]
+            if act.get("toggle"):
+                if btn in self.toggled:
+                    self.toggled.discard(btn)
+                    self._btn_up(btn)
+                else:
+                    self.toggled.add(btn)
+                    self._btn_down(btn)
             else:
-                self.emit([{"ev": "mousebtn", "code": btn, "down": False}])
+                self._btn_down(btn)
+                if act.get("hold", True):
+                    self.mouse_holds[code] = btn
+                else:
+                    self._btn_up(btn)
         elif "pad" in act:
             self.emit([{"ev": "padbtn", "code": act["pad"], "down": True}])
             if act.get("hold", True):
@@ -637,6 +669,8 @@ class Runtime:
             return
         if code in self.held:
             self.emit(self.held.pop(code))
+        if code in self.mouse_holds:
+            self._btn_up(self.mouse_holds.pop(code))
         if "stick" in act:
             self._stop_stick(code, act)
 
@@ -695,17 +729,9 @@ class Runtime:
                     self.emit([{"ev": "key", "code": key, "down": True}])
                 self.mod_hold[key] = self.mod_hold.get(key, 0) + 1
             self.stick_mods[code] = mods
-            n = self.mouse_hold.get(btn, 0)
-            self.mouse_hold[btn] = n + 1
-            if n == 0:
-                self.emit([{"ev": "mousebtn", "code": btn, "down": True}])
+            self._btn_down(btn)
         else:
-            n = self.mouse_hold.get(btn, 0)
-            if n > 1:
-                self.mouse_hold[btn] = n - 1
-            elif n == 1:
-                del self.mouse_hold[btn]
-                self.emit([{"ev": "mousebtn", "code": btn, "down": False}])
+            self._btn_up(btn)
             for key in self.stick_mods.pop(code, []):
                 m = self.mod_hold.get(key, 0)
                 if m > 1:
@@ -764,6 +790,8 @@ class Runtime:
         for btn in list(self.mouse_hold):
             self.mouse_hold.pop(btn, None)
             self.emit([{"ev": "mousebtn", "code": btn, "down": False}])
+        self.mouse_holds.clear()
+        self.toggled.clear()
         for key in list(self.mod_hold):
             self.mod_hold.pop(key, None)
             self.emit([{"ev": "key", "code": key, "down": False}])

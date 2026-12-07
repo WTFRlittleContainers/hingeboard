@@ -276,6 +276,26 @@ class RuntimeTests(unittest.TestCase):
         rt.tick()
         self.assertIn({"ev": "mousebtn", "code": "BTN_RIGHT", "down": False}, out)
 
+    def test_mouse_toggle_latches(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            write(tmp, "tog.json", {
+                "schema": 1, "id": "tog",
+                "items": [{"id": "m3", "type": "button", "x": 0.5, "y": 0.5, "size": 0.1,
+                           "action": {"mouse": "middle", "toggle": True}}],
+            })
+            ps = hp.PackSet([tmp])
+            self.assertEqual(ps.errors, [])
+            out = []
+            rt = hp.Runtime(ps.get("tog"), out.extend)
+            rt.press("m3")
+            self.assertEqual(out, [{"ev": "mousebtn", "code": "BTN_MIDDLE", "down": True}])
+            out.clear(); rt.release("m3")
+            self.assertEqual(out, [])                    # lifting does not release a toggle
+            self.assertTrue(rt.is_toggled("m3"))
+            rt.press("m3")
+            self.assertEqual(out, [{"ev": "mousebtn", "code": "BTN_MIDDLE", "down": False}])
+            self.assertFalse(rt.is_toggled("m3"))
+
     def test_pad_stick_writes_axes(self):
         with tempfile.TemporaryDirectory() as tmp:
             write(tmp, "pad.json", {

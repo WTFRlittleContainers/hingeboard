@@ -176,13 +176,16 @@ def rrect(cr, x0, y0, w, h, r):
     cr.arc(x0 + r, y0 + h - r, r, math.pi / 2, math.pi); cr.arc(x0 + r, y0 + r, r, math.pi, 1.5 * math.pi)
     cr.close_path()
 
-kbd = UInput({E.EV_KEY: [c for row in KEYS for (_, c, _) in row if isinstance(c, int)]}, name="Hingeboard")
+# Advertise the whole standard KEY_* range, not only the keys drawn in KEYS:
+# packs emit F1-F12, numpad view keys and other shortcuts, and uinput silently
+# drops any code the device did not declare.
+kbd = UInput({E.EV_KEY: list(range(1, 256))}, name="Hingeboard")
 # dictated text -> key presses (Vosk gives lower-case words; digits/punctuation as they come)
 CHARKEY = {**{ch: getattr(K, "KEY_" + ch.upper()) for ch in "abcdefghijklmnopqrstuvwxyz0123456789"},
            " ": K.KEY_SPACE, "'": K.KEY_APOSTROPHE, "-": K.KEY_MINUS, ".": K.KEY_DOT, ",": K.KEY_COMMA}
 # a mouse for the Right click bar button (clicks at wherever the trackpad put the pointer); REL axes make libinput
 # treat it as a pointer device
-mouse = UInput({E.EV_KEY: [K.BTN_LEFT, K.BTN_RIGHT], E.EV_REL: [K.REL_X, K.REL_Y]}, name="Hingeboard mouse")
+mouse = UInput({E.EV_KEY: [K.BTN_LEFT, K.BTN_MIDDLE, K.BTN_RIGHT], E.EV_REL: [K.REL_X, K.REL_Y]}, name="Hingeboard mouse")
 # The D-pad is the ARROW KEYS by default; its hat (ABS_HAT0X/Y) only with HINGEBOARD_PAD_HAT=1 - GZDoom mis-read the hat
 # (left/right acted as up/down) even with the arrows added, so by default the pad does not have a hat at all.
 PAD_HAT = bool(os.environ.get("HINGEBOARD_PAD_HAT"))
@@ -614,6 +617,8 @@ class App(Gtk.ApplicationWindow):
             if kind == "dpad": self.draw_dpad(cr, x, y, iw); continue
             on = (kind == "key" and (code in self.latched or (code == K.KEY_CAPSLOCK and self.caps))) or \
                  (kind == "bar" and code == "toggle")
+            if kind in ("pkey", "pbtn") and self.lrt and self.lrt.is_toggled(code):
+                on = True                          # a latched mouse button keeps its edge lit
             # OUTLINE keys on a black background (request 2026-11-06: "can we make the keys only outlines so the bg is
             # also black?" - AMOLED: the inside stays off). Filled only while pressed / while the mic is active.
             # non-letter keys slightly dimmer than a-z (request 2026-11-06: "slightly dim the non-letter keys")
