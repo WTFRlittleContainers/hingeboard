@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "blender-nav",
   "name": "Blender (keyboard + sticks)",
-  "description": "The standard Hingeboard keyboard with an F1-F12 row and a stick strip below: the right thumb tumbles the viewport like the middle mouse button, the left pans with Shift+middle, and four small buttons zoom, frame and toggle persp/ortho.",
+  "description": "The standard Hingeboard keyboard with an F1-F12 row and a stick strip below: the right thumb tumbles the viewport like the middle mouse button, the left pans with Shift+middle, a sticky middle-mouse button sits between them, and four small buttons zoom, frame and toggle persp/ortho.",
   "base": "keyboard",
   "fkeys": true,
   "stick_strip": {"height": 0.24},
@@ -26,6 +26,8 @@
     {"id": "frame", "type": "button", "label": "frame", "x": 0.44, "y": 0.72, "size": 0.16,
      "action": {"key": "KEY_KPDOT"}},
     {"id": "view", "type": "button", "label": "5", "x": 0.56, "y": 0.72, "size": 0.16,
-     "action": {"key": "KEY_KP5"}}
+     "action": {"key": "KEY_KP5"}},
+    {"id": "m3", "type": "button", "label": "M3", "x": 0.50, "y": 0.50, "size": 0.16,
+     "action": {"mouse": "middle"}}
   ]
 }
