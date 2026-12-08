@@ -125,10 +125,11 @@ side rail.
 `packs/blender-nav.json` is the first one: the right zone holds the middle mouse
 button and moves the pointer (Blender's tumble), the left adds Shift for pan,
 and four small buttons do zoom, frame selected and persp/ortho. The centre pad
-button opens `packs/blender-focus.json`, a full-screen grid of Blender hotkeys:
-transform, duplicate, delete, edit-mode tools, add/frame/focus, undo/redo and
-the numpad views, with a **back** button returning to the keyboard+sticks. The
-pad is a starter set — edit its `items` for your own most-used keys.
+button opens `packs/blender-focus.json`: the same two navigation sticks at the
+bottom (left pan, right orbit), a 3x7 hotkey grid above them — transform,
+duplicate, delete, edit tools, add/frame/focus, undo/redo, numpad views — a
+latching **M3** button and a **back** button to the keyboard+sticks. The pad is
+a starter set — edit its `items` for your own most-used keys.
 
 Blender cannot orbit and pan from two sticks at once: there is one pointer and
 one modifier state, so while the pan stick holds Shift the orbit stick's middle
