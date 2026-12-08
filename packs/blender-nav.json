@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "blender-nav",
   "name": "Blender (keyboard + sticks)",
-  "description": "The standard Hingeboard keyboard with an F1-F12 row and a stick strip below: the right thumb tumbles the viewport like the middle mouse button, the left pans with Shift+middle, a latching middle-mouse toggle sits between them, and four small buttons zoom, frame and toggle persp/ortho.",
+  "description": "The standard Hingeboard keyboard with an F1-F12 row and a stick strip below: the right thumb tumbles the viewport like the middle mouse button, the left pans with Shift+middle, and four small buttons zoom, frame and toggle persp/ortho. The fly button enters Blender's fly navigation (left stick WASD, right stick look, both at once) and the fly pack's exit returns here.",
   "base": "keyboard",
   "fkeys": true,
   "stick_strip": {"height": 0.24},
@@ -27,7 +27,7 @@
      "action": {"key": "KEY_KPDOT"}},
     {"id": "view", "type": "button", "label": "5", "x": 0.56, "y": 0.72, "size": 0.16,
      "action": {"key": "KEY_KP5"}},
-    {"id": "m3", "type": "button", "label": "M3", "x": 0.50, "y": 0.50, "size": 0.16,
-     "action": {"mouse": "middle", "toggle": true}}
+    {"id": "m3", "type": "button", "label": "fly", "x": 0.50, "y": 0.50, "size": 0.16,
+     "action": {"macro": [{"key": "shift+KEY_F"}, {"sleep_ms": 60}, {"pack": "blender-fly"}]}}
   ]
 }

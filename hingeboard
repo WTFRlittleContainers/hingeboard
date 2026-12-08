@@ -366,7 +366,7 @@ class App(Gtk.ApplicationWindow):
                 elif target == "next":
                     nxt = PACKSET.next_id(self.pack_id) if PACKSET else None
                     if nxt: self.set_pack(nxt)
-                else:
+                elif target and PACKSET and PACKSET.get(target):
                     self.set_pack(target)
                 self.area.queue_draw()
 

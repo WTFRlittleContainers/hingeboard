@@ -124,10 +124,18 @@ side rail.
 
 `packs/blender-nav.json` is the first one: the right zone holds the middle mouse
 button and moves the pointer (Blender's tumble), the left adds Shift for pan,
-and four small buttons do zoom, frame selected and persp/ortho. It is not an
-NDOF device: a real SpaceMouse needs a 3Dconnexion device or a spacenav
-emulation layer that uinput cannot impersonate. The stick drives the viewport
-under the pointer, so tap the viewport once before tumbling.
+and four small buttons do zoom, frame selected and persp/ortho. The middle
+button is the **fly** toggle. It is not an NDOF device: a real SpaceMouse needs
+a 3Dconnexion device or a spacenav emulation layer that uinput cannot
+impersonate. The stick drives the viewport under the pointer, so tap the
+viewport once before tumbling.
+
+Blender cannot orbit and pan from two sticks at once: there is one pointer and
+one modifier state, so while the pan stick holds Shift the orbit stick's middle
+drag is also a pan. `packs/blender-fly.json` is the companion that makes both
+sticks independent: the **fly** button sends Shift+F and switches to it, the
+left stick holds WASD (Q/E move down/up), the right stick steers with relative
+mouse motion and no button, and **exit** sends Esc and switches back.
 
 ### Actions
 
@@ -144,7 +152,7 @@ Exactly one verb per action:
 {"text": "hello"}                         type text through the keyboard
 {"exec": ["playerctl", "play-pause"]}     run a command (argv list, detached)
 {"pack": "next" | "keys" | "<id>"}        switch overlays
-{"macro": [{"key": "KEY_1"}, {"sleep_ms": 120}, {"text": "x"}]}
+{"macro": [{"key": "KEY_1"}, {"sleep_ms": 120}, {"text": "x"}, {"pack": "blender-fly"}]}
 {"nothing": true}                         a deliberately dead key
 ```
 

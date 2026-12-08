@@ -46,7 +46,7 @@ class FormatTests(unittest.TestCase):
     def test_shipped_packs(self):
         ps = hp.PackSet([os.path.join(ROOT, "packs")])
         self.assertEqual(ps.errors, [], ps.errors)
-        self.assertEqual(ps.ids(), ["blender", "blender-nav", "quake-brush", "terminal"])
+        self.assertEqual(ps.ids(), ["blender", "blender-fly", "blender-nav", "quake-brush", "terminal"])
 
     def test_keyboard_base_pack(self):
         ps = hp.PackSet([os.path.join(ROOT, "packs")])
@@ -228,7 +228,7 @@ class RuntimeTests(unittest.TestCase):
                     "run": {"action": {"exec": ["playerctl", "play-pause"]}},
                     "say": {"action": {"text": "hello"}},
                     "macro": {"action": {"macro": [{"key": "KEY_1"}, {"sleep_ms": 120},
-                                                   {"text": "x"}]}},
+                                                   {"text": "x"}, {"pack": "terminal"}]}},
                 },
             })
             ps = hp.PackSet([tmp, os.path.join(ROOT, "packs")])
@@ -246,6 +246,7 @@ class RuntimeTests(unittest.TestCase):
                 {"ev": "keytap", "code": "KEY_1", "mods": []},
                 {"ev": "sleep", "ms": 120},
                 {"ev": "text", "text": "x"},
+                {"ev": "pack", "id": "terminal"},
             ])
 
     def test_stick_keys_with_release_margin(self):
@@ -408,7 +409,7 @@ class CliTests(unittest.TestCase):
         exe = os.path.join(ROOT, "hb-packs")
         out = subprocess.run([sys.executable, exe, "validate"], capture_output=True, text=True)
         self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
-        self.assertIn("4 pack(s) checked", out.stdout)
+        self.assertIn("5 pack(s) checked", out.stdout)
         out = subprocess.run([sys.executable, exe, "list"], capture_output=True, text=True)
         self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
         self.assertIn("quake-brush", out.stdout)

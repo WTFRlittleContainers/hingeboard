@@ -174,10 +174,12 @@ def _check_action(action, where, errors):
                     errors.append(f"{where}: macro[{i}].text must be a string")
             elif "exec" in step:
                 _check_action({"exec": step["exec"]}, f"{where}.macro[{i}]", errors)
+            elif "pack" in step:
+                _check_action({"pack": step["pack"]}, f"{where}.macro[{i}]", errors)
             elif "key" in step:
                 _check_action({"key": step["key"]}, f"{where}.macro[{i}]", errors)
             else:
-                errors.append(f"{where}: macro[{i}] needs key, text, exec or sleep_ms")
+                errors.append(f"{where}: macro[{i}] needs key, text, exec, pack or sleep_ms")
     elif verb == "nothing":
         if action["nothing"] not in (True, 1):
             errors.append(f"{where}: nothing must be true")
@@ -805,6 +807,8 @@ def _macro_effects(steps):
     for step in steps:
         if "sleep_ms" in step:
             out.append({"ev": "sleep", "ms": int(step["sleep_ms"])})
+        elif "pack" in step:
+            out.append({"ev": "pack", "id": str(step["pack"])})
         elif "text" in step:
             out.append({"ev": "text", "text": step["text"]})
         elif "exec" in step:
