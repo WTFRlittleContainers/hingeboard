@@ -46,7 +46,7 @@ class FormatTests(unittest.TestCase):
     def test_shipped_packs(self):
         ps = hp.PackSet([os.path.join(ROOT, "packs")])
         self.assertEqual(ps.errors, [], ps.errors)
-        self.assertEqual(ps.ids(), ["blender", "blender-fly", "blender-nav", "quake-brush", "terminal"])
+        self.assertEqual(ps.ids(), ["blender", "blender-focus", "blender-nav", "quake-brush", "terminal"])
 
     def test_keyboard_base_pack(self):
         ps = hp.PackSet([os.path.join(ROOT, "packs")])

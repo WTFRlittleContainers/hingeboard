@@ -1,0 +1,56 @@
+{
+  "schema": 1,
+  "id": "blender-focus",
+  "name": "Blender (focus pad)",
+  "description": "A hotkey pad for Blender: transform, duplicate, delete, edit-mode tools, add/frame/focus, undo/redo and the numpad views, plus a back button to the keyboard+sticks pack. Starter set — edit the items to your own most-used keys.",
+  "match": {
+    "app_ids": ["^blender$"],
+    "titles": ["Blender"],
+    "priority": 10
+  },
+  "items": [
+    {"id": "g", "type": "button", "label": "G", "x": 0.10, "y": 0.12, "size": 0.09,
+     "action": {"key": "KEY_G"}},
+    {"id": "r", "type": "button", "label": "R", "x": 0.30, "y": 0.12, "size": 0.09,
+     "action": {"key": "KEY_R"}},
+    {"id": "s", "type": "button", "label": "S", "x": 0.50, "y": 0.12, "size": 0.09,
+     "action": {"key": "KEY_S"}},
+    {"id": "dup", "type": "button", "label": "dup", "x": 0.70, "y": 0.12, "size": 0.09,
+     "action": {"key": "shift+KEY_D"}},
+    {"id": "del", "type": "button", "label": "X", "x": 0.90, "y": 0.12, "size": 0.09,
+     "action": {"key": "KEY_X"}},
+
+    {"id": "tab", "type": "button", "label": "Tab", "x": 0.10, "y": 0.36, "size": 0.09,
+     "action": {"key": "KEY_TAB"}},
+    {"id": "extrude", "type": "button", "label": "E", "x": 0.30, "y": 0.36, "size": 0.09,
+     "action": {"key": "KEY_E"}},
+    {"id": "inset", "type": "button", "label": "I", "x": 0.50, "y": 0.36, "size": 0.09,
+     "action": {"key": "KEY_I"}},
+    {"id": "bevel", "type": "button", "label": "bevel", "x": 0.70, "y": 0.36, "size": 0.09,
+     "action": {"key": "ctrl+KEY_B"}},
+    {"id": "loop", "type": "button", "label": "loop", "x": 0.90, "y": 0.36, "size": 0.09,
+     "action": {"key": "ctrl+KEY_R"}},
+
+    {"id": "add", "type": "button", "label": "add", "x": 0.10, "y": 0.60, "size": 0.09,
+     "action": {"key": "shift+KEY_A"}},
+    {"id": "frame", "type": "button", "label": "frame", "x": 0.30, "y": 0.60, "size": 0.09,
+     "action": {"key": "KEY_F"}},
+    {"id": "m3focus", "type": "button", "label": "focus", "x": 0.50, "y": 0.60, "size": 0.09,
+     "action": {"key": "shift+KEY_F"}},
+    {"id": "undo", "type": "button", "label": "undo", "x": 0.70, "y": 0.60, "size": 0.09,
+     "action": {"key": "ctrl+KEY_Z"}},
+    {"id": "redo", "type": "button", "label": "redo", "x": 0.90, "y": 0.60, "size": 0.09,
+     "action": {"key": "ctrl+shift+KEY_Z"}},
+
+    {"id": "view1", "type": "button", "label": "1", "x": 0.10, "y": 0.84, "size": 0.09,
+     "action": {"key": "KEY_KP1"}},
+    {"id": "view3", "type": "button", "label": "3", "x": 0.30, "y": 0.84, "size": 0.09,
+     "action": {"key": "KEY_KP3"}},
+    {"id": "view7", "type": "button", "label": "7", "x": 0.50, "y": 0.84, "size": 0.09,
+     "action": {"key": "KEY_KP7"}},
+    {"id": "view5", "type": "button", "label": "5", "x": 0.70, "y": 0.84, "size": 0.09,
+     "action": {"key": "KEY_KP5"}},
+    {"id": "back", "type": "button", "label": "back", "x": 0.90, "y": 0.84, "size": 0.09,
+     "action": {"pack": "blender-nav"}}
+  ]
+}

@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "blender-nav",
   "name": "Blender (keyboard + sticks)",
-  "description": "The standard Hingeboard keyboard with an F1-F12 row and a stick strip below: the right thumb tumbles the viewport like the middle mouse button, the left pans with Shift+middle, and four small buttons zoom, frame and toggle persp/ortho. The fly button opens Blender's operator search for Fly Navigation (F3, so add-on keymaps cannot hijack it) and switches to the fly pack (left stick WASD, right stick look, both at once); the fly pack's exit returns here.",
+  "description": "The standard Hingeboard keyboard with an F1-F12 row and a stick strip below: the right thumb tumbles the viewport like the middle mouse button, the left pans with Shift+middle, and four small buttons zoom, frame and toggle persp/ortho. The centre pad button opens the Blender focus pad, a full-screen grid of hotkeys.",
   "base": "keyboard",
   "fkeys": true,
   "stick_strip": {"height": 0.24},
@@ -27,10 +27,7 @@
      "action": {"key": "KEY_KPDOT"}},
     {"id": "view", "type": "button", "label": "5", "x": 0.56, "y": 0.72, "size": 0.16,
      "action": {"key": "KEY_KP5"}},
-    {"id": "m3", "type": "button", "label": "fly", "x": 0.50, "y": 0.50, "size": 0.16,
-     "action": {"macro": [{"key": "KEY_F3"}, {"sleep_ms": 150},
-                           {"text": "Fly Navigation"}, {"sleep_ms": 200},
-                           {"key": "KEY_ENTER"}, {"sleep_ms": 100},
-                           {"pack": "blender-fly"}]}}
+    {"id": "m3", "type": "button", "label": "pad", "x": 0.50, "y": 0.50, "size": 0.16,
+     "action": {"pack": "blender-focus"}}
   ]
 }
