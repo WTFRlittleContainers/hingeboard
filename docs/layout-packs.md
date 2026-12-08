@@ -133,9 +133,11 @@ viewport once before tumbling.
 Blender cannot orbit and pan from two sticks at once: there is one pointer and
 one modifier state, so while the pan stick holds Shift the orbit stick's middle
 drag is also a pan. `packs/blender-fly.json` is the companion that makes both
-sticks independent: the **fly** button sends Shift+F and switches to it, the
-left stick holds WASD (Q/E move down/up), the right stick steers with relative
-mouse motion and no button, and **exit** sends Esc and switches back.
+sticks independent: the **fly** button runs Blender's operator search for
+**Fly Navigation** (F3) and switches to it — add-on keymaps that take Shift+F
+cannot break it — the left stick holds WASD (Q/E move down/up), the right stick
+steers with relative mouse motion and no button, and **exit** sends Esc and
+switches back.
 
 ### Actions
 
