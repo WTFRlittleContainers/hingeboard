@@ -44,7 +44,7 @@ MODS = {
     "meta": "KEY_LEFTMETA",
     "super": "KEY_LEFTMETA",
 }
-ACTIONS = ("key", "mouse", "pad", "text", "exec", "pack", "macro", "nothing")
+ACTIONS = ("key", "mouse", "pad", "text", "exec", "pack", "mod", "macro", "nothing")
 STICK_MODES = ("keys", "mouse", "pad")
 MOUSE_BUTTONS = {"left": "BTN_LEFT", "right": "BTN_RIGHT", "middle": "BTN_MIDDLE"}
 DIRECTIONS = {"up": (0, -1), "down": (0, 1), "left": (-1, 0), "right": (1, 0)}
@@ -158,6 +158,9 @@ def _check_action(action, where, errors):
     elif verb == "pack":
         if not isinstance(action["pack"], str) or not action["pack"]:
             errors.append(f"{where}: pack must name a pack id, 'next' or 'keys'")
+    elif verb == "mod":
+        if not isinstance(action["mod"], str) or action["mod"].strip().lower() not in MODS:
+            errors.append(f"{where}: mod must be one of {', '.join(sorted(set(MODS)))}")
     elif verb == "macro":
         steps = action["macro"]
         if not isinstance(steps, list) or not steps:
@@ -579,6 +582,7 @@ class Runtime:
         self.mouse_hold = {}    # mouse button -> number of owners holding it
         self.mouse_holds = {}   # action code -> button held by press/release
         self.toggled = set()    # buttons latched by a toggle action
+        self.mod_latch = set()  # modifier names latched for the next keytap (Hingeboard keys behaviour)
         self.mod_hold = {}      # key code -> number of sticks holding it
         self.stick_mods = {}    # stick code -> key codes held while it moves
         self.last_move = 0.0
@@ -622,10 +626,22 @@ class Runtime:
         return bool(act and "mouse" in act and act.get("toggle")
                     and MOUSE_BUTTONS[act["mouse"]] in self.toggled)
 
+    def is_mod_latched(self, code):
+        """True while a mod button is latched for the next keytap."""
+        act = self._action(code)
+        return bool(act and "mod" in act and act["mod"].strip().lower() in self.mod_latch)
+
     # -- buttons ---------------------------------------------------------
     def press(self, code):
         act = self._action(code)
         if not act:
+            return
+        if "mod" in act:
+            name = str(act["mod"]).strip().lower()
+            if name in self.mod_latch:
+                self.mod_latch.discard(name)
+            else:
+                self.mod_latch.add(name)
             return
         if "key" in act:
             if act.get("hold"):
@@ -633,7 +649,9 @@ class Runtime:
                 self.held[code] = self._key_up(act["key"])
             else:
                 c, mods = parse_keyspec(act["key"])
+                mods = tuple(dict.fromkeys(tuple(MODS[m] for m in self.mod_latch) + tuple(mods)))
                 self.emit([{"ev": "keytap", "code": c, "mods": list(mods)}])
+                self.mod_latch.clear()
         elif "mouse" in act:
             btn = MOUSE_BUTTONS[act["mouse"]]
             if act.get("toggle"):
@@ -796,6 +814,7 @@ class Runtime:
             self.emit([{"ev": "mousebtn", "code": btn, "down": False}])
         self.mouse_holds.clear()
         self.toggled.clear()
+        self.mod_latch.clear()
         self.stick_mods.clear()
         for key in list(self.mod_hold):
             self.mod_hold.pop(key, None)

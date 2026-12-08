@@ -127,9 +127,10 @@ button and moves the pointer (Blender's tumble), the left adds Shift for pan,
 and four small buttons do zoom, frame selected and persp/ortho. The centre pad
 button opens `packs/blender-focus.json`: the same two navigation sticks at the
 bottom (left pan, right orbit), a 3x7 hotkey grid above them — transform,
-duplicate, delete, edit tools, add/frame/focus, undo/redo, numpad views — a
-latching **M3** button and a **back** button to the keyboard+sticks. The pad is
-a starter set — edit its `items` for your own most-used keys.
+duplicate, delete, edit tools, add/frame/focus, undo/redo, ortho (5), latched
+**Shift/Ctrl/Alt** for the next key — a latching **M3** button and a **back**
+button to the keyboard+sticks. The pad is a starter set — edit its `items` for
+your own most-used keys.
 
 Blender cannot orbit and pan from two sticks at once: there is one pointer and
 one modifier state, so while the pan stick holds Shift the orbit stick's middle
@@ -151,6 +152,7 @@ Exactly one verb per action:
 {"mouse": "left"}                         held mouse button (default)
 {"mouse": "left", "hold": false}          click
 {"mouse": "middle", "toggle": true}       latch: press to hold, press again to release
+{"mod": "shift"}                          latch a modifier for the next key (tap again to clear)
 {"pad": "BTN_SOUTH"}                      held virtual-gamepad button
 {"text": "hello"}                         type text through the keyboard
 {"exec": ["playerctl", "play-pause"]}     run a command (argv list, detached)

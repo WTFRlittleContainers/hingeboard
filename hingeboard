@@ -618,8 +618,8 @@ class App(Gtk.ApplicationWindow):
             if kind == "dpad": self.draw_dpad(cr, x, y, iw); continue
             on = (kind == "key" and (code in self.latched or (code == K.KEY_CAPSLOCK and self.caps))) or \
                  (kind == "bar" and code == "toggle")
-            if kind in ("pkey", "pbtn") and self.lrt and self.lrt.is_toggled(code):
-                on = True                          # a latched mouse button keeps its edge lit
+            if kind in ("pkey", "pbtn") and self.lrt and (self.lrt.is_toggled(code) or self.lrt.is_mod_latched(code)):
+                on = True                          # a latched mouse button / modifier keeps its edge lit
             # OUTLINE keys on a black background (request 2026-11-06: "can we make the keys only outlines so the bg is
             # also black?" - AMOLED: the inside stays off). Filled only while pressed / while the mic is active.
             # non-letter keys slightly dimmer than a-z (request 2026-11-06: "slightly dim the non-letter keys")

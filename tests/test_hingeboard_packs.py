@@ -318,6 +318,23 @@ class RuntimeTests(unittest.TestCase):
             self.assertEqual([e for e in out if e["ev"] == "mousebtn" and e["down"]],
                              [{"ev": "mousebtn", "code": "BTN_MIDDLE", "down": True}])
 
+    def test_mod_latch_applies_to_the_next_key_and_clears(self):
+        pack = hp.Pack({"schema": 1, "id": "m", "items": [
+            {"id": "shift", "type": "button", "x": 0.2, "y": 0.2, "size": 0.1, "action": {"mod": "shift"}},
+            {"id": "g", "type": "button", "x": 0.5, "y": 0.5, "size": 0.1, "action": {"key": "KEY_G"}},
+            {"id": "dup", "type": "button", "x": 0.8, "y": 0.8, "size": 0.1, "action": {"key": "shift+KEY_D"}},
+        ]})
+        out = []
+        rt = hp.Runtime(pack, out.extend)
+        rt.press("shift")
+        self.assertTrue(rt.is_mod_latched("shift"))
+        rt.press("g")
+        self.assertEqual(out[-1], {"ev": "keytap", "code": "KEY_G", "mods": ["KEY_LEFTSHIFT"]})
+        self.assertFalse(rt.is_mod_latched("shift"))
+        rt.press("shift")
+        rt.press("dup")
+        self.assertEqual(out[-1], {"ev": "keytap", "code": "KEY_D", "mods": ["KEY_LEFTSHIFT"]})
+
     def test_mouse_toggle_latches(self):
         with tempfile.TemporaryDirectory() as tmp:
             write(tmp, "tog.json", {
