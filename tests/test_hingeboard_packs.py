@@ -155,14 +155,24 @@ class LayoutTests(unittest.TestCase):
                     self.assertLessEqual(y + ih, (h * pack.strip_height if pack.base == "keyboard" else h) + 0.01,
                                          f"{pid} {code} bottom")
 
-    def test_grid_units_and_dpad(self):
+    def test_quake_tools_and_blender_grid(self):
         quake = self.ps.get("quake-brush")
         codes = [it[1] for it in quake.layout(490, 560)]
-        self.assertIn("tools.up", codes)
-        self.assertIn("aim", codes)
-        self.assertEqual(len([c for c in codes if c.startswith("tools.")]), 4)
+        for code in ("select", "brush", "vertex", "clip", "face", "deselect",
+                     "rotate", "scale", "grid-down", "grid-up", "view", "look",
+                     "move", "aim"):
+            self.assertIn(code, codes)
+        self.assertEqual(len([c for c in codes if c in ("move", "aim")]), 2)   # two floating sticks
         blender = self.ps.get("blender")
         self.assertEqual(len(blender.layout(490, 560)), 32)     # 4 rows x 8 buttons
+
+    def test_dpad_still_lays_out_four_arms(self):
+        pack = hp.Pack({"schema": 1, "id": "d", "items": [
+            {"id": "t", "type": "dpad", "x": 0.5, "y": 0.5, "size": 0.05,
+             "actions": {"up": {"key": "KEY_1"}, "down": {"key": "KEY_2"},
+                         "left": {"key": "KEY_3"}, "right": {"key": "KEY_4"}}}]})
+        codes = [it[1] for it in pack.layout(490, 560)]
+        self.assertEqual(sorted(codes), ["t.down", "t.left", "t.right", "t.up"])
 
 
 class RuntimeTests(unittest.TestCase):
