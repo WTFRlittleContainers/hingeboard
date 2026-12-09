@@ -185,7 +185,9 @@ def dither_choice():
                     word = f.read().strip()
             except OSError:
                 word = ""
-    if not word or word in ("off", "0"):
+    if not word:
+        return 0.8 if GLOW_NOISE else 0       # the sane grain is the default for noise themes
+    if word in ("off", "0"):
         return 0
     try:
         return max(0.1, min(8.0, float(word)))
@@ -839,10 +841,6 @@ class App(Gtk.ApplicationWindow):
                     shape()
                 cr.set_source_rgb(*fill); cr.fill()
             shape(); cr.set_source_rgb(*edge); cr.set_line_width(1.5); cr.stroke()
-            if kind == "key" and code in (K.KEY_LEFT, K.KEY_UP, K.KEY_DOWN, K.KEY_RIGHT):
-                self.draw_icon(cr, x, y, iw, ih, {K.KEY_LEFT: "left", K.KEY_UP: "up",
-                                                   K.KEY_DOWN: "down", K.KEY_RIGHT: "right"}[code])
-                continue
             if mic:
                 self.draw_icon(cr, x, y, iw, ih, "mic"); continue
             if kind == "bar" and code in ("toggle", "rclick"):
@@ -861,6 +859,10 @@ class App(Gtk.ApplicationWindow):
                     lc = CHROMO_RED_DIM if CHROMO_RED_LABELS else CHROMO_ICE_DIM
                 else:
                     lc = CHROMO_RED if CHROMO_RED_LABELS else CHROMO_ICE
+            if kind == "key" and code in (K.KEY_LEFT, K.KEY_UP, K.KEY_DOWN, K.KEY_RIGHT):
+                self.draw_icon(cr, x, y, iw, ih, {K.KEY_LEFT: "left", K.KEY_UP: "up",
+                                                   K.KEY_DOWN: "down", K.KEY_RIGHT: "right"}[code], lc=lc)
+                continue
             cr.set_source_rgb(*lc); cr.select_font_face("Sans")
             cr.set_font_size(min(ih * 0.42, 22 if len(text) <= 2 else 15))
             if kind == "win":                            # window row: shorten the title to fit its button
@@ -974,10 +976,10 @@ class App(Gtk.ApplicationWindow):
             cr.close_path()
         cr.fill()
 
-    def draw_icon(self, cr, x, y, w, h, what):
+    def draw_icon(self, cr, x, y, w, h, what, lc=None):
         """a small line-art symbol centred in the box: 'pad' = a gamepad, 'keys' = a keyboard"""
         s = min(w, h) * 0.62; cx, cy = x + w / 2, y + h / 2
-        cr.save(); cr.set_source_rgb(*(CHROMO_ICE if CHROMO else (0.92, 0.93, 0.95))); cr.set_line_width(max(1.5, s * 0.06))
+        cr.save(); cr.set_source_rgb(*(lc if lc is not None else (CHROMO_ICE if CHROMO else (0.92, 0.93, 0.95)))); cr.set_line_width(max(1.5, s * 0.06))
         def rrect(x0, y0, ww, hh, r):
             cr.new_sub_path()
             cr.arc(x0 + ww - r, y0 + r, r, -math.pi / 2, 0); cr.arc(x0 + ww - r, y0 + hh - r, r, 0, math.pi / 2)

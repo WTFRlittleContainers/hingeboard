@@ -56,7 +56,7 @@ Everything else is upstream's. Device names, commands and rotations are environm
   - **Noise / Erosion** (opt-in black-cell dither): a tiled irregular black-cell grain (default off; 32%
     density) cuts into labels, outlines, bar icons, sticks and active fills while the black background stays
     black — the black gaps in Kitaoka's speckled fields. 0.1–1 is the sane **Noise** (fine grain, float
-    cells); anything above 1 is the coarse **Erosion** (the novelty). `HINGEBOARD_NOISE`/`~/.config/hingeboard/noise`
+    cells; 0.8 default for themes that use noise); anything above 1 is the coarse **Erosion** (the novelty). `HINGEBOARD_NOISE`/`~/.config/hingeboard/noise`
     picks the noise cell, `HINGEBOARD_EROSION`/`erosion` the erosion cell; 0/off. Legibility degrades as it coarsens.
     The dither is a global pass, independent of `HINGEBOARD_GLOW`: it applies to every style, past and future.
   - Gamepad mode: D-pad, A B X Y, L R, Select / Start as a virtual gamepad, multi-touch.
@@ -167,7 +167,7 @@ Environment variables for `hingeboard` (defaults are the Surface Duo's):
 | `HINGEBOARD_NO_RAW` | off | never grab a touchscreen directly |
 | `HINGEBOARD_GAP` | `3.5` | space around each key (logical px) |
 | `HINGEBOARD_GLOW` | `chromo-ice` | keyboard style: `chromo-ice`, `chromo`, `chromo-filled`, `chromo-filled-ice`, `cool-white-noise`, `cool-white`, `white`, `amber` |
-| `HINGEBOARD_NOISE` | `0` | fine Noise cell px: 0.1–1 (the sane grain); 0/off |
+| `HINGEBOARD_NOISE` | `0.8*` | fine Noise cell px: 0.1–1; 0/off; *default 0.8 when the theme uses noise, else 0 |
 | `HINGEBOARD_EROSION` | `0` | coarse Erosion cell px: >1–8 (the novelty); 0/off |
 | `HINGEBOARD_LATCH` | off | start with mods latched, e.g. `shift,ctrl,alt,caps` (test/debug) |
 | `HINGEBOARD_WINDOWS` | off | show a row of open windows on the keyboard |
@@ -178,8 +178,8 @@ Environment variables for `hingeboard` (defaults are the Surface Duo's):
 `~/.config/hingeboard/glow`. Use the file for a dock pin, which does not inherit a shell's
 environment. `chromo-ice` is the usable chromostereopsis default; `chromo` is the bold red-label
 variant; `chromo-filled` and `chromo-filled-ice` fill the key faces blue with a black ring and black
-label halos between red and blue. `HINGEBOARD_NOISE` is the sane fine grain (0.1–1, the random cells
-stay irregular); `HINGEBOARD_EROSION` is the coarse novelty (>1–8); 0 is off and the noise wins if both
+label halos between red and blue. `HINGEBOARD_NOISE` is the sane fine grain (0.1–1, default 0.8 when
+the theme uses noise and 0 otherwise, the random cells stay irregular); `HINGEBOARD_EROSION` is the coarse novelty (>1–8); 0 is off and the noise wins if both
 are set. The one-word files `noise`/`erosion` are the dock-pin equivalents. `HINGEBOARD_LATCH` latches
 mods at startup for a visual test (`caps,shift,ctrl,alt,super`); tap a mod key to clear it.
 
