@@ -88,6 +88,7 @@ KEYS = [  # (label, keycode, width units); None keycode = spacer
 LETTERS = {getattr(K, "KEY_" + c) for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"}      # drawn bright; other keys dimmer
 SHIFTED = dict(zip("1234567890-=[]\\;',./`", "!@#$%^&*()_+{}|:\"<>?~"))
 MODS = {K.KEY_LEFTSHIFT, K.KEY_RIGHTSHIFT, K.KEY_LEFTCTRL, K.KEY_RIGHTCTRL, K.KEY_LEFTMETA, K.KEY_RIGHTMETA, K.KEY_LEFTALT, K.KEY_RIGHTALT}
+MODE_KEYS = MODS | {K.KEY_CAPSLOCK}        # the raised theme draws these depressed
 # Gamepad v2 (request 2026-11-06: "make a better gamepad with a dpad and a thumbstick"), Xbox-style:
 # (kind, code, label, cx, cy, size) - cx as a fraction of the width, cy of the height below the bar, size (a radius /
 # half-width) as a fraction of min(width, height below the bar).
@@ -113,20 +114,23 @@ CHROMO_ICE = (0.82, 0.93, 1.0)            # legible labels for the chromo-ice va
 CHROMO_ICE_DIM = (0.55, 0.66, 0.80)
 LATCH_CODES = {"shift": K.KEY_LEFTSHIFT, "ctrl": K.KEY_LEFTCTRL,
                "alt": K.KEY_LEFTALT, "super": K.KEY_LEFTMETA}
+# (rgb, glow_noise, chromo, red_labels, filled, raised)
 GLOW_PRESETS = {
-    "chromo":            ((1.0, 0.02, 0.0), True, True, True, False),   # red labels, outline faces
-    "chromo-ice":        ((1.0, 0.02, 0.0), True, True, False, False),  # pale labels, outline faces
-    "chromo-filled":     ((1.0, 0.02, 0.0), True, True, True, True),    # red labels, blue-filled faces
-    "chromo-filled-ice": ((1.0, 0.02, 0.0), True, True, False, True),   # pale labels, blue-filled faces
-    "cool-white":        ((0.80, 0.90, 1.0), False, False, False, False),  # the liked smooth version
-    "cool-white-noise":  ((0.80, 0.90, 1.0), True, False, False, False),   # the same light with a fine grain
-    "white":             ((1.0, 1.0, 1.0), False, False, False, False),
-    "amber":             ((0.98, 0.66, 0.30), False, False, False, False),
+    "chromo":            ((1.0, 0.02, 0.0), True, True, True, False, False),   # red labels, outline faces
+    "chromo-ice":        ((1.0, 0.02, 0.0), True, True, False, False, False),  # pale labels, outline faces
+    "chromo-filled":     ((1.0, 0.02, 0.0), True, True, True, True, False),    # red labels, blue-filled faces
+    "chromo-filled-ice": ((1.0, 0.02, 0.0), True, True, False, True, False),   # pale labels, blue-filled faces
+    "chromo-vibrant-raised": ((1.0, 0.02, 0.0), True, True, True, True, "vibrant"),  # all keys: idle = pressed, press = inactive
+    "chromo-raised":         ((1.0, 0.02, 0.0), True, True, True, True, "chromo"),   # corrected raised variant (incomplete; still tuning)
+    "cool-white":        ((0.80, 0.90, 1.0), False, False, False, False, False),  # the liked smooth version
+    "cool-white-noise":  ((0.80, 0.90, 1.0), True, False, False, False, False),   # the same light with a fine grain
+    "white":             ((1.0, 1.0, 1.0), False, False, False, False, False),
+    "amber":             ((0.98, 0.66, 0.30), False, False, False, False, False),
 }
 
 
 def glow_choice():
-    """HINGEBOARD_GLOW, then ~/.config/hingeboard/glow, then chromo-ice."""
+    """HINGEBOARD_GLOW, then ~/.config/hingeboard/glow, then chromo."""
     word = os.environ.get("HINGEBOARD_GLOW", "").strip()
     if not word:
         try:
@@ -134,13 +138,52 @@ def glow_choice():
                 word = f.read().strip()
         except OSError:
             word = ""
-    return word if word in GLOW_PRESETS else "chromo-ice"
+    return word if word in GLOW_PRESETS else "chromo"
+
+
+def bar_theme_choice():
+    """HINGEBOARD_BAR_THEME, then ~/.config/hingeboard/bar-theme, then 1 (follow)."""
+    word = os.environ.get("HINGEBOARD_BAR_THEME", "").strip().lower()
+    if not word:
+        try:
+            with open(os.path.expanduser("~/.config/hingeboard/bar-theme"), encoding="utf-8") as f:
+                word = f.read().strip().lower()
+        except OSError:
+            word = ""
+    return word not in ("0", "off", "no", "false", "plain")
+
+
+def font_mask_choice():
+    """HINGEBOARD_FONT_MASK, then ~/.config/hingeboard/font-mask, then 0 (font un-masked)."""
+    word = os.environ.get("HINGEBOARD_FONT_MASK", "").strip().lower()
+    if not word:
+        try:
+            with open(os.path.expanduser("~/.config/hingeboard/font-mask"), encoding="utf-8") as f:
+                word = f.read().strip().lower()
+        except OSError:
+            word = ""
+    return word in ("1", "on", "yes", "true")
 
 
 GLOW_STYLE = glow_choice()
-GLOW_RGB, GLOW_NOISE, CHROMO, CHROMO_RED_LABELS, CHROMO_FILLED = GLOW_PRESETS[GLOW_STYLE]
+GLOW_RGB, GLOW_NOISE, CHROMO, CHROMO_RED_LABELS, CHROMO_FILLED, CHROMO_RAISED = GLOW_PRESETS[GLOW_STYLE]
+GLOW_DEFAULT_NOISE = 0.6 if CHROMO else 0.0
+BAR_THEME = bar_theme_choice()
+FONT_MASK = font_mask_choice()
 GLOW_KINDS = ("key", "pkey", "pbtn", "pad", "dir", "bar", "rect", "win")
 _GLOW_NOISE = None
+
+
+def bar_icon_color(active=False):
+    """The top bar's icon colour: theme foreground when it follows the theme,
+    neutral when it does not. Active state fills keep a light icon for contrast."""
+    if not BAR_THEME:
+        return (0.92, 0.93, 0.95)
+    if active:
+        return CHROMO_ICE if CHROMO else (0.92, 0.93, 0.95)
+    if CHROMO:
+        return CHROMO_RED if CHROMO_RED_LABELS else CHROMO_ICE
+    return GLOW_RGB
 
 
 def glow_noise_pattern():
@@ -168,7 +211,7 @@ def glow_noise_pattern():
 
 
 def dither_choice():
-    """HINGEBOARD_NOISE (fine, 1-2) then HINGEBOARD_EROSION (coarse, 3-8),
+    """HINGEBOARD_NOISE (fine, 0.1-1) then HINGEBOARD_EROSION (coarse, >1 to 8),
     then ~/.config/hingeboard/noise or erosion, then 0 (off)."""
     word = os.environ.get("HINGEBOARD_NOISE", "").strip()
     if not word:
@@ -186,7 +229,7 @@ def dither_choice():
             except OSError:
                 word = ""
     if not word:
-        return 0.8 if GLOW_NOISE else 0       # the sane grain is the default for noise themes
+        return GLOW_DEFAULT_NOISE           # chromo themes 0.6; every other theme 0
     if word in ("off", "0"):
         return 0
     try:
@@ -224,7 +267,7 @@ def key_noise_pattern():
         pat.set_extend(cairo.EXTEND_REPEAT)
         pat.set_filter(cairo.FILTER_NEAREST)
         mat = cairo.Matrix()
-        mat.scale(KEY_NOISE_SCALE, KEY_NOISE_SCALE)
+        mat.scale(1.0 / KEY_NOISE_SCALE, 1.0 / KEY_NOISE_SCALE)
         pat.set_matrix(mat)
         _KEY_NOISE = (pat, surf)
     return _KEY_NOISE[0]
@@ -741,6 +784,7 @@ class App(Gtk.ApplicationWindow):
             kind, code, lab, x, y, iw, ih = it
             if it[:3] in pressed and kind in GLOW_KINDS:
                 self.draw_glow(cr, x, y, iw, ih, kind)
+        overlays = []                      # labels/icons drawn after the dither, so the font stays clean
         for it in items:
             kind, code, lab, x, y, iw, ih = it
             down = it[:3] in pressed
@@ -781,12 +825,26 @@ class App(Gtk.ApplicationWindow):
             if on: edge = (0.25, 0.55, 0.95)
             if kind == "pad" and code in PAD_COLORS: edge = PAD_COLORS[code]
             if down: fill = PAD_COLORS.get(code, (0.25, 0.55, 0.95)) if kind == "pad" else (0.25, 0.55, 0.95)
-            if CHROMO and CHROMO_FILLED and not down and kind in ("key", "pkey", "pbtn", "dir", "win"):
+            raised = CHROMO_RAISED and kind in ("key", "pkey", "pbtn", "dir", "win")
+            raised_chromo = raised and CHROMO_RAISED == "chromo"
+            mode_key = raised_chromo and kind == "key" and code in MODE_KEYS
+            if CHROMO and CHROMO_FILLED and not down and kind in ("key", "pkey", "pbtn", "dir", "win") and not raised:
                 fill = CHROMO_BLUE_DIM if dim else CHROMO_BLUE
             if CHROMO and kind != "pad":
                 edge = CHROMO_BLUE_DIM if dim else CHROMO_BLUE
                 if on: edge = CHROMO_RED
-                if down: fill = CHROMO_RED
+                if raised_chromo:
+                    if mode_key:                   # popped out when inactive; depressed in the letter-pressed look while active
+                        fill = CHROMO_BLUE if (on or down) else CHROMO_RED
+                        edge = CHROMO_BLUE
+                    elif dim:                      # other non-letters: lower-value red face
+                        fill = CHROMO_RED_DIM if not down else CHROMO_BLUE_DIM
+                    else:                          # letters stay vibrant
+                        fill = CHROMO_RED if not down else CHROMO_BLUE
+                elif raised:
+                    fill = CHROMO_RED if not down else (CHROMO_BLUE_DIM if dim else CHROMO_BLUE)
+                elif down:
+                    fill = CHROMO_RED
             if lab in ("&", "\u2212", "+") and self.mode == "pad":   # the gamepad's sign buttons: just the sign
                 rrect(cr, x, y, iw, ih, 8); cr.set_source_rgb(0, 0, 0); cr.fill()
                 if down:
@@ -801,7 +859,8 @@ class App(Gtk.ApplicationWindow):
                 tp = code == "touchpad" and touchpad_on()   # orange = trackpad, purple = positional
                 tp_abs = tp and touchpad_mode() == "absolute"
                 hv = code == "hover" and self.hover
-                if down or st or tp or hv:                   # mic: orange = loading the model, red = listening
+                bar_active = bool(down or st or tp or hv)
+                if bar_active:                              # mic: orange = loading the model, red = listening
                     rrect(cr, x, y, iw, ih, 8)
                     cr.set_source_rgb(*((0.85, 0.20, 0.18) if st == "listening"
                                         else (0.55, 0.33, 0.85) if tp_abs
@@ -814,7 +873,7 @@ class App(Gtk.ApplicationWindow):
                                                   "packenter": "grid",
                                                   "notouch": "lock" if getattr(self, "notouch", False) else "unlock",
                                                   "screens": "screens-tv" if self.screens_mode() == "tv" else "screens"}.get(
-                    code, "pad" if self.mode == "keys" else "keys"))
+                    code, "pad" if self.mode == "keys" else "keys"), lc=bar_icon_color(bar_active))
                 continue
             if kind == "rect":                           # Select / Start: icons only, like the rest of the top row
                 rrect(cr, x, y, iw, ih, 8); cr.set_source_rgb(0, 0, 0); cr.fill()
@@ -844,7 +903,7 @@ class App(Gtk.ApplicationWindow):
             if mic:
                 self.draw_icon(cr, x, y, iw, ih, "mic"); continue
             if kind == "bar" and code in ("toggle", "rclick"):
-                self.draw_icon(cr, x, y, iw, ih, "mouse" if code == "rclick" else "pad" if self.mode == "keys" else "keys")
+                self.draw_icon(cr, x, y, iw, ih, "mouse" if code == "rclick" else "pad" if self.mode == "keys" else "keys", lc=bar_icon_color(down))
                 continue
             text = lab
             if kind == "key" and len(lab) == 1:
@@ -853,32 +912,80 @@ class App(Gtk.ApplicationWindow):
             lc = PAD_COLORS[code] if (kind == "pad" and code in PAD_COLORS and not down) else \
                  (0.62, 0.63, 0.66) if (dim and not down and not on) else (0.92, 0.93, 0.95)
             if CHROMO and kind != "pad":
-                if down:
+                if raised_chromo:
+                    if mode_key:                   # bright red label while depressed/active; white when popped out
+                        if on or down:
+                            lc = CHROMO_RED if CHROMO_RED_LABELS else CHROMO_ICE
+                        else:
+                            lc = (0.97, 0.98, 1.0)
+                    elif not down:
+                        lc = (0.97, 0.98, 1.0)     # idle looks pressed: white label
+                    elif dim and not on:
+                        lc = CHROMO_RED_DIM if CHROMO_RED_LABELS else CHROMO_ICE_DIM
+                    else:
+                        lc = CHROMO_RED if CHROMO_RED_LABELS else CHROMO_ICE
+                elif raised:
+                    if not down:
+                        lc = (0.97, 0.98, 1.0)          # idle looks pressed: white label on the red face
+                    elif dim and not on:
+                        lc = CHROMO_RED_DIM if CHROMO_RED_LABELS else CHROMO_ICE_DIM
+                    else:
+                        lc = CHROMO_RED if CHROMO_RED_LABELS else CHROMO_ICE
+                elif down:
                     lc = (0.97, 0.98, 1.0)          # neutral label on the advancing red face
                 elif dim and not on:
                     lc = CHROMO_RED_DIM if CHROMO_RED_LABELS else CHROMO_ICE_DIM
                 else:
                     lc = CHROMO_RED if CHROMO_RED_LABELS else CHROMO_ICE
             if kind == "key" and code in (K.KEY_LEFT, K.KEY_UP, K.KEY_DOWN, K.KEY_RIGHT):
-                self.draw_icon(cr, x, y, iw, ih, {K.KEY_LEFT: "left", K.KEY_UP: "up",
-                                                   K.KEY_DOWN: "down", K.KEY_RIGHT: "right"}[code], lc=lc)
+                overlays.append(("icon", {K.KEY_LEFT: "left", K.KEY_UP: "up",
+                                          K.KEY_DOWN: "down", K.KEY_RIGHT: "right"}[code],
+                                 x, y, iw, ih, lc))
                 continue
-            cr.set_source_rgb(*lc); cr.select_font_face("Sans")
-            cr.set_font_size(min(ih * 0.42, 22 if len(text) <= 2 else 15))
+            cr.select_font_face("Sans")
+            size = min(ih * 0.42, 22 if len(text) <= 2 else 15)
+            cr.set_font_size(size)
             if kind == "win":                            # window row: shorten the title to fit its button
-                cr.set_font_size(min(ih * 0.40, 13))
+                size = min(ih * 0.40, 13)
+                cr.set_font_size(size)
                 while text and cr.text_extents(text + "…").width > iw - 12: text = text[:-1]
                 if text != lab: text = text + "…"
             ext = cr.text_extents(text)
             tx = x + (iw - ext.width) / 2 - ext.x_bearing
             ty = y + (ih - ext.height) / 2 - ext.y_bearing
-            if CHROMO_FILLED and kind in ("key", "pkey", "pbtn", "dir", "win"):
-                cr.new_path(); cr.move_to(tx, ty); cr.text_path(text)
-                cr.set_source_rgb(0, 0, 0); cr.set_line_width(3.0); cr.stroke()
-            cr.move_to(tx, ty); cr.set_source_rgb(*lc); cr.show_text(text)
+            halo = CHROMO_FILLED and kind in ("key", "pkey", "pbtn", "dir", "win")
+            overlays.append(("text", text, tx, ty, size, lc, halo))
+        def draw_overlays():
+            for over in overlays:
+                if over[0] == "icon":
+                    _, what, ox, oy, ow, oh, lc = over
+                    self.draw_icon(cr, ox, oy, ow, oh, what, lc=lc)
+                else:
+                    _, text, tx, ty, size, lc, halo = over
+                    cr.select_font_face("Sans"); cr.set_font_size(size)
+                    if halo:
+                        cr.new_path(); cr.move_to(tx, ty); cr.text_path(text)
+                        cr.set_source_rgb(0, 0, 0); cr.set_line_width(3.5); cr.stroke()
+                    cr.move_to(tx, ty); cr.set_source_rgb(*lc); cr.show_text(text)
+        if not FONT_MASK or not KEY_NOISE_SCALE:
+            draw_overlays()                # no mask, or no dither: draw labels immediately
         if KEY_NOISE_SCALE:
-            cr.set_source(key_noise_pattern())
-            cr.paint()
+            if BAR_THEME:
+                cr.set_source(key_noise_pattern())
+                cr.paint()
+            else:                           # bar opted out: keep its icons/state fills clean
+                cr.save()
+                cr.set_fill_rule(cairo.FILL_RULE_EVEN_ODD)
+                cr.rectangle(-2 * W, -2 * H, 4 * W, 4 * H)
+                for it in items:
+                    if it[0] == "bar":
+                        cr.rectangle(it[3], it[4], it[5], it[6])
+                cr.clip()
+                cr.set_source(key_noise_pattern())
+                cr.paint()
+                cr.restore()
+            if FONT_MASK:
+                draw_overlays()            # labels on top: clean font
         cr.restore()
 
     def draw_glow(self, cr, x, y, iw, ih, kind):
@@ -920,7 +1027,9 @@ class App(Gtk.ApplicationWindow):
         for i in range(n, 0, -1):
             d = dmax * i / n
             col = (GLOW_RGB if d < min(1.8, dmax * 0.3) else CHROMO_BLUE) if CHROMO else GLOW_RGB
-            cr.set_source_rgba(*col, 0.11 * (1.0 - d / dmax) ** 1.5)
+            # i == n can round d/dmax a hair above 1; a negative base ** 1.5 is complex
+            fade = max(0.0, 1.0 - d / dmax)
+            cr.set_source_rgba(*col, 0.11 * fade ** 1.5)
             if kind in ("pad", "dir", "pbtn"):
                 cr.arc(cx, cy, half - 1 + d, 0, 2 * math.pi)
             else:
@@ -1014,7 +1123,7 @@ class App(Gtk.ApplicationWindow):
             else:
                 cr.move_to(cx - r * 0.7, cy - r); cr.line_to(cx + r * 0.7, cy); cr.line_to(cx - r * 0.7, cy + r)
             if CHROMO_FILLED:                 # same black halo the filled labels get
-                cr.set_source_rgb(0, 0, 0); cr.set_line_width(lw + 3.0); cr.stroke_preserve()
+                cr.set_source_rgb(0, 0, 0); cr.set_line_width(lw + 3.5); cr.stroke_preserve()
             cr.set_source_rgb(*(lc if lc is not None else (CHROMO_ICE if CHROMO else (0.92, 0.93, 0.95))))
             cr.set_line_width(lw); cr.stroke()
         elif what in ("lock", "unlock"):       # the touchpad lock: a padlock, closed = touchpad off (orange)

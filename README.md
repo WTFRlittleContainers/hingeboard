@@ -42,23 +42,39 @@ Everything else is upstream's. Device names, commands and rotations are environm
   at the top). It never takes keyboard focus; keys go to the app on the other screen (or an HDMI display) through a
   virtual keyboard.
   - Standard laptop layout, latching Shift / Ctrl / Alt / Super, Caps Lock, hold to repeat.
-  - Chromostereopsis keyboard (`chromo-ice`, default): pale-ice labels and blue outlines recede on black,
+  - Chromostereopsis keyboard (`chromo`, default): red labels and blue outlines recede on black,
     while a pressed key fills red with a red-inner/blue-outer halo so it advances; blue sticks with red
-    knobs. `chromo` keeps the full red-label reference variant. Inspired by Akiyoshi Kitaoka's
+    knobs. `chromo-ice` is the pale-ice label variant. Inspired by Akiyoshi Kitaoka's
     chromostereopsis demonstrations: red advances for most viewers on black (~20% see the reverse).
   - Chromo-filled presets (`chromo-filled`, `chromo-filled-ice`): the key faces are filled with the receding
     blue instead of black; red/ice labels and a red pressed key keep the depth. The blue face is inset with a
     black ring before the outline and the labels carry black halos, so red and blue are always separated by
     black spacing — the spacing in the reference's figures is what drives the effect. The black dither cuts
     further gaps through the fields. The filled style is on trial; the outline styles remain the safe ones.
+  - `chromo-vibrant-raised`: the original all-key inversion. Idle keys rest in the pressed/active look
+    (vibrant red face, white label); pressing a key shows the inactive look (blue face, red label). The
+    press backlight still fires normally.
+  - `chromo-raised` (incomplete — still being tuned): the corrected raised theme. Letter keys keep the same vibrant red/white idle and
+    blue/red press. Non-letter keys rest in the lower-value red face. Caps, Shift, Ctrl, Super and Alt
+    rest popped out like the letter keys (vibrant red face, white label); while active/latched they stay
+    depressed in the letter-pressed look — vibrant blue face, bright red label — until their release
+    condition, with the press backlight firing normally.
   - Earlier glow styles remain selectable with `HINGEBOARD_GLOW`: `cool-white-noise`, `cool-white`, `white`,
     `amber`; the grain follows each key's shape so a wide key stays even.
-  - **Noise / Erosion** (opt-in black-cell dither): a tiled irregular black-cell grain (default off; 32%
-    density) cuts into labels, outlines, bar icons, sticks and active fills while the black background stays
+  - **Noise / Erosion** (black-cell dither): a tiled irregular black-cell grain (32% density) cuts into
+    labels, outlines, bar icons, sticks and active fills while the black background stays
     black — the black gaps in Kitaoka's speckled fields. 0.1–1 is the sane **Noise** (fine grain, float
-    cells; 0.8 default for themes that use noise); anything above 1 is the coarse **Erosion** (the novelty). `HINGEBOARD_NOISE`/`~/.config/hingeboard/noise`
-    picks the noise cell, `HINGEBOARD_EROSION`/`erosion` the erosion cell; 0/off. Legibility degrades as it coarsens.
+    cells; **0.6 default on chromo themes (outline and filled), 0 everywhere else**); anything above 1 is the coarse **Erosion** (the novelty). `HINGEBOARD_NOISE`/`~/.config/hingeboard/noise`
+    picks the noise cell, `HINGEBOARD_EROSION`/`erosion` the erosion cell; 0/off. Noise is available on every
+    theme, past and future; only chromo themes default to it, and a future non-chromo theme
+    stays at 0 unless it is set explicitly. Legibility degrades as it coarsens.
     The dither is a global pass, independent of `HINGEBOARD_GLOW`: it applies to every style, past and future.
+    The top bar follows the selected theme by default: its idle icons use the theme's foreground colour and
+    the dither covers it. `HINGEBOARD_BAR_THEME=0` (or `~/.config/hingeboard/bar-theme` = `0`) keeps the bar
+    neutral — white icons, no dither — while the keyboard keeps the theme. The mic/touchpad/hover state
+    colours stay functional. Labels and arrow chevrons are drawn before the dither by default, so the filled
+    font picks up the texture; `HINGEBOARD_FONT_MASK=1` (or `~/.config/hingeboard/font-mask` = `1`) draws them
+    after the dither for a clean font.
   - Gamepad mode: D-pad, A B X Y, L R, Select / Start as a virtual gamepad, multi-touch.
   - Microphone key: offline dictation with Vosk (`hingeboard-dictate.py`); nothing leaves the device.
   - Exit puts both screens back to phone mode.
@@ -166,9 +182,11 @@ Environment variables for `hingeboard` (defaults are the Surface Duo's):
 | `HINGEBOARD_RAW_MIRROR_X` | off | WIP raw-touch axis mirror; only meaningful with `HINGEBOARD_RAW_TOUCH` |
 | `HINGEBOARD_NO_RAW` | off | never grab a touchscreen directly |
 | `HINGEBOARD_GAP` | `3.5` | space around each key (logical px) |
-| `HINGEBOARD_GLOW` | `chromo-ice` | keyboard style: `chromo-ice`, `chromo`, `chromo-filled`, `chromo-filled-ice`, `cool-white-noise`, `cool-white`, `white`, `amber` |
-| `HINGEBOARD_NOISE` | `0.8*` | fine Noise cell px: 0.1–1; 0/off; *default 0.8 when the theme uses noise, else 0 |
+| `HINGEBOARD_GLOW` | `chromo` | keyboard style: `chromo`, `chromo-ice`, `chromo-filled`, `chromo-filled-ice`, `chromo-vibrant-raised`, `chromo-raised`, `cool-white-noise`, `cool-white`, `white`, `amber` |
+| `HINGEBOARD_NOISE` | `0.6*` | fine Noise cell px: 0.1–1; 0/off; *default 0.6 on chromo themes, 0 on every other theme |
 | `HINGEBOARD_EROSION` | `0` | coarse Erosion cell px: >1–8 (the novelty); 0/off |
+| `HINGEBOARD_BAR_THEME` | `1` | top bar follows the theme's colour and dither; `0`/`off`/`plain` keeps it neutral and dither-free |
+| `HINGEBOARD_FONT_MASK` | `0` | `1` keeps labels/chevrons out of the dither; `0` (default) lets Noise/Erosion cut into the font |
 | `HINGEBOARD_LATCH` | off | start with mods latched, e.g. `shift,ctrl,alt,caps` (test/debug) |
 | `HINGEBOARD_WINDOWS` | off | show a row of open windows on the keyboard |
 | `HINGEBOARD_DISPLAY_TRANSFORM` | `3` | rotation of the desktop screen in keyboard mode (3 = 270) |
@@ -176,10 +194,12 @@ Environment variables for `hingeboard` (defaults are the Surface Duo's):
 
 `HINGEBOARD_GLOW` is read at startup: the environment wins, then a one-word
 `~/.config/hingeboard/glow`. Use the file for a dock pin, which does not inherit a shell's
-environment. `chromo-ice` is the usable chromostereopsis default; `chromo` is the bold red-label
-variant; `chromo-filled` and `chromo-filled-ice` fill the key faces blue with a black ring and black
-label halos between red and blue. `HINGEBOARD_NOISE` is the sane fine grain (0.1–1, default 0.8 when
-the theme uses noise and 0 otherwise, the random cells stay irregular); `HINGEBOARD_EROSION` is the coarse novelty (>1–8); 0 is off and the noise wins if both
+environment. `chromo` is the default; `chromo-ice` is the pale-ice label variant; `chromo-filled` and
+`chromo-filled-ice` fill the key faces blue with a black ring and black label halos between red and blue;
+`chromo-vibrant-raised` inverts the filled resting/pressed states; `chromo-raised` (incomplete) keeps the vibrant
+letters, lowers the non-letter red, and pops the modifiers out until they latch.
+`HINGEBOARD_NOISE` is the sane fine grain
+(0.1–1, default 0.6 for chromo themes and 0 otherwise, the random cells stay irregular); `HINGEBOARD_EROSION` is the coarse novelty (>1–8); 0 is off and the noise wins if both
 are set. The one-word files `noise`/`erosion` are the dock-pin equivalents. `HINGEBOARD_LATCH` latches
 mods at startup for a visual test (`caps,shift,ctrl,alt,super`); tap a mod key to clear it.
 
