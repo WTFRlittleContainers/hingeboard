@@ -48,6 +48,10 @@ Everything else is upstream's. Device names, commands and rotations are environm
     chromostereopsis demonstrations: red advances for most viewers on black (~20% see the reverse).
   - Earlier glow styles remain selectable with `HINGEBOARD_GLOW`: `cool-white-noise`, `cool-white`, `white`,
     `amber`; the grain follows each key's shape so a wide key stays even.
+  - Black-noise dither across the whole keyboard: a tiled black-cell grain (default scale 3, 32% density) cuts
+    into labels, outlines, bar icons, sticks and active fills while the black background stays black — the
+    black gaps in Kitaoka's speckled fields. `HINGEBOARD_NOISE`/`~/.config/hingeboard/noise` picks the scale
+    (1–8; `0`/`off` disables); 3 was chosen from a headless scale strip with vision.
   - Gamepad mode: D-pad, A B X Y, L R, Select / Start as a virtual gamepad, multi-touch.
   - Microphone key: offline dictation with Vosk (`hingeboard-dictate.py`); nothing leaves the device.
   - Exit puts both screens back to phone mode.
@@ -156,6 +160,7 @@ Environment variables for `hingeboard` (defaults are the Surface Duo's):
 | `HINGEBOARD_NO_RAW` | off | never grab a touchscreen directly |
 | `HINGEBOARD_GAP` | `3.5` | space around each key (logical px) |
 | `HINGEBOARD_GLOW` | `chromo-ice` | keyboard style: `chromo-ice` (default), `chromo` (red labels), `cool-white-noise`, `cool-white`, `white`, `amber` |
+| `HINGEBOARD_NOISE` | `3` | black-cell dither across the whole overlay: 1–8 (cell px), 0/off = none |
 | `HINGEBOARD_WINDOWS` | off | show a row of open windows on the keyboard |
 | `HINGEBOARD_DISPLAY_TRANSFORM` | `3` | rotation of the desktop screen in keyboard mode (3 = 270) |
 | `HINGEBOARD_DEBUG` | off | print every touch and its hit test |
@@ -163,7 +168,8 @@ Environment variables for `hingeboard` (defaults are the Surface Duo's):
 `HINGEBOARD_GLOW` is read at startup: the environment wins, then a one-word
 `~/.config/hingeboard/glow`. Use the file for a dock pin, which does not inherit a shell's
 environment. `chromo-ice` is the usable chromostereopsis default; `chromo` is the bold red-label
-variant; the older glow styles are listed above.
+variant; the older glow styles are listed above. `HINGEBOARD_NOISE` is the black-cell grain; 3 was
+the scale where the black gaps became visible without eroding the glyphs.
 
 `hingeboard-touchpad.py --help` lists the touchpad's options (device, rotation, gain, zoom style).
 

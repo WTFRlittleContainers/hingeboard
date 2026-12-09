@@ -161,6 +161,62 @@ def glow_noise_pattern():
         pat.set_filter(cairo.FILTER_NEAREST)
         _GLOW_NOISE = (pat, surf)
     return _GLOW_NOISE[0]
+
+
+def key_noise_choice():
+    """HINGEBOARD_NOISE, then ~/.config/hingeboard/noise, then 3; 0/off = none."""
+    word = os.environ.get("HINGEBOARD_NOISE", "").strip()
+    if not word:
+        try:
+            with open(os.path.expanduser("~/.config/hingeboard/noise"), encoding="utf-8") as f:
+                word = f.read().strip()
+        except OSError:
+            word = ""
+    if not word:
+        return 3
+    if word in ("off", "0"):
+        return 0
+    try:
+        return max(0, min(8, int(word)))
+    except ValueError:
+        return 3
+
+
+KEY_NOISE_SCALE = key_noise_choice()
+KEY_NOISE_DENSITY = 0.32
+_KEY_NOISE = None
+
+
+def key_noise_pattern():
+    """A tiled black-cell dither painted over the whole overlay after the items.
+    The colored marks get black holes; the black background is unchanged."""
+    global _KEY_NOISE
+    if _KEY_NOISE is None:
+        cell = max(1, KEY_NOISE_SCALE)
+        cells = 128
+        size = cell * cells
+        surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, size, size)
+        buf = surf.get_data()
+        stride = surf.get_stride()
+        rnd = random.Random(0xB1A5)
+        for cy in range(cells):
+            for cx in range(cells):
+                if rnd.random() >= KEY_NOISE_DENSITY:
+                    continue
+                for yy in range(cy * cell, (cy + 1) * cell):
+                    base = yy * stride
+                    for xx in range(cx * cell, (cx + 1) * cell):
+                        i = base + xx * 4
+                        buf[i] = buf[i + 1] = buf[i + 2] = 0
+                        buf[i + 3] = 255
+        surf.mark_dirty()
+        pat = cairo.SurfacePattern(surf)
+        pat.set_extend(cairo.EXTEND_REPEAT)
+        pat.set_filter(cairo.FILTER_NEAREST)
+        _KEY_NOISE = (pat, surf)
+    return _KEY_NOISE[0]
+
+
 # 2026-11-06: right click top LEFT (a mouse symbol, right button orange), a gamepad/keyboard SYMBOL in the
 # centre (one switch), Phone/Exit on the right
 BAR = [("", "hover"), ("", "lclick"), ("", "rclick"), ("", "mic"), ("", "touchpad"), ("", "toggle"), ("Exit", "exit")]   # hover leftmost: easiest to reach while the other hand is on the pad
@@ -771,6 +827,9 @@ class App(Gtk.ApplicationWindow):
                 if text != lab: text = text + "…"
             ext = cr.text_extents(text)
             cr.move_to(x + (iw - ext.width) / 2 - ext.x_bearing, y + (ih - ext.height) / 2 - ext.y_bearing); cr.show_text(text)
+        if KEY_NOISE_SCALE:
+            cr.set_source(key_noise_pattern())
+            cr.paint()
         cr.restore()
 
     def draw_glow(self, cr, x, y, iw, ih, kind):
