@@ -111,6 +111,8 @@ CHROMO_BLUE = (0.0, 0.06, 1.0)            # receding: outlines, sticks, outer ha
 CHROMO_BLUE_DIM = (0.0, 0.03, 0.55)
 CHROMO_ICE = (0.82, 0.93, 1.0)            # legible labels for the chromo-ice variant
 CHROMO_ICE_DIM = (0.55, 0.66, 0.80)
+LATCH_CODES = {"shift": K.KEY_LEFTSHIFT, "ctrl": K.KEY_LEFTCTRL,
+               "alt": K.KEY_LEFTALT, "super": K.KEY_LEFTMETA}
 GLOW_PRESETS = {
     "chromo":            ((1.0, 0.02, 0.0), True, True, True, False),   # red labels, outline faces
     "chromo-ice":        ((1.0, 0.02, 0.0), True, True, False, False),  # pale labels, outline faces
@@ -165,19 +167,24 @@ def glow_noise_pattern():
     return _GLOW_NOISE[0]
 
 
-def erosion_choice():
-    """HINGEBOARD_EROSION, HINGEBOARD_NOISE (legacy), ~/.config/hingeboard/erosion,
-    ~/.config/hingeboard/noise, then 0 (off); 1-8 = cell px."""
-    word = os.environ.get("HINGEBOARD_EROSION", "").strip() or os.environ.get("HINGEBOARD_NOISE", "").strip()
+def dither_choice():
+    """HINGEBOARD_NOISE (fine, 1-2) then HINGEBOARD_EROSION (coarse, 3-8),
+    then ~/.config/hingeboard/noise or erosion, then 0 (off)."""
+    word = os.environ.get("HINGEBOARD_NOISE", "").strip()
     if not word:
-        for p in ("~/.config/hingeboard/erosion", "~/.config/hingeboard/noise"):
+        try:
+            with open(os.path.expanduser("~/.config/hingeboard/noise"), encoding="utf-8") as f:
+                word = f.read().strip()
+        except OSError:
+            word = ""
+    if not word:
+        word = os.environ.get("HINGEBOARD_EROSION", "").strip()
+        if not word:
             try:
-                with open(os.path.expanduser(p), encoding="utf-8") as f:
+                with open(os.path.expanduser("~/.config/hingeboard/erosion"), encoding="utf-8") as f:
                     word = f.read().strip()
             except OSError:
-                continue
-            if word:
-                break
+                word = ""
     if not word or word in ("off", "0"):
         return 0
     try:
@@ -186,7 +193,7 @@ def erosion_choice():
         return 0
 
 
-KEY_NOISE_SCALE = erosion_choice()
+KEY_NOISE_SCALE = dither_choice()
 KEY_NOISE_DENSITY = 0.32
 _KEY_NOISE = None
 
@@ -318,6 +325,13 @@ class App(Gtk.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title="Hingeboard")
         self.mode, self.desktop, self.latched, self.caps = os.environ.get("HINGEBOARD_MODE", "keys"), False, set(), False
+        for word in os.environ.get("HINGEBOARD_LATCH", "").split(","):
+            word = word.strip().lower()
+            if word == "caps":
+                self.caps = True
+            elif word in LATCH_CODES:
+                self.latched.add(LATCH_CODES[word])
+        GLib.timeout_add(600, self.start_latch)   # re-apply after startup pack cleanup clears the latches
         self.lpack = None                  # active layout pack (mode == "pack")
         self.lrt = None                    # its Runtime: presses -> effects
         self.pack_id = None
@@ -804,8 +818,18 @@ class App(Gtk.ApplicationWindow):
             def shape():
                 if kind in ("pad", "dir", "pbtn"): cr.new_path(); cr.arc(x + iw / 2, y + ih / 2, iw / 2 - 1, 0, 2 * math.pi)
                 else: rrect(cr, x + 0.75, y + 0.75, iw - 1.5, ih - 1.5, min(8, iw / 4, ih / 4))
+            def fill_shape():                     # filled chromo: inset face, black ring before the outline
+                if kind in ("pad", "dir", "pbtn"):
+                    cr.new_path(); cr.arc(x + iw / 2, y + ih / 2, max(2.0, iw / 2 - 4.0), 0, 2 * math.pi)
+                else:
+                    rrect(cr, x + 4.0, y + 4.0, max(2.0, iw - 8), max(2.0, ih - 8),
+                          max(2, min(8, iw / 4, ih / 4) - 2.5))
             if fill:
-                shape(); cr.set_source_rgb(*fill); cr.fill()
+                if CHROMO_FILLED and kind in ("key", "pkey", "pbtn", "dir", "win"):
+                    fill_shape()
+                else:
+                    shape()
+                cr.set_source_rgb(*fill); cr.fill()
             shape(); cr.set_source_rgb(*edge); cr.set_line_width(1.5); cr.stroke()
             if mic:
                 self.draw_icon(cr, x, y, iw, ih, "mic"); continue
@@ -832,7 +856,12 @@ class App(Gtk.ApplicationWindow):
                 while text and cr.text_extents(text + "…").width > iw - 12: text = text[:-1]
                 if text != lab: text = text + "…"
             ext = cr.text_extents(text)
-            cr.move_to(x + (iw - ext.width) / 2 - ext.x_bearing, y + (ih - ext.height) / 2 - ext.y_bearing); cr.show_text(text)
+            tx = x + (iw - ext.width) / 2 - ext.x_bearing
+            ty = y + (ih - ext.height) / 2 - ext.y_bearing
+            if CHROMO_FILLED and kind in ("key", "pkey", "pbtn", "dir", "win"):
+                cr.new_path(); cr.move_to(tx, ty); cr.text_path(text)
+                cr.set_source_rgb(0, 0, 0); cr.set_line_width(3.0); cr.stroke()
+            cr.move_to(tx, ty); cr.set_source_rgb(*lc); cr.show_text(text)
         if KEY_NOISE_SCALE:
             cr.set_source(key_noise_pattern())
             cr.paint()
@@ -1497,6 +1526,17 @@ class App(Gtk.ApplicationWindow):
             else: os.unlink(ACTIVE_FLAG)
         except OSError:
             pass
+
+    def start_latch(self):
+        """HINGEBOARD_LATCH test hook: apply once startup has cleared the pack latches."""
+        for word in os.environ.get("HINGEBOARD_LATCH", "").split(","):
+            word = word.strip().lower()
+            if word == "caps":
+                self.caps = True
+            elif word in LATCH_CODES:
+                self.latched.add(LATCH_CODES[word])
+        self.area.queue_draw()
+        return False
 
     def release_mods(self):
         """Clear Shift/Ctrl/Alt/Meta on the seat.
