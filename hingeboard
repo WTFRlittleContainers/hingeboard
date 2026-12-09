@@ -105,7 +105,7 @@ STICK_R = 0.17                         # a thumbstick's travel radius, a fractio
 STICK_AXES = {"ls": (K.ABS_X, K.ABS_Y), "rs": (K.ABS_RX, K.ABS_RY)}
 PAD_COLORS = {K.BTN_SOUTH: (0.30, 0.68, 0.30), K.BTN_EAST: (0.82, 0.26, 0.24),     # A green, B red,
               K.BTN_WEST: (0.22, 0.48, 0.86), K.BTN_NORTH: (0.90, 0.72, 0.15)}     # X blue, Y yellow
-GLOW_RGB = (1.0, 1.0, 1.0)                # white backlight bleed behind a pressed key
+GLOW_RGB = (0.80, 0.90, 1.0)              # cool-white backlight bleed behind a pressed key
 GLOW_KINDS = ("key", "pkey", "pbtn", "pad", "dir", "bar", "rect", "win")
 # 2026-11-06: right click top LEFT (a mouse symbol, right button orange), a gamepad/keyboard SYMBOL in the
 # centre (one switch), Phone/Exit on the right
