@@ -88,6 +88,7 @@ KEYS = [  # (label, keycode, width units); None keycode = spacer
 LETTERS = {getattr(K, "KEY_" + c) for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"}      # drawn bright; other keys dimmer
 SHIFTED = dict(zip("1234567890-=[]\\;',./`", "!@#$%^&*()_+{}|:\"<>?~"))
 MODS = {K.KEY_LEFTSHIFT, K.KEY_RIGHTSHIFT, K.KEY_LEFTCTRL, K.KEY_RIGHTCTRL, K.KEY_LEFTMETA, K.KEY_RIGHTMETA, K.KEY_LEFTALT, K.KEY_RIGHTALT}
+MODE_KEYS = MODS | {K.KEY_CAPSLOCK}        # the raised theme draws these depressed
 # Gamepad v2 (request 2026-11-06: "make a better gamepad with a dpad and a thumbstick"), Xbox-style:
 # (kind, code, label, cx, cy, size) - cx as a fraction of the width, cy of the height below the bar, size (a radius /
 # half-width) as a fraction of min(width, height below the bar).
@@ -119,7 +120,8 @@ GLOW_PRESETS = {
     "chromo-ice":        ((1.0, 0.02, 0.0), True, True, False, False, False),  # pale labels, outline faces
     "chromo-filled":     ((1.0, 0.02, 0.0), True, True, True, True, False),    # red labels, blue-filled faces
     "chromo-filled-ice": ((1.0, 0.02, 0.0), True, True, False, True, False),   # pale labels, blue-filled faces
-    "chromo-filled-raised": ((1.0, 0.02, 0.0), True, True, True, True, True),  # idle = chromo-filled pressed; press = inactive
+    "chromo-vibrant-raised": ((1.0, 0.02, 0.0), True, True, True, True, "vibrant"),  # all keys: idle = pressed, press = inactive
+    "chromo-raised":         ((1.0, 0.02, 0.0), True, True, True, True, "chromo"),   # letters vibrant; other keys/modes corrected
     "cool-white":        ((0.80, 0.90, 1.0), False, False, False, False, False),  # the liked smooth version
     "cool-white-noise":  ((0.80, 0.90, 1.0), True, False, False, False, False),   # the same light with a fine grain
     "white":             ((1.0, 1.0, 1.0), False, False, False, False, False),
@@ -824,12 +826,22 @@ class App(Gtk.ApplicationWindow):
             if kind == "pad" and code in PAD_COLORS: edge = PAD_COLORS[code]
             if down: fill = PAD_COLORS.get(code, (0.25, 0.55, 0.95)) if kind == "pad" else (0.25, 0.55, 0.95)
             raised = CHROMO_RAISED and kind in ("key", "pkey", "pbtn", "dir", "win")
+            raised_chromo = raised and CHROMO_RAISED == "chromo"
+            mode_key = raised_chromo and kind == "key" and code in MODE_KEYS
             if CHROMO and CHROMO_FILLED and not down and kind in ("key", "pkey", "pbtn", "dir", "win") and not raised:
                 fill = CHROMO_BLUE_DIM if dim else CHROMO_BLUE
             if CHROMO and kind != "pad":
                 edge = CHROMO_BLUE_DIM if dim else CHROMO_BLUE
                 if on: edge = CHROMO_RED
-                if raised:
+                if raised_chromo:
+                    if mode_key:                   # depressed modifier: dark face, red stroke
+                        fill = CHROMO_BLUE_DIM
+                        edge = CHROMO_RED
+                    elif dim:                      # other non-letters: lower-value red face
+                        fill = CHROMO_RED_DIM if not down else CHROMO_BLUE_DIM
+                    else:                          # letters stay vibrant
+                        fill = CHROMO_RED if not down else CHROMO_BLUE
+                elif raised:
                     fill = CHROMO_RED if not down else (CHROMO_BLUE_DIM if dim else CHROMO_BLUE)
                 elif down:
                     fill = CHROMO_RED
@@ -900,7 +912,16 @@ class App(Gtk.ApplicationWindow):
             lc = PAD_COLORS[code] if (kind == "pad" and code in PAD_COLORS and not down) else \
                  (0.62, 0.63, 0.66) if (dim and not down and not on) else (0.92, 0.93, 0.95)
             if CHROMO and kind != "pad":
-                if raised:
+                if raised_chromo:
+                    if mode_key:                   # depressed modifier: dark red label, always
+                        lc = CHROMO_RED_DIM if CHROMO_RED_LABELS else CHROMO_ICE_DIM
+                    elif not down:
+                        lc = (0.97, 0.98, 1.0)     # idle looks pressed: white label
+                    elif dim and not on:
+                        lc = CHROMO_RED_DIM if CHROMO_RED_LABELS else CHROMO_ICE_DIM
+                    else:
+                        lc = CHROMO_RED if CHROMO_RED_LABELS else CHROMO_ICE
+                elif raised:
                     if not down:
                         lc = (0.97, 0.98, 1.0)          # idle looks pressed: white label on the red face
                     elif dim and not on:
