@@ -113,15 +113,16 @@ CHROMO_ICE = (0.82, 0.93, 1.0)            # legible labels for the chromo-ice va
 CHROMO_ICE_DIM = (0.55, 0.66, 0.80)
 LATCH_CODES = {"shift": K.KEY_LEFTSHIFT, "ctrl": K.KEY_LEFTCTRL,
                "alt": K.KEY_LEFTALT, "super": K.KEY_LEFTMETA}
+# (rgb, glow_noise, chromo, red_labels, filled, default_noise)
 GLOW_PRESETS = {
-    "chromo":            ((1.0, 0.02, 0.0), True, True, True, False),   # red labels, outline faces
-    "chromo-ice":        ((1.0, 0.02, 0.0), True, True, False, False),  # pale labels, outline faces
-    "chromo-filled":     ((1.0, 0.02, 0.0), True, True, True, True),    # red labels, blue-filled faces
-    "chromo-filled-ice": ((1.0, 0.02, 0.0), True, True, False, True),   # pale labels, blue-filled faces
-    "cool-white":        ((0.80, 0.90, 1.0), False, False, False, False),  # the liked smooth version
-    "cool-white-noise":  ((0.80, 0.90, 1.0), True, False, False, False),   # the same light with a fine grain
-    "white":             ((1.0, 1.0, 1.0), False, False, False, False),
-    "amber":             ((0.98, 0.66, 0.30), False, False, False, False),
+    "chromo":            ((1.0, 0.02, 0.0), True, True, True, False, 0.8),   # red labels, outline faces
+    "chromo-ice":        ((1.0, 0.02, 0.0), True, True, False, False, 0.8),  # pale labels, outline faces
+    "chromo-filled":     ((1.0, 0.02, 0.0), True, True, True, True, 1.0),    # red labels, blue-filled faces
+    "chromo-filled-ice": ((1.0, 0.02, 0.0), True, True, False, True, 0.8),   # pale labels, blue-filled faces
+    "cool-white":        ((0.80, 0.90, 1.0), False, False, False, False, 0.0),  # the liked smooth version
+    "cool-white-noise":  ((0.80, 0.90, 1.0), True, False, False, False, 0.8),   # the same light with a fine grain
+    "white":             ((1.0, 1.0, 1.0), False, False, False, False, 0.0),
+    "amber":             ((0.98, 0.66, 0.30), False, False, False, False, 0.0),
 }
 
 
@@ -138,7 +139,7 @@ def glow_choice():
 
 
 GLOW_STYLE = glow_choice()
-GLOW_RGB, GLOW_NOISE, CHROMO, CHROMO_RED_LABELS, CHROMO_FILLED = GLOW_PRESETS[GLOW_STYLE]
+GLOW_RGB, GLOW_NOISE, CHROMO, CHROMO_RED_LABELS, CHROMO_FILLED, GLOW_DEFAULT_NOISE = GLOW_PRESETS[GLOW_STYLE]
 GLOW_KINDS = ("key", "pkey", "pbtn", "pad", "dir", "bar", "rect", "win")
 _GLOW_NOISE = None
 
@@ -186,7 +187,7 @@ def dither_choice():
             except OSError:
                 word = ""
     if not word:
-        return 0.8 if GLOW_NOISE else 0       # the sane grain is the default for noise themes
+        return GLOW_DEFAULT_NOISE           # per theme: chromo-filled 1.0, other noise themes 0.8, else 0
     if word in ("off", "0"):
         return 0
     try:
@@ -920,7 +921,9 @@ class App(Gtk.ApplicationWindow):
         for i in range(n, 0, -1):
             d = dmax * i / n
             col = (GLOW_RGB if d < min(1.8, dmax * 0.3) else CHROMO_BLUE) if CHROMO else GLOW_RGB
-            cr.set_source_rgba(*col, 0.11 * (1.0 - d / dmax) ** 1.5)
+            # i == n can round d/dmax a hair above 1; a negative base ** 1.5 is complex
+            fade = max(0.0, 1.0 - d / dmax)
+            cr.set_source_rgba(*col, 0.11 * fade ** 1.5)
             if kind in ("pad", "dir", "pbtn"):
                 cr.arc(cx, cy, half - 1 + d, 0, 2 * math.pi)
             else:

@@ -56,7 +56,7 @@ Everything else is upstream's. Device names, commands and rotations are environm
   - **Noise / Erosion** (black-cell dither): a tiled irregular black-cell grain (32% density) cuts into
     labels, outlines, bar icons, sticks and active fills while the black background stays
     black — the black gaps in Kitaoka's speckled fields. 0.1–1 is the sane **Noise** (fine grain, float
-    cells; 0.8 default for themes that use noise); anything above 1 is the coarse **Erosion** (the novelty). `HINGEBOARD_NOISE`/`~/.config/hingeboard/noise`
+    cells; 1.0 default for `chromo-filled`, 0.8 for the other noise themes); anything above 1 is the coarse **Erosion** (the novelty). `HINGEBOARD_NOISE`/`~/.config/hingeboard/noise`
     picks the noise cell, `HINGEBOARD_EROSION`/`erosion` the erosion cell; 0/off. Legibility degrades as it coarsens.
     The dither is a global pass, independent of `HINGEBOARD_GLOW`: it applies to every style, past and future.
   - Gamepad mode: D-pad, A B X Y, L R, Select / Start as a virtual gamepad, multi-touch.
@@ -167,7 +167,7 @@ Environment variables for `hingeboard` (defaults are the Surface Duo's):
 | `HINGEBOARD_NO_RAW` | off | never grab a touchscreen directly |
 | `HINGEBOARD_GAP` | `3.5` | space around each key (logical px) |
 | `HINGEBOARD_GLOW` | `chromo-ice` | keyboard style: `chromo-ice`, `chromo`, `chromo-filled`, `chromo-filled-ice`, `cool-white-noise`, `cool-white`, `white`, `amber` |
-| `HINGEBOARD_NOISE` | `0.8*` | fine Noise cell px: 0.1–1; 0/off; *default 0.8 when the theme uses noise, else 0 |
+| `HINGEBOARD_NOISE` | `0.8*` | fine Noise cell px: 0.1–1; 0/off; *default 1.0 for `chromo-filled`, 0.8 for the other noise themes, else 0 |
 | `HINGEBOARD_EROSION` | `0` | coarse Erosion cell px: >1–8 (the novelty); 0/off |
 | `HINGEBOARD_LATCH` | off | start with mods latched, e.g. `shift,ctrl,alt,caps` (test/debug) |
 | `HINGEBOARD_WINDOWS` | off | show a row of open windows on the keyboard |
