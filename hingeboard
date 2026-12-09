@@ -1004,7 +1004,7 @@ class App(Gtk.ApplicationWindow):
             cr.arc(cx, y0 + ph * 0.72, pw * 0.085, 0, 2 * math.pi); cr.fill()
         elif what in ("left", "up", "down", "right"):   # arrow keys: drawn so no font can tofu them
             r = s * 0.34
-            cr.set_line_width(max(2.0, s * 0.09))
+            lw = max(2.0, s * 0.09)
             if what == "left":
                 cr.move_to(cx + r * 0.7, cy - r); cr.line_to(cx - r * 0.7, cy); cr.line_to(cx + r * 0.7, cy + r)
             elif what == "up":
@@ -1013,7 +1013,10 @@ class App(Gtk.ApplicationWindow):
                 cr.move_to(cx - r, cy - r * 0.7); cr.line_to(cx, cy + r * 0.7); cr.line_to(cx + r, cy - r * 0.7)
             else:
                 cr.move_to(cx - r * 0.7, cy - r); cr.line_to(cx + r * 0.7, cy); cr.line_to(cx - r * 0.7, cy + r)
-            cr.stroke()
+            if CHROMO_FILLED:                 # same black halo the filled labels get
+                cr.set_source_rgb(0, 0, 0); cr.set_line_width(lw + 3.0); cr.stroke_preserve()
+            cr.set_source_rgb(*(lc if lc is not None else (CHROMO_ICE if CHROMO else (0.92, 0.93, 0.95))))
+            cr.set_line_width(lw); cr.stroke()
         elif what in ("lock", "unlock"):       # the touchpad lock: a padlock, closed = touchpad off (orange)
             bw, bh = s * 0.72, s * 0.52; x0, y0 = cx - bw / 2, cy - bh * 0.15
             if what == "lock": cr.save(); cr.set_source_rgb(1.0, 0.55, 0.1)
