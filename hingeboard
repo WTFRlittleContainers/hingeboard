@@ -112,12 +112,14 @@ CHROMO_BLUE_DIM = (0.0, 0.03, 0.55)
 CHROMO_ICE = (0.82, 0.93, 1.0)            # legible labels for the chromo-ice variant
 CHROMO_ICE_DIM = (0.55, 0.66, 0.80)
 GLOW_PRESETS = {
-    "chromo":           ((1.0, 0.02, 0.0), True, True, True),   # full red-label reference look
-    "chromo-ice":       ((1.0, 0.02, 0.0), True, True, False),  # same depth, pale-ice labels
-    "cool-white":       ((0.80, 0.90, 1.0), False, False, False),  # the liked smooth version
-    "cool-white-noise": ((0.80, 0.90, 1.0), True, False, False),   # the same light with a fine grain
-    "white":            ((1.0, 1.0, 1.0), False, False, False),
-    "amber":            ((0.98, 0.66, 0.30), False, False, False),
+    "chromo":            ((1.0, 0.02, 0.0), True, True, True, False),   # red labels, outline faces
+    "chromo-ice":        ((1.0, 0.02, 0.0), True, True, False, False),  # pale labels, outline faces
+    "chromo-filled":     ((1.0, 0.02, 0.0), True, True, True, True),    # red labels, blue-filled faces
+    "chromo-filled-ice": ((1.0, 0.02, 0.0), True, True, False, True),   # pale labels, blue-filled faces
+    "cool-white":        ((0.80, 0.90, 1.0), False, False, False, False),  # the liked smooth version
+    "cool-white-noise":  ((0.80, 0.90, 1.0), True, False, False, False),   # the same light with a fine grain
+    "white":             ((1.0, 1.0, 1.0), False, False, False, False),
+    "amber":             ((0.98, 0.66, 0.30), False, False, False, False),
 }
 
 
@@ -134,7 +136,7 @@ def glow_choice():
 
 
 GLOW_STYLE = glow_choice()
-GLOW_RGB, GLOW_NOISE, CHROMO, CHROMO_RED_LABELS = GLOW_PRESETS[GLOW_STYLE]
+GLOW_RGB, GLOW_NOISE, CHROMO, CHROMO_RED_LABELS, CHROMO_FILLED = GLOW_PRESETS[GLOW_STYLE]
 GLOW_KINDS = ("key", "pkey", "pbtn", "pad", "dir", "bar", "rect", "win")
 _GLOW_NOISE = None
 
@@ -163,26 +165,28 @@ def glow_noise_pattern():
     return _GLOW_NOISE[0]
 
 
-def key_noise_choice():
-    """HINGEBOARD_NOISE, then ~/.config/hingeboard/noise, then 3; 0/off = none."""
-    word = os.environ.get("HINGEBOARD_NOISE", "").strip()
+def erosion_choice():
+    """HINGEBOARD_EROSION, HINGEBOARD_NOISE (legacy), ~/.config/hingeboard/erosion,
+    ~/.config/hingeboard/noise, then 0 (off); 1-8 = cell px."""
+    word = os.environ.get("HINGEBOARD_EROSION", "").strip() or os.environ.get("HINGEBOARD_NOISE", "").strip()
     if not word:
-        try:
-            with open(os.path.expanduser("~/.config/hingeboard/noise"), encoding="utf-8") as f:
-                word = f.read().strip()
-        except OSError:
-            word = ""
-    if not word:
-        return 3
-    if word in ("off", "0"):
+        for p in ("~/.config/hingeboard/erosion", "~/.config/hingeboard/noise"):
+            try:
+                with open(os.path.expanduser(p), encoding="utf-8") as f:
+                    word = f.read().strip()
+            except OSError:
+                continue
+            if word:
+                break
+    if not word or word in ("off", "0"):
         return 0
     try:
-        return max(0, min(8, int(word)))
+        return max(1, min(8, int(word)))
     except ValueError:
-        return 3
+        return 0
 
 
-KEY_NOISE_SCALE = key_noise_choice()
+KEY_NOISE_SCALE = erosion_choice()
 KEY_NOISE_DENSITY = 0.32
 _KEY_NOISE = None
 
@@ -753,6 +757,8 @@ class App(Gtk.ApplicationWindow):
             if on: edge = (0.25, 0.55, 0.95)
             if kind == "pad" and code in PAD_COLORS: edge = PAD_COLORS[code]
             if down: fill = PAD_COLORS.get(code, (0.25, 0.55, 0.95)) if kind == "pad" else (0.25, 0.55, 0.95)
+            if CHROMO and CHROMO_FILLED and not down and kind in ("key", "pkey", "pbtn", "dir", "win"):
+                fill = CHROMO_BLUE_DIM if dim else CHROMO_BLUE
             if CHROMO and kind != "pad":
                 edge = CHROMO_BLUE_DIM if dim else CHROMO_BLUE
                 if on: edge = CHROMO_RED

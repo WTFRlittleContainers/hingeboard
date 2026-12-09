@@ -46,12 +46,15 @@ Everything else is upstream's. Device names, commands and rotations are environm
     while a pressed key fills red with a red-inner/blue-outer halo so it advances; blue sticks with red
     knobs. `chromo` keeps the full red-label reference variant. Inspired by Akiyoshi Kitaoka's
     chromostereopsis demonstrations: red advances for most viewers on black (~20% see the reverse).
+  - Chromo-filled presets (`chromo-filled`, `chromo-filled-ice`): the key faces are filled with the receding
+    blue instead of black; red/ice labels and a red pressed key keep the depth, and the erosion cuts black
+    through the fields like the reference's speckled colour.
   - Earlier glow styles remain selectable with `HINGEBOARD_GLOW`: `cool-white-noise`, `cool-white`, `white`,
     `amber`; the grain follows each key's shape so a wide key stays even.
-  - Black-noise dither across the whole keyboard: a tiled black-cell grain (default scale 3, 32% density) cuts
+  - **Erosion** (opt-in black-noise dither): a tiled irregular black-cell grain (default off; 32% density) cuts
     into labels, outlines, bar icons, sticks and active fills while the black background stays black — the
-    black gaps in Kitaoka's speckled fields. `HINGEBOARD_NOISE`/`~/.config/hingeboard/noise` picks the scale
-    (1–8; `0`/`off` disables); 3 was chosen from a headless scale strip with vision.
+    black gaps in Kitaoka's speckled fields. `HINGEBOARD_EROSION`/`~/.config/hingeboard/erosion` picks the cell
+    size (1–8; 0/off); 1–2 are the fine grains, 3+ the coarse novelty. Legibility degrades as it coarsens.
   - Gamepad mode: D-pad, A B X Y, L R, Select / Start as a virtual gamepad, multi-touch.
   - Microphone key: offline dictation with Vosk (`hingeboard-dictate.py`); nothing leaves the device.
   - Exit puts both screens back to phone mode.
@@ -159,8 +162,8 @@ Environment variables for `hingeboard` (defaults are the Surface Duo's):
 | `HINGEBOARD_RAW_MIRROR_X` | off | WIP raw-touch axis mirror; only meaningful with `HINGEBOARD_RAW_TOUCH` |
 | `HINGEBOARD_NO_RAW` | off | never grab a touchscreen directly |
 | `HINGEBOARD_GAP` | `3.5` | space around each key (logical px) |
-| `HINGEBOARD_GLOW` | `chromo-ice` | keyboard style: `chromo-ice` (default), `chromo` (red labels), `cool-white-noise`, `cool-white`, `white`, `amber` |
-| `HINGEBOARD_NOISE` | `3` | black-cell dither across the whole overlay: 1–8 (cell px), 0/off = none |
+| `HINGEBOARD_GLOW` | `chromo-ice` | keyboard style: `chromo-ice`, `chromo`, `chromo-filled`, `chromo-filled-ice`, `cool-white-noise`, `cool-white`, `white`, `amber` |
+| `HINGEBOARD_EROSION` | `0` | erosion dither cell px: 1–2 fine, 3+ coarse; 0/off (legacy `HINGEBOARD_NOISE`) |
 | `HINGEBOARD_WINDOWS` | off | show a row of open windows on the keyboard |
 | `HINGEBOARD_DISPLAY_TRANSFORM` | `3` | rotation of the desktop screen in keyboard mode (3 = 270) |
 | `HINGEBOARD_DEBUG` | off | print every touch and its hit test |
@@ -168,8 +171,10 @@ Environment variables for `hingeboard` (defaults are the Surface Duo's):
 `HINGEBOARD_GLOW` is read at startup: the environment wins, then a one-word
 `~/.config/hingeboard/glow`. Use the file for a dock pin, which does not inherit a shell's
 environment. `chromo-ice` is the usable chromostereopsis default; `chromo` is the bold red-label
-variant; the older glow styles are listed above. `HINGEBOARD_NOISE` is the black-cell grain; 3 was
-the scale where the black gaps became visible without eroding the glyphs.
+variant; `chromo-filled` and `chromo-filled-ice` fill the key faces blue. `HINGEBOARD_EROSION` is
+the opt-in erosion dither; 0 is off, 1–2 are the fine grains (the random cells stay irregular),
+3+ is the coarse novelty. The legacy `HINGEBOARD_NOISE` and `~/.config/hingeboard/noise` names are
+still read.
 
 `hingeboard-touchpad.py --help` lists the touchpad's options (device, rotation, gain, zoom style).
 
