@@ -150,10 +150,23 @@ def bar_theme_choice():
     return word not in ("0", "off", "no", "false", "plain")
 
 
+def font_mask_choice():
+    """HINGEBOARD_FONT_MASK, then ~/.config/hingeboard/font-mask, then 1 (labels clean)."""
+    word = os.environ.get("HINGEBOARD_FONT_MASK", "").strip().lower()
+    if not word:
+        try:
+            with open(os.path.expanduser("~/.config/hingeboard/font-mask"), encoding="utf-8") as f:
+                word = f.read().strip().lower()
+        except OSError:
+            word = ""
+    return word not in ("0", "off", "no", "false")
+
+
 GLOW_STYLE = glow_choice()
 GLOW_RGB, GLOW_NOISE, CHROMO, CHROMO_RED_LABELS, CHROMO_FILLED = GLOW_PRESETS[GLOW_STYLE]
 GLOW_DEFAULT_NOISE = 0.8 if (CHROMO and CHROMO_FILLED) else 0.0
 BAR_THEME = bar_theme_choice()
+FONT_MASK = font_mask_choice()
 GLOW_KINDS = ("key", "pkey", "pbtn", "pad", "dir", "bar", "rect", "win")
 _GLOW_NOISE = None
 
@@ -906,6 +919,20 @@ class App(Gtk.ApplicationWindow):
             ty = y + (ih - ext.height) / 2 - ext.y_bearing
             halo = CHROMO_FILLED and kind in ("key", "pkey", "pbtn", "dir", "win")
             overlays.append(("text", text, tx, ty, size, lc, halo))
+        def draw_overlays():
+            for over in overlays:
+                if over[0] == "icon":
+                    _, what, ox, oy, ow, oh, lc = over
+                    self.draw_icon(cr, ox, oy, ow, oh, what, lc=lc)
+                else:
+                    _, text, tx, ty, size, lc, halo = over
+                    cr.select_font_face("Sans"); cr.set_font_size(size)
+                    if halo:
+                        cr.new_path(); cr.move_to(tx, ty); cr.text_path(text)
+                        cr.set_source_rgb(0, 0, 0); cr.set_line_width(3.5); cr.stroke()
+                    cr.move_to(tx, ty); cr.set_source_rgb(*lc); cr.show_text(text)
+        if not FONT_MASK or not KEY_NOISE_SCALE:
+            draw_overlays()                # no mask, or no dither: draw labels immediately
         if KEY_NOISE_SCALE:
             if BAR_THEME:
                 cr.set_source(key_noise_pattern())
@@ -921,17 +948,8 @@ class App(Gtk.ApplicationWindow):
                 cr.set_source(key_noise_pattern())
                 cr.paint()
                 cr.restore()
-        for over in overlays:
-            if over[0] == "icon":
-                _, what, ox, oy, ow, oh, lc = over
-                self.draw_icon(cr, ox, oy, ow, oh, what, lc=lc)
-            else:
-                _, text, tx, ty, size, lc, halo = over
-                cr.select_font_face("Sans"); cr.set_font_size(size)
-                if halo:
-                    cr.new_path(); cr.move_to(tx, ty); cr.text_path(text)
-                    cr.set_source_rgb(0, 0, 0); cr.set_line_width(3.5); cr.stroke()
-                cr.move_to(tx, ty); cr.set_source_rgb(*lc); cr.show_text(text)
+            if FONT_MASK:
+                draw_overlays()            # labels on top: clean font
         cr.restore()
 
     def draw_glow(self, cr, x, y, iw, ih, kind):

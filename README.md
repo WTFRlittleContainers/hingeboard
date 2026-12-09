@@ -64,7 +64,8 @@ Everything else is upstream's. Device names, commands and rotations are environm
     The top bar follows the selected theme by default: its idle icons use the theme's foreground colour and
     the dither covers it. `HINGEBOARD_BAR_THEME=0` (or `~/.config/hingeboard/bar-theme` = `0`) keeps the bar
     neutral — white icons, no dither — while the keyboard keeps the theme. The mic/touchpad/hover state
-    colours stay functional.
+    colours stay functional. Labels and arrow chevrons are drawn after the dither, so the font stays clean;
+    `HINGEBOARD_FONT_MASK=0` (or `~/.config/hingeboard/font-mask` = `0`) lets Noise/Erosion cut into the font.
   - Gamepad mode: D-pad, A B X Y, L R, Select / Start as a virtual gamepad, multi-touch.
   - Microphone key: offline dictation with Vosk (`hingeboard-dictate.py`); nothing leaves the device.
   - Exit puts both screens back to phone mode.
@@ -176,6 +177,7 @@ Environment variables for `hingeboard` (defaults are the Surface Duo's):
 | `HINGEBOARD_NOISE` | `0.8*` | fine Noise cell px: 0.1–1; 0/off; *default 0.8 on filled chromo themes, 0 on every other theme |
 | `HINGEBOARD_EROSION` | `0` | coarse Erosion cell px: >1–8 (the novelty); 0/off |
 | `HINGEBOARD_BAR_THEME` | `1` | top bar follows the theme's colour and dither; `0`/`off`/`plain` keeps it neutral and dither-free |
+| `HINGEBOARD_FONT_MASK` | `1` | keep labels/chevrons out of the dither; `0`/`off` lets Noise/Erosion cut into the font (A/B) |
 | `HINGEBOARD_LATCH` | off | start with mods latched, e.g. `shift,ctrl,alt,caps` (test/debug) |
 | `HINGEBOARD_WINDOWS` | off | show a row of open windows on the keyboard |
 | `HINGEBOARD_DISPLAY_TRANSFORM` | `3` | rotation of the desktop screen in keyboard mode (3 = 270) |
