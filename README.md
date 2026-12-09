@@ -56,8 +56,10 @@ Everything else is upstream's. Device names, commands and rotations are environm
   - **Noise / Erosion** (black-cell dither): a tiled irregular black-cell grain (32% density) cuts into
     labels, outlines, bar icons, sticks and active fills while the black background stays
     black — the black gaps in Kitaoka's speckled fields. 0.1–1 is the sane **Noise** (fine grain, float
-    cells; 1.0 default for `chromo-filled`, 0.8 for the other noise themes); anything above 1 is the coarse **Erosion** (the novelty). `HINGEBOARD_NOISE`/`~/.config/hingeboard/noise`
-    picks the noise cell, `HINGEBOARD_EROSION`/`erosion` the erosion cell; 0/off. Legibility degrades as it coarsens.
+    cells; **0.8 default on filled chromo themes, 0 everywhere else**); anything above 1 is the coarse **Erosion** (the novelty). `HINGEBOARD_NOISE`/`~/.config/hingeboard/noise`
+    picks the noise cell, `HINGEBOARD_EROSION`/`erosion` the erosion cell; 0/off. Noise is available on every
+    theme, past and future; only filled chromo themes default to it, and a future filled non-chromo theme
+    stays at 0 unless it is set explicitly. Legibility degrades as it coarsens.
     The dither is a global pass, independent of `HINGEBOARD_GLOW`: it applies to every style, past and future.
     The top bar follows the selected theme by default: its idle icons use the theme's foreground colour and
     the dither covers it. `HINGEBOARD_BAR_THEME=0` (or `~/.config/hingeboard/bar-theme` = `0`) keeps the bar
@@ -171,7 +173,7 @@ Environment variables for `hingeboard` (defaults are the Surface Duo's):
 | `HINGEBOARD_NO_RAW` | off | never grab a touchscreen directly |
 | `HINGEBOARD_GAP` | `3.5` | space around each key (logical px) |
 | `HINGEBOARD_GLOW` | `chromo-ice` | keyboard style: `chromo-ice`, `chromo`, `chromo-filled`, `chromo-filled-ice`, `cool-white-noise`, `cool-white`, `white`, `amber` |
-| `HINGEBOARD_NOISE` | `0.8*` | fine Noise cell px: 0.1–1; 0/off; *default 1.0 for `chromo-filled`, 0.8 for the other noise themes, else 0 |
+| `HINGEBOARD_NOISE` | `0.8*` | fine Noise cell px: 0.1–1; 0/off; *default 0.8 on filled chromo themes, 0 on every other theme |
 | `HINGEBOARD_EROSION` | `0` | coarse Erosion cell px: >1–8 (the novelty); 0/off |
 | `HINGEBOARD_BAR_THEME` | `1` | top bar follows the theme's colour and dither; `0`/`off`/`plain` keeps it neutral and dither-free |
 | `HINGEBOARD_LATCH` | off | start with mods latched, e.g. `shift,ctrl,alt,caps` (test/debug) |
