@@ -648,7 +648,7 @@ class App(Gtk.ApplicationWindow):
         for it in items:
             kind, code, lab, x, y, iw, ih = it
             if it[:3] in pressed and kind in GLOW_KINDS:
-                self.draw_glow(cr, x, y, iw, ih)
+                self.draw_glow(cr, x, y, iw, ih, kind)
         for it in items:
             kind, code, lab, x, y, iw, ih = it
             down = it[:3] in pressed
@@ -751,10 +751,13 @@ class App(Gtk.ApplicationWindow):
             cr.move_to(x + (iw - ext.width) / 2 - ext.x_bearing, y + (ih - ext.height) / 2 - ext.y_bearing); cr.show_text(text)
         cr.restore()
 
-    def draw_glow(self, cr, x, y, iw, ih):
-        """A soft warm backlight bleed behind a pressed key/button. Every item
-        paints its own black interior over it, so the light only survives in the
-        gutters between shapes."""
+    def draw_glow(self, cr, x, y, iw, ih, kind):
+        """A soft cool-white backlight bleed behind a pressed key/button. The
+        smooth preset is a scaled radial; the grain preset is concentric copies
+        of the key's own shape, so a wide key gets an even halo, not an ellipse."""
+        if GLOW_NOISE:
+            self.draw_glow_bands(cr, x, y, iw, ih, kind)
+            return
         half = min(iw, ih) / 2
         if half <= 2:
             return
@@ -764,19 +767,40 @@ class App(Gtk.ApplicationWindow):
         if sx > 1.0:
             cr.scale(sx, 1.0)
         g = cairo.RadialGradient(0, 0, half * 0.75, 0, 0, half * 2.1)
-        gain = 1.30 if GLOW_NOISE else 1.0
-        g.add_color_stop_rgba(0.0, *GLOW_RGB, min(1.0, 0.62 * gain))
-        g.add_color_stop_rgba(0.45, *GLOW_RGB, min(1.0, 0.38 * gain))
+        g.add_color_stop_rgba(0.0, *GLOW_RGB, 0.62)
+        g.add_color_stop_rgba(0.45, *GLOW_RGB, 0.38)
         g.add_color_stop_rgba(1.0, *GLOW_RGB, 0.0)
         cr.set_source(g)
-        if GLOW_NOISE:
-            cr.rectangle(-half * 2.2, -half * 2.2, half * 4.4, half * 4.4)
-            cr.clip()
-            pat = glow_noise_pattern()
-            pat.set_matrix(cairo.Matrix(xx=1.0 / sx, yy=1.0))
-            cr.mask(pat)
-        else:
-            cr.paint()
+        cr.paint()
+        cr.restore()
+
+    def draw_glow_bands(self, cr, x, y, iw, ih, kind):
+        """Shape-following halo: 18 expanded copies of the key with a tapered
+        alpha, masked once by the tiled noise. Even on a spacebar, no stretch."""
+        half = min(iw, ih) / 2
+        if half <= 2:
+            return
+        dmax = half * 1.05
+        n = 18
+        cx, cy = x + iw / 2, y + ih / 2
+        cr.save()
+        cr.rectangle(x - dmax - 2, y - dmax - 2, iw + 2 * dmax + 4, ih + 2 * dmax + 4)
+        cr.clip()
+        cr.push_group()
+        for i in range(n, 0, -1):
+            d = dmax * i / n
+            cr.set_source_rgba(*GLOW_RGB, 0.11 * (1.0 - d / dmax) ** 1.5)
+            if kind in ("pad", "dir", "pbtn"):
+                cr.arc(cx, cy, half - 1 + d, 0, 2 * math.pi)
+            else:
+                r = min(8, iw / 4, ih / 4) + d
+                rrect(cr, x + 0.75 - d, y + 0.75 - d, iw - 1.5 + 2 * d, ih - 1.5 + 2 * d, r)
+            cr.fill()
+        src = cr.pop_group()
+        cr.set_source(src)
+        pat = glow_noise_pattern()
+        pat.set_matrix(cairo.Matrix())
+        cr.mask(pat)
         cr.restore()
 
     def draw_stick(self, cr, x, y, d, active, defl=None):
