@@ -834,9 +834,9 @@ class App(Gtk.ApplicationWindow):
                 edge = CHROMO_BLUE_DIM if dim else CHROMO_BLUE
                 if on: edge = CHROMO_RED
                 if raised_chromo:
-                    if mode_key:                   # depressed modifier: dark face, red stroke
-                        fill = CHROMO_BLUE_DIM
-                        edge = CHROMO_RED
+                    if mode_key:                   # popped out when inactive; depressed in the letter-pressed look while active
+                        fill = CHROMO_BLUE if (on or down) else CHROMO_RED
+                        edge = CHROMO_BLUE
                     elif dim:                      # other non-letters: lower-value red face
                         fill = CHROMO_RED_DIM if not down else CHROMO_BLUE_DIM
                     else:                          # letters stay vibrant
@@ -913,8 +913,11 @@ class App(Gtk.ApplicationWindow):
                  (0.62, 0.63, 0.66) if (dim and not down and not on) else (0.92, 0.93, 0.95)
             if CHROMO and kind != "pad":
                 if raised_chromo:
-                    if mode_key:                   # depressed modifier: dark red label, always
-                        lc = CHROMO_RED_DIM if CHROMO_RED_LABELS else CHROMO_ICE_DIM
+                    if mode_key:                   # bright red label while depressed/active; white when popped out
+                        if on or down:
+                            lc = CHROMO_RED if CHROMO_RED_LABELS else CHROMO_ICE
+                        else:
+                            lc = (0.97, 0.98, 1.0)
                     elif not down:
                         lc = (0.97, 0.98, 1.0)     # idle looks pressed: white label
                     elif dim and not on:

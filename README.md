@@ -55,9 +55,10 @@ Everything else is upstream's. Device names, commands and rotations are environm
     (vibrant red face, white label); pressing a key shows the inactive look (blue face, red label). The
     press backlight still fires normally.
   - `chromo-raised`: the corrected raised theme. Letter keys keep the same vibrant red/white idle and
-    blue/red press. Non-letter keys rest in the lower-value red face; Caps, Shift, Ctrl, Super and Alt
-    rest depressed — dark blue face, dark red label, vibrant red stroke — and keep that face while pressed,
-    with the backlight firing normally.
+    blue/red press. Non-letter keys rest in the lower-value red face. Caps, Shift, Ctrl, Super and Alt
+    rest popped out like the letter keys (vibrant red face, white label); while active/latched they stay
+    depressed in the letter-pressed look — vibrant blue face, bright red label — until their release
+    condition, with the press backlight firing normally.
   - Earlier glow styles remain selectable with `HINGEBOARD_GLOW`: `cool-white-noise`, `cool-white`, `white`,
     `amber`; the grain follows each key's shape so a wide key stays even.
   - **Noise / Erosion** (black-cell dither): a tiled irregular black-cell grain (32% density) cuts into
@@ -196,7 +197,7 @@ Environment variables for `hingeboard` (defaults are the Surface Duo's):
 environment. `chromo` is the default; `chromo-ice` is the pale-ice label variant; `chromo-filled` and
 `chromo-filled-ice` fill the key faces blue with a black ring and black label halos between red and blue;
 `chromo-vibrant-raised` inverts the filled resting/pressed states; `chromo-raised` keeps the vibrant
-letters but lowers the non-letter red and draws the modifiers depressed with a red stroke.
+letters, lowers the non-letter red, and pops the modifiers out until they latch.
 `HINGEBOARD_NOISE` is the sane fine grain
 (0.1–1, default 0.6 for chromo themes and 0 otherwise, the random cells stay irregular); `HINGEBOARD_EROSION` is the coarse novelty (>1–8); 0 is off and the noise wins if both
 are set. The one-word files `noise`/`erosion` are the dock-pin equivalents. `HINGEBOARD_LATCH` latches
