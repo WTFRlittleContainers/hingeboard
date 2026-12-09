@@ -168,7 +168,7 @@ def glow_noise_pattern():
 
 
 def dither_choice():
-    """HINGEBOARD_NOISE (fine, 1-2) then HINGEBOARD_EROSION (coarse, 3-8),
+    """HINGEBOARD_NOISE (fine, 0.1-1) then HINGEBOARD_EROSION (coarse, >1 to 8),
     then ~/.config/hingeboard/noise or erosion, then 0 (off)."""
     word = os.environ.get("HINGEBOARD_NOISE", "").strip()
     if not word:
@@ -224,7 +224,7 @@ def key_noise_pattern():
         pat.set_extend(cairo.EXTEND_REPEAT)
         pat.set_filter(cairo.FILTER_NEAREST)
         mat = cairo.Matrix()
-        mat.scale(KEY_NOISE_SCALE, KEY_NOISE_SCALE)
+        mat.scale(1.0 / KEY_NOISE_SCALE, 1.0 / KEY_NOISE_SCALE)
         pat.set_matrix(mat)
         _KEY_NOISE = (pat, surf)
     return _KEY_NOISE[0]

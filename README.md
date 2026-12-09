@@ -53,8 +53,8 @@ Everything else is upstream's. Device names, commands and rotations are environm
     further gaps through the fields. The filled style is on trial; the outline styles remain the safe ones.
   - Earlier glow styles remain selectable with `HINGEBOARD_GLOW`: `cool-white-noise`, `cool-white`, `white`,
     `amber`; the grain follows each key's shape so a wide key stays even.
-  - **Noise / Erosion** (opt-in black-cell dither): a tiled irregular black-cell grain (default off; 32%
-    density) cuts into labels, outlines, bar icons, sticks and active fills while the black background stays
+  - **Noise / Erosion** (black-cell dither): a tiled irregular black-cell grain (32% density) cuts into
+    labels, outlines, bar icons, sticks and active fills while the black background stays
     black — the black gaps in Kitaoka's speckled fields. 0.1–1 is the sane **Noise** (fine grain, float
     cells; 0.8 default for themes that use noise); anything above 1 is the coarse **Erosion** (the novelty). `HINGEBOARD_NOISE`/`~/.config/hingeboard/noise`
     picks the noise cell, `HINGEBOARD_EROSION`/`erosion` the erosion cell; 0/off. Legibility degrades as it coarsens.
