@@ -105,16 +105,24 @@ STICK_R = 0.17                         # a thumbstick's travel radius, a fractio
 STICK_AXES = {"ls": (K.ABS_X, K.ABS_Y), "rs": (K.ABS_RX, K.ABS_RY)}
 PAD_COLORS = {K.BTN_SOUTH: (0.30, 0.68, 0.30), K.BTN_EAST: (0.82, 0.26, 0.24),     # A green, B red,
               K.BTN_WEST: (0.22, 0.48, 0.86), K.BTN_NORTH: (0.90, 0.72, 0.15)}     # X blue, Y yellow
+CHROMO_RED = (1.0, 0.02, 0.0)             # advancing: labels, active keys, inner halo
+CHROMO_RED_DIM = (0.55, 0.02, 0.0)
+CHROMO_BLUE = (0.0, 0.06, 1.0)            # receding: outlines, sticks, outer halo
+CHROMO_BLUE_DIM = (0.0, 0.03, 0.55)
+CHROMO_ICE = (0.82, 0.93, 1.0)            # legible labels for the chromo-ice variant
+CHROMO_ICE_DIM = (0.55, 0.66, 0.80)
 GLOW_PRESETS = {
-    "cool-white":       ((0.80, 0.90, 1.0), False),   # the liked smooth version
-    "cool-white-noise": ((0.80, 0.90, 1.0), True),    # the same light with a fine grain
-    "white":            ((1.0, 1.0, 1.0), False),
-    "amber":            ((0.98, 0.66, 0.30), False),
+    "chromo":           ((1.0, 0.02, 0.0), True, True, True),   # full red-label reference look
+    "chromo-ice":       ((1.0, 0.02, 0.0), True, True, False),  # same depth, pale-ice labels
+    "cool-white":       ((0.80, 0.90, 1.0), False, False, False),  # the liked smooth version
+    "cool-white-noise": ((0.80, 0.90, 1.0), True, False, False),   # the same light with a fine grain
+    "white":            ((1.0, 1.0, 1.0), False, False, False),
+    "amber":            ((0.98, 0.66, 0.30), False, False, False),
 }
 
 
 def glow_choice():
-    """HINGEBOARD_GLOW, then ~/.config/hingeboard/glow, then cool-white-noise."""
+    """HINGEBOARD_GLOW, then ~/.config/hingeboard/glow, then chromo-ice."""
     word = os.environ.get("HINGEBOARD_GLOW", "").strip()
     if not word:
         try:
@@ -122,11 +130,11 @@ def glow_choice():
                 word = f.read().strip()
         except OSError:
             word = ""
-    return word if word in GLOW_PRESETS else "cool-white-noise"
+    return word if word in GLOW_PRESETS else "chromo-ice"
 
 
 GLOW_STYLE = glow_choice()
-GLOW_RGB, GLOW_NOISE = GLOW_PRESETS[GLOW_STYLE]
+GLOW_RGB, GLOW_NOISE, CHROMO, CHROMO_RED_LABELS = GLOW_PRESETS[GLOW_STYLE]
 GLOW_KINDS = ("key", "pkey", "pbtn", "pad", "dir", "bar", "rect", "win")
 _GLOW_NOISE = None
 
@@ -659,14 +667,17 @@ class App(Gtk.ApplicationWindow):
                     self.draw_stick(cr, o[0] - o[2], o[1] - o[2], 2 * o[2], True, self.sticks.get(code))
                 else:
                     r = 0.42 * min(iw, ih)
-                    cr.save(); cr.set_source_rgb(0.24, 0.25, 0.30); cr.set_line_width(2)
+                    cr.save(); cr.set_source_rgb(*(CHROMO_BLUE_DIM if CHROMO else (0.24, 0.25, 0.30))); cr.set_line_width(2)
                     cr.new_path(); cr.arc(x + iw / 2, y + ih / 2, r, 0, 2 * math.pi); cr.stroke()
+                    if CHROMO:                      # the idle knob still reads as the red foreground layer
+                        cr.new_path(); cr.arc(x + iw / 2, y + ih / 2, max(3.0, r * 0.42), 0, 2 * math.pi)
+                        cr.set_source_rgb(*CHROMO_RED_DIM); cr.fill()
                     cr.restore()
                 continue
             if kind in ("stickzone", "pstick"):          # drawn only while a thumb holds it, centred under the thumb
                 cr.save(); cr.rectangle(x, y, iw, ih); cr.set_source_rgb(0, 0, 0); cr.fill(); cr.restore()
                 if code == "ls":                         # a small dashed line in the middle: where the halves meet
-                    cr.save(); cr.set_source_rgb(0.30, 0.31, 0.36); cr.set_line_width(1.5); cr.set_dash([6, 8])
+                    cr.save(); cr.set_source_rgb(*(CHROMO_BLUE_DIM if CHROMO else (0.30, 0.31, 0.36))); cr.set_line_width(1.5); cr.set_dash([6, 8])
                     cr.move_to(x + iw, y + ih * 0.15); cr.line_to(x + iw, y + ih * 0.85); cr.stroke(); cr.restore()
                 o = (getattr(self, "stick_origin", None) or {}).get(code)
                 if o: self.draw_stick(cr, o[0] - o[2], o[1] - o[2], 2 * o[2], True, self.sticks.get(code, (0.0, 0.0)))
@@ -686,6 +697,10 @@ class App(Gtk.ApplicationWindow):
             if on: edge = (0.25, 0.55, 0.95)
             if kind == "pad" and code in PAD_COLORS: edge = PAD_COLORS[code]
             if down: fill = PAD_COLORS.get(code, (0.25, 0.55, 0.95)) if kind == "pad" else (0.25, 0.55, 0.95)
+            if CHROMO and kind != "pad":
+                edge = CHROMO_BLUE_DIM if dim else CHROMO_BLUE
+                if on: edge = CHROMO_RED
+                if down: fill = CHROMO_RED
             if lab in ("&", "\u2212", "+") and self.mode == "pad":   # the gamepad's sign buttons: just the sign
                 rrect(cr, x, y, iw, ih, 8); cr.set_source_rgb(0, 0, 0); cr.fill()
                 if down:
@@ -741,6 +756,13 @@ class App(Gtk.ApplicationWindow):
                 text = (lab.upper() if lab.isalpha() and up else SHIFTED.get(lab, lab) if self.latched & {K.KEY_LEFTSHIFT, K.KEY_RIGHTSHIFT} else lab)
             lc = PAD_COLORS[code] if (kind == "pad" and code in PAD_COLORS and not down) else \
                  (0.62, 0.63, 0.66) if (dim and not down and not on) else (0.92, 0.93, 0.95)
+            if CHROMO and kind != "pad":
+                if down:
+                    lc = (0.97, 0.98, 1.0)          # neutral label on the advancing red face
+                elif dim and not on:
+                    lc = CHROMO_RED_DIM if CHROMO_RED_LABELS else CHROMO_ICE_DIM
+                else:
+                    lc = CHROMO_RED if CHROMO_RED_LABELS else CHROMO_ICE
             cr.set_source_rgb(*lc); cr.select_font_face("Sans")
             cr.set_font_size(min(ih * 0.42, 22 if len(text) <= 2 else 15))
             if kind == "win":                            # window row: shorten the title to fit its button
@@ -789,7 +811,8 @@ class App(Gtk.ApplicationWindow):
         cr.push_group()
         for i in range(n, 0, -1):
             d = dmax * i / n
-            cr.set_source_rgba(*GLOW_RGB, 0.11 * (1.0 - d / dmax) ** 1.5)
+            col = (GLOW_RGB if d < min(1.8, dmax * 0.3) else CHROMO_BLUE) if CHROMO else GLOW_RGB
+            cr.set_source_rgba(*col, 0.11 * (1.0 - d / dmax) ** 1.5)
             if kind in ("pad", "dir", "pbtn"):
                 cr.arc(cx, cy, half - 1 + d, 0, 2 * math.pi)
             else:
@@ -807,21 +830,26 @@ class App(Gtk.ApplicationWindow):
         """thumbstick: a recessed base ring + a knob that follows the deflection"""
         R = d / 2; cx, cy = x + R, y + R      # outlines on black (AMOLED); the knob fills only while held
         cr.set_line_width(1.5)
-        cr.new_path(); cr.set_source_rgb(0.38, 0.40, 0.46); cr.arc(cx, cy, R - 1, 0, 2 * math.pi); cr.stroke()
-        cr.new_path(); cr.set_source_rgb(0.22, 0.23, 0.28); cr.arc(cx, cy, R * 0.55, 0, 2 * math.pi); cr.stroke()
+        ring = CHROMO_BLUE if CHROMO else (0.38, 0.40, 0.46)
+        inner = CHROMO_BLUE_DIM if CHROMO else (0.22, 0.23, 0.28)
+        cr.new_path(); cr.set_source_rgb(*ring); cr.arc(cx, cy, R - 1, 0, 2 * math.pi); cr.stroke()
+        cr.new_path(); cr.set_source_rgb(*inner); cr.arc(cx, cy, R * 0.55, 0, 2 * math.pi); cr.stroke()
         sx, sy = defl if defl is not None else self.stick
         kx, ky = cx + sx * R * 0.55, cy + sy * R * 0.55
         cr.new_path(); cr.arc(kx, ky, R * 0.42, 0, 2 * math.pi)
         if active:
-            cr.set_source_rgb(0.25, 0.55, 0.95); cr.fill()
+            cr.set_source_rgb(*(CHROMO_RED if CHROMO else (0.25, 0.55, 0.95))); cr.fill()
         else:
-            cr.set_source_rgb(0.55, 0.57, 0.65); cr.stroke()
+            cr.set_source_rgb(*(CHROMO_RED_DIM if CHROMO else (0.55, 0.57, 0.65))); cr.stroke()
 
     def draw_dpad(self, cr, x, y, d):
         """D-pad: a cross; the pressed arms light up; a small arrow in each arm"""
-        a = d / 3                              # the cross as an outline on black; pressed arms fill blue
+        a = d / 3                              # the cross as an outline on black; pressed arms fill
         hx, hy = self.dpad
-        cr.set_source_rgb(0.25, 0.55, 0.95)
+        arm = CHROMO_RED if CHROMO else (0.25, 0.55, 0.95)
+        outline = CHROMO_BLUE if CHROMO else (0.38, 0.40, 0.46)
+        arrow = CHROMO_RED if CHROMO else (0.92, 0.93, 0.95)
+        cr.set_source_rgb(*arm)
         if hx < 0: cr.rectangle(x, y + a, a, a)
         if hx > 0: cr.rectangle(x + 2 * a, y + a, a, a)
         if hy < 0: cr.rectangle(x + a, y, a, a)
@@ -831,8 +859,8 @@ class App(Gtk.ApplicationWindow):
         for px, py in ((a, 0), (2 * a, 0), (2 * a, a), (d, a), (d, 2 * a), (2 * a, 2 * a), (2 * a, d), (a, d),
                        (a, 2 * a), (0, 2 * a), (0, a), (a, a)):
             cr.line_to(x + px, y + py)
-        cr.close_path(); cr.set_source_rgb(0.38, 0.40, 0.46); cr.set_line_width(1.5); cr.stroke()
-        cr.set_source_rgb(0.92, 0.93, 0.95); t = a * 0.28; c = x + d / 2
+        cr.close_path(); cr.set_source_rgb(*outline); cr.set_line_width(1.5); cr.stroke()
+        cr.set_source_rgb(*arrow); t = a * 0.28; c = x + d / 2
         for (ax, ay, ux, uy) in ((c, y + a / 2, 0, -1), (c, y + d - a / 2, 0, 1), (x + a / 2, c - x + y, -1, 0), (x + d - a / 2, c - x + y, 1, 0)):
             cr.move_to(ax + ux * t, ay + uy * t)
             cr.line_to(ax - ux * t * 0.6 + uy * t, ay - uy * t * 0.6 + ux * t)
@@ -843,7 +871,7 @@ class App(Gtk.ApplicationWindow):
     def draw_icon(self, cr, x, y, w, h, what):
         """a small line-art symbol centred in the box: 'pad' = a gamepad, 'keys' = a keyboard"""
         s = min(w, h) * 0.62; cx, cy = x + w / 2, y + h / 2
-        cr.save(); cr.set_source_rgb(0.92, 0.93, 0.95); cr.set_line_width(max(1.5, s * 0.06))
+        cr.save(); cr.set_source_rgb(*(CHROMO_ICE if CHROMO else (0.92, 0.93, 0.95))); cr.set_line_width(max(1.5, s * 0.06))
         def rrect(x0, y0, ww, hh, r):
             cr.new_sub_path()
             cr.arc(x0 + ww - r, y0 + r, r, -math.pi / 2, 0); cr.arc(x0 + ww - r, y0 + hh - r, r, 0, math.pi / 2)
