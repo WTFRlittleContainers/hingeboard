@@ -42,8 +42,9 @@ Everything else is upstream's. Device names, commands and rotations are environm
   at the top). It never takes keyboard focus; keys go to the app on the other screen (or an HDMI display) through a
   virtual keyboard.
   - Standard laptop layout, latching Shift / Ctrl / Alt / Super, Caps Lock, hold to repeat.
-  - Pressed keys and pack buttons bloom a soft cool-white backlight into the gaps between them; every key repaints its
-    own black interior, so the light never covers a label or a neighbouring graphic. Tune it at `GLOW_RGB`.
+  - Pressed keys and pack buttons bloom a soft cool-white backlight into the gaps between them; the default adds a
+    fine grain throughout the halo, and the smooth version is one setting away (`HINGEBOARD_GLOW`). Every key
+    repaints its own black interior, so the light never covers a label or a neighbouring graphic.
   - Gamepad mode: D-pad, A B X Y, L R, Select / Start as a virtual gamepad, multi-touch.
   - Microphone key: offline dictation with Vosk (`hingeboard-dictate.py`); nothing leaves the device.
   - Exit puts both screens back to phone mode.
@@ -151,9 +152,14 @@ Environment variables for `hingeboard` (defaults are the Surface Duo's):
 | `HINGEBOARD_RAW_MIRROR_X` | off | WIP raw-touch axis mirror; only meaningful with `HINGEBOARD_RAW_TOUCH` |
 | `HINGEBOARD_NO_RAW` | off | never grab a touchscreen directly |
 | `HINGEBOARD_GAP` | `3.5` | space around each key (logical px) |
+| `HINGEBOARD_GLOW` | `cool-white-noise` | pressed-key backlight: `cool-white-noise` (default grain), `cool-white` (smooth), `white`, `amber` |
 | `HINGEBOARD_WINDOWS` | off | show a row of open windows on the keyboard |
 | `HINGEBOARD_DISPLAY_TRANSFORM` | `3` | rotation of the desktop screen in keyboard mode (3 = 270) |
 | `HINGEBOARD_DEBUG` | off | print every touch and its hit test |
+
+`HINGEBOARD_GLOW` is read at startup: the environment wins, then a one-word
+`~/.config/hingeboard/glow`. Use the file for a dock pin, which does not inherit a shell's
+environment. `cool-white` keeps the smooth backlight; `cool-white-noise` adds the grain.
 
 `hingeboard-touchpad.py --help` lists the touchpad's options (device, rotation, gain, zoom style).
 

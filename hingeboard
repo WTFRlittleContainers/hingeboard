@@ -14,7 +14,7 @@ While it runs there is ONE display: the other screen is Phosh's primary display 
 landscape (hingeboard-display-mode keyboard); this screen is only the keyboard. Exit (or SIGTERM) restores phone mode.
 Run as the session user: hingeboard (it preloads gtk4-layer-shell itself).
 Needs py3-gobject3, py3-cairo, py3-evdev, gtk4-layer-shell, wlr-randr; /dev/uinput writable by the input group."""
-import glob, json, math, os, re, signal, subprocess, sys, time
+import glob, json, math, os, random, re, signal, subprocess, sys, time
 # The supervisor may request an in-place resize while Gtk is still starting.
 # Install a harmless early handler before the expensive gi imports so a SIGUSR2
 # cannot hit the default terminate action; activate() replays the latest geometry
@@ -105,8 +105,54 @@ STICK_R = 0.17                         # a thumbstick's travel radius, a fractio
 STICK_AXES = {"ls": (K.ABS_X, K.ABS_Y), "rs": (K.ABS_RX, K.ABS_RY)}
 PAD_COLORS = {K.BTN_SOUTH: (0.30, 0.68, 0.30), K.BTN_EAST: (0.82, 0.26, 0.24),     # A green, B red,
               K.BTN_WEST: (0.22, 0.48, 0.86), K.BTN_NORTH: (0.90, 0.72, 0.15)}     # X blue, Y yellow
-GLOW_RGB = (0.80, 0.90, 1.0)              # cool-white backlight bleed behind a pressed key
+GLOW_PRESETS = {
+    "cool-white":       ((0.80, 0.90, 1.0), False),   # the liked smooth version
+    "cool-white-noise": ((0.80, 0.90, 1.0), True),    # the same light with a fine grain
+    "white":            ((1.0, 1.0, 1.0), False),
+    "amber":            ((0.98, 0.66, 0.30), False),
+}
+
+
+def glow_choice():
+    """HINGEBOARD_GLOW, then ~/.config/hingeboard/glow, then cool-white-noise."""
+    word = os.environ.get("HINGEBOARD_GLOW", "").strip()
+    if not word:
+        try:
+            with open(os.path.expanduser("~/.config/hingeboard/glow"), encoding="utf-8") as f:
+                word = f.read().strip()
+        except OSError:
+            word = ""
+    return word if word in GLOW_PRESETS else "cool-white-noise"
+
+
+GLOW_STYLE = glow_choice()
+GLOW_RGB, GLOW_NOISE = GLOW_PRESETS[GLOW_STYLE]
 GLOW_KINDS = ("key", "pkey", "pbtn", "pad", "dir", "bar", "rect", "win")
+_GLOW_NOISE = None
+
+
+def glow_noise_pattern():
+    """A tiled white-noise mask; the radial glow is painted through it so the
+    grain runs through the whole falloff, not only near the key edge."""
+    global _GLOW_NOISE
+    if _GLOW_NOISE is None:
+        n = 128
+        surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, n, n)
+        buf = surf.get_data()
+        rnd = random.Random(0xC0FFEE)
+        stride = surf.get_stride()
+        for y in range(n):
+            base = y * stride
+            for x in range(n):
+                a = rnd.randrange(140, 256)          # 0.55..1.0 alpha
+                i = base + x * 4
+                buf[i] = buf[i + 1] = buf[i + 2] = buf[i + 3] = a
+        surf.mark_dirty()
+        pat = cairo.SurfacePattern(surf)
+        pat.set_extend(cairo.EXTEND_REPEAT)
+        pat.set_filter(cairo.FILTER_NEAREST)
+        _GLOW_NOISE = (pat, surf)
+    return _GLOW_NOISE[0]
 # 2026-11-06: right click top LEFT (a mouse symbol, right button orange), a gamepad/keyboard SYMBOL in the
 # centre (one switch), Phone/Exit on the right
 BAR = [("", "hover"), ("", "lclick"), ("", "rclick"), ("", "mic"), ("", "touchpad"), ("", "toggle"), ("Exit", "exit")]   # hover leftmost: easiest to reach while the other hand is on the pad
@@ -718,11 +764,19 @@ class App(Gtk.ApplicationWindow):
         if sx > 1.0:
             cr.scale(sx, 1.0)
         g = cairo.RadialGradient(0, 0, half * 0.75, 0, 0, half * 2.1)
-        g.add_color_stop_rgba(0.0, *GLOW_RGB, 0.62)
-        g.add_color_stop_rgba(0.45, *GLOW_RGB, 0.38)
+        gain = 1.30 if GLOW_NOISE else 1.0
+        g.add_color_stop_rgba(0.0, *GLOW_RGB, min(1.0, 0.62 * gain))
+        g.add_color_stop_rgba(0.45, *GLOW_RGB, min(1.0, 0.38 * gain))
         g.add_color_stop_rgba(1.0, *GLOW_RGB, 0.0)
         cr.set_source(g)
-        cr.paint()
+        if GLOW_NOISE:
+            cr.rectangle(-half * 2.2, -half * 2.2, half * 4.4, half * 4.4)
+            cr.clip()
+            pat = glow_noise_pattern()
+            pat.set_matrix(cairo.Matrix(xx=1.0 / sx, yy=1.0))
+            cr.mask(pat)
+        else:
+            cr.paint()
         cr.restore()
 
     def draw_stick(self, cr, x, y, d, active, defl=None):
