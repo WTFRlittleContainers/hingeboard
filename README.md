@@ -59,6 +59,10 @@ Everything else is upstream's. Device names, commands and rotations are environm
     cells; 1.0 default for `chromo-filled`, 0.8 for the other noise themes); anything above 1 is the coarse **Erosion** (the novelty). `HINGEBOARD_NOISE`/`~/.config/hingeboard/noise`
     picks the noise cell, `HINGEBOARD_EROSION`/`erosion` the erosion cell; 0/off. Legibility degrades as it coarsens.
     The dither is a global pass, independent of `HINGEBOARD_GLOW`: it applies to every style, past and future.
+    The top bar follows the selected theme by default: its idle icons use the theme's foreground colour and
+    the dither covers it. `HINGEBOARD_BAR_THEME=0` (or `~/.config/hingeboard/bar-theme` = `0`) keeps the bar
+    neutral — white icons, no dither — while the keyboard keeps the theme. The mic/touchpad/hover state
+    colours stay functional.
   - Gamepad mode: D-pad, A B X Y, L R, Select / Start as a virtual gamepad, multi-touch.
   - Microphone key: offline dictation with Vosk (`hingeboard-dictate.py`); nothing leaves the device.
   - Exit puts both screens back to phone mode.
@@ -169,6 +173,7 @@ Environment variables for `hingeboard` (defaults are the Surface Duo's):
 | `HINGEBOARD_GLOW` | `chromo-ice` | keyboard style: `chromo-ice`, `chromo`, `chromo-filled`, `chromo-filled-ice`, `cool-white-noise`, `cool-white`, `white`, `amber` |
 | `HINGEBOARD_NOISE` | `0.8*` | fine Noise cell px: 0.1–1; 0/off; *default 1.0 for `chromo-filled`, 0.8 for the other noise themes, else 0 |
 | `HINGEBOARD_EROSION` | `0` | coarse Erosion cell px: >1–8 (the novelty); 0/off |
+| `HINGEBOARD_BAR_THEME` | `1` | top bar follows the theme's colour and dither; `0`/`off`/`plain` keeps it neutral and dither-free |
 | `HINGEBOARD_LATCH` | off | start with mods latched, e.g. `shift,ctrl,alt,caps` (test/debug) |
 | `HINGEBOARD_WINDOWS` | off | show a row of open windows on the keyboard |
 | `HINGEBOARD_DISPLAY_TRANSFORM` | `3` | rotation of the desktop screen in keyboard mode (3 = 270) |

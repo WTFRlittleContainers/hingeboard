@@ -138,10 +138,35 @@ def glow_choice():
     return word if word in GLOW_PRESETS else "chromo-ice"
 
 
+def bar_theme_choice():
+    """HINGEBOARD_BAR_THEME, then ~/.config/hingeboard/bar-theme, then 1 (follow)."""
+    word = os.environ.get("HINGEBOARD_BAR_THEME", "").strip().lower()
+    if not word:
+        try:
+            with open(os.path.expanduser("~/.config/hingeboard/bar-theme"), encoding="utf-8") as f:
+                word = f.read().strip().lower()
+        except OSError:
+            word = ""
+    return word not in ("0", "off", "no", "false", "plain")
+
+
 GLOW_STYLE = glow_choice()
 GLOW_RGB, GLOW_NOISE, CHROMO, CHROMO_RED_LABELS, CHROMO_FILLED, GLOW_DEFAULT_NOISE = GLOW_PRESETS[GLOW_STYLE]
+BAR_THEME = bar_theme_choice()
 GLOW_KINDS = ("key", "pkey", "pbtn", "pad", "dir", "bar", "rect", "win")
 _GLOW_NOISE = None
+
+
+def bar_icon_color(active=False):
+    """The top bar's icon colour: theme foreground when it follows the theme,
+    neutral when it does not. Active state fills keep a light icon for contrast."""
+    if not BAR_THEME:
+        return (0.92, 0.93, 0.95)
+    if active:
+        return CHROMO_ICE if CHROMO else (0.92, 0.93, 0.95)
+    if CHROMO:
+        return CHROMO_RED if CHROMO_RED_LABELS else CHROMO_ICE
+    return GLOW_RGB
 
 
 def glow_noise_pattern():
@@ -802,7 +827,8 @@ class App(Gtk.ApplicationWindow):
                 tp = code == "touchpad" and touchpad_on()   # orange = trackpad, purple = positional
                 tp_abs = tp and touchpad_mode() == "absolute"
                 hv = code == "hover" and self.hover
-                if down or st or tp or hv:                   # mic: orange = loading the model, red = listening
+                bar_active = bool(down or st or tp or hv)
+                if bar_active:                              # mic: orange = loading the model, red = listening
                     rrect(cr, x, y, iw, ih, 8)
                     cr.set_source_rgb(*((0.85, 0.20, 0.18) if st == "listening"
                                         else (0.55, 0.33, 0.85) if tp_abs
@@ -815,7 +841,7 @@ class App(Gtk.ApplicationWindow):
                                                   "packenter": "grid",
                                                   "notouch": "lock" if getattr(self, "notouch", False) else "unlock",
                                                   "screens": "screens-tv" if self.screens_mode() == "tv" else "screens"}.get(
-                    code, "pad" if self.mode == "keys" else "keys"))
+                    code, "pad" if self.mode == "keys" else "keys"), lc=bar_icon_color(bar_active))
                 continue
             if kind == "rect":                           # Select / Start: icons only, like the rest of the top row
                 rrect(cr, x, y, iw, ih, 8); cr.set_source_rgb(0, 0, 0); cr.fill()
@@ -845,7 +871,7 @@ class App(Gtk.ApplicationWindow):
             if mic:
                 self.draw_icon(cr, x, y, iw, ih, "mic"); continue
             if kind == "bar" and code in ("toggle", "rclick"):
-                self.draw_icon(cr, x, y, iw, ih, "mouse" if code == "rclick" else "pad" if self.mode == "keys" else "keys")
+                self.draw_icon(cr, x, y, iw, ih, "mouse" if code == "rclick" else "pad" if self.mode == "keys" else "keys", lc=bar_icon_color(down))
                 continue
             text = lab
             if kind == "key" and len(lab) == 1:
@@ -878,8 +904,20 @@ class App(Gtk.ApplicationWindow):
                 cr.set_source_rgb(0, 0, 0); cr.set_line_width(3.5); cr.stroke()
             cr.move_to(tx, ty); cr.set_source_rgb(*lc); cr.show_text(text)
         if KEY_NOISE_SCALE:
-            cr.set_source(key_noise_pattern())
-            cr.paint()
+            if BAR_THEME:
+                cr.set_source(key_noise_pattern())
+                cr.paint()
+            else:                           # bar opted out: keep its icons/state fills clean
+                cr.save()
+                cr.set_fill_rule(cairo.FILL_RULE_EVEN_ODD)
+                cr.rectangle(-2 * W, -2 * H, 4 * W, 4 * H)
+                for it in items:
+                    if it[0] == "bar":
+                        cr.rectangle(it[3], it[4], it[5], it[6])
+                cr.clip()
+                cr.set_source(key_noise_pattern())
+                cr.paint()
+                cr.restore()
         cr.restore()
 
     def draw_glow(self, cr, x, y, iw, ih, kind):
