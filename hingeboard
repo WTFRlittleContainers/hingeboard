@@ -42,6 +42,7 @@ gi.require_version("Gtk", "4.0"); gi.require_version("Gtk4LayerShell", "1.0")
 from gi.repository import Gtk, Gdk, GLib, Gtk4LayerShell as LS
 import evdev
 from evdev import ecodes as E, UInput
+import cairo
 
 # Layout packs (docs/layout-packs.md): user-editable JSON overlays beside the
 # built-in keyboard and gamepad modes.  The module is optional on purpose - a
@@ -104,6 +105,8 @@ STICK_R = 0.17                         # a thumbstick's travel radius, a fractio
 STICK_AXES = {"ls": (K.ABS_X, K.ABS_Y), "rs": (K.ABS_RX, K.ABS_RY)}
 PAD_COLORS = {K.BTN_SOUTH: (0.30, 0.68, 0.30), K.BTN_EAST: (0.82, 0.26, 0.24),     # A green, B red,
               K.BTN_WEST: (0.22, 0.48, 0.86), K.BTN_NORTH: (0.90, 0.72, 0.15)}     # X blue, Y yellow
+GLOW_RGB = (0.98, 0.66, 0.30)             # warm backlight bleed behind a pressed key
+GLOW_KINDS = ("key", "pkey", "pbtn", "pad", "dir", "bar", "rect", "win")
 # 2026-11-06: right click top LEFT (a mouse symbol, right button orange), a gamepad/keyboard SYMBOL in the
 # centre (one switch), Phone/Exit on the right
 BAR = [("", "hover"), ("", "lclick"), ("", "rclick"), ("", "mic"), ("", "touchpad"), ("", "toggle"), ("Exit", "exit")]   # hover leftmost: easiest to reach while the other hand is on the pad
@@ -578,7 +581,6 @@ class App(Gtk.ApplicationWindow):
         if ROT == 90: cr.translate(W, 0); cr.rotate(math.pi / 2)
         elif ROT == 270: cr.translate(0, H); cr.rotate(-math.pi / 2)
         elif ROT == 180: cr.translate(W, H); cr.rotate(math.pi)
-        pressed = {id(v) for v in self.touch.values()}
         if getattr(self, "confirm", False):       # the "are you sure" panel
             w, h0 = self.frame(); top = h0 * (TOP_PAD if self.mode == "keys" else 0.03)
             cr.set_source_rgb(0.92, 0.93, 0.95); cr.select_font_face("Sans"); cr.set_font_size(min(26, h0 * 0.07))
@@ -595,10 +597,17 @@ class App(Gtk.ApplicationWindow):
                 ext = cr.text_extents(lab)
                 cr.move_to(x + (iw - ext.width) / 2 - ext.x_bearing, y + (ih - ext.height) / 2 - ext.y_bearing); cr.show_text(lab)
             cr.restore(); return
-        for it in self.items():
+        items = self.items()
+        pressed = {v[:3] for v in self.touch.values()}
+        for it in items:
             kind, code, lab, x, y, iw, ih = it
-            down = any(v[:3] == it[:3] for v in self.touch.values())
+            if it[:3] in pressed and kind in GLOW_KINDS:
+                self.draw_glow(cr, x, y, iw, ih)
+        for it in items:
+            kind, code, lab, x, y, iw, ih = it
+            down = it[:3] in pressed
             if kind == "pzone":                      # floating stick zone: hint ring, active under the thumb
+                cr.save(); cr.rectangle(x, y, iw, ih); cr.set_source_rgb(0, 0, 0); cr.fill(); cr.restore()
                 o = self.stick_origin.get(code)
                 if o:
                     self.draw_stick(cr, o[0] - o[2], o[1] - o[2], 2 * o[2], True, self.sticks.get(code))
@@ -609,13 +618,16 @@ class App(Gtk.ApplicationWindow):
                     cr.restore()
                 continue
             if kind in ("stickzone", "pstick"):          # drawn only while a thumb holds it, centred under the thumb
+                cr.save(); cr.rectangle(x, y, iw, ih); cr.set_source_rgb(0, 0, 0); cr.fill(); cr.restore()
                 if code == "ls":                         # a small dashed line in the middle: where the halves meet
                     cr.save(); cr.set_source_rgb(0.30, 0.31, 0.36); cr.set_line_width(1.5); cr.set_dash([6, 8])
                     cr.move_to(x + iw, y + ih * 0.15); cr.line_to(x + iw, y + ih * 0.85); cr.stroke(); cr.restore()
                 o = (getattr(self, "stick_origin", None) or {}).get(code)
                 if o: self.draw_stick(cr, o[0] - o[2], o[1] - o[2], 2 * o[2], True, self.sticks.get(code, (0.0, 0.0)))
                 continue
-            if kind == "dpad": self.draw_dpad(cr, x, y, iw); continue
+            if kind == "dpad":
+                cr.save(); cr.rectangle(x, y, iw, ih); cr.set_source_rgb(0, 0, 0); cr.fill(); cr.restore()
+                self.draw_dpad(cr, x, y, iw); continue
             on = (kind == "key" and (code in self.latched or (code == K.KEY_CAPSLOCK and self.caps))) or \
                  (kind == "bar" and code == "toggle")
             if kind in ("pkey", "pbtn") and self.lrt and (self.lrt.is_toggled(code) or self.lrt.is_mod_latched(code)):
@@ -624,11 +636,12 @@ class App(Gtk.ApplicationWindow):
             # also black?" - AMOLED: the inside stays off). Filled only while pressed / while the mic is active.
             # non-letter keys slightly dimmer than a-z (request 2026-11-06: "slightly dim the non-letter keys")
             dim = (kind == "key" and code != "mic" and code not in LETTERS) or kind == "win"   # by key code: down arrow is "v"
-            edge = (0.26, 0.27, 0.31) if dim else (0.38, 0.40, 0.46); fill = None
+            edge = (0.26, 0.27, 0.31) if dim else (0.38, 0.40, 0.46); fill = (0, 0, 0)
             if on: edge = (0.25, 0.55, 0.95)
             if kind == "pad" and code in PAD_COLORS: edge = PAD_COLORS[code]
             if down: fill = PAD_COLORS.get(code, (0.25, 0.55, 0.95)) if kind == "pad" else (0.25, 0.55, 0.95)
             if lab in ("&", "\u2212", "+") and self.mode == "pad":   # the gamepad's sign buttons: just the sign
+                rrect(cr, x, y, iw, ih, 8); cr.set_source_rgb(0, 0, 0); cr.fill()
                 if down:
                     rrect(cr, x, y, iw, ih, 8); cr.set_source_rgb(0.16, 0.17, 0.20); cr.fill()
                 cr.set_source_rgb(0.92, 0.93, 0.95); cr.select_font_face("Sans", 0, 1); cr.set_font_size(ih * 0.5)
@@ -636,6 +649,7 @@ class App(Gtk.ApplicationWindow):
                 cr.move_to(x + (iw - ext.width) / 2 - ext.x_bearing, y + (ih - ext.height) / 2 - ext.y_bearing)
                 cr.show_text(lab); continue
             if kind == "bar":                            # the top bar: icons only, no outline; a soft grey while pressed
+                rrect(cr, x, y, iw, ih, 8); cr.set_source_rgb(0, 0, 0); cr.fill()
                 st = getattr(self, "dict_state", None) if code == "mic" else None
                 tp = code == "touchpad" and touchpad_on()   # orange = trackpad, purple = positional
                 tp_abs = tp and touchpad_mode() == "absolute"
@@ -656,6 +670,7 @@ class App(Gtk.ApplicationWindow):
                     code, "pad" if self.mode == "keys" else "keys"))
                 continue
             if kind == "rect":                           # Select / Start: icons only, like the rest of the top row
+                rrect(cr, x, y, iw, ih, 8); cr.set_source_rgb(0, 0, 0); cr.fill()
                 if down:
                     rrect(cr, x, y, iw, ih, 8); cr.set_source_rgb(0.16, 0.17, 0.20); cr.fill()
                 self.draw_icon(cr, x, y, iw, ih, "select" if code == K.BTN_SELECT else "start"); continue
@@ -688,6 +703,26 @@ class App(Gtk.ApplicationWindow):
                 if text != lab: text = text + "…"
             ext = cr.text_extents(text)
             cr.move_to(x + (iw - ext.width) / 2 - ext.x_bearing, y + (ih - ext.height) / 2 - ext.y_bearing); cr.show_text(text)
+        cr.restore()
+
+    def draw_glow(self, cr, x, y, iw, ih):
+        """A soft warm backlight bleed behind a pressed key/button. Every item
+        paints its own black interior over it, so the light only survives in the
+        gutters between shapes."""
+        half = min(iw, ih) / 2
+        if half <= 2:
+            return
+        cr.save()
+        cr.translate(x + iw / 2, y + ih / 2)
+        sx = max(1.0, iw / ih)
+        if sx > 1.0:
+            cr.scale(sx, 1.0)
+        g = cairo.RadialGradient(0, 0, half * 0.75, 0, 0, half * 2.1)
+        g.add_color_stop_rgba(0.0, *GLOW_RGB, 0.62)
+        g.add_color_stop_rgba(0.45, *GLOW_RGB, 0.38)
+        g.add_color_stop_rgba(1.0, *GLOW_RGB, 0.0)
+        cr.set_source(g)
+        cr.paint()
         cr.restore()
 
     def draw_stick(self, cr, x, y, d, active, defl=None):

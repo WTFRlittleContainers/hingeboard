@@ -42,6 +42,8 @@ Everything else is upstream's. Device names, commands and rotations are environm
   at the top). It never takes keyboard focus; keys go to the app on the other screen (or an HDMI display) through a
   virtual keyboard.
   - Standard laptop layout, latching Shift / Ctrl / Alt / Super, Caps Lock, hold to repeat.
+  - Pressed keys and pack buttons bloom a soft warm backlight into the gaps between them; every key repaints its
+    own black interior, so the light never covers a label or a neighbouring graphic. Tune it at `GLOW_RGB`.
   - Gamepad mode: D-pad, A B X Y, L R, Select / Start as a virtual gamepad, multi-touch.
   - Microphone key: offline dictation with Vosk (`hingeboard-dictate.py`); nothing leaves the device.
   - Exit puts both screens back to phone mode.
