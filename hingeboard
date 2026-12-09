@@ -151,7 +151,7 @@ def bar_theme_choice():
 
 
 def font_mask_choice():
-    """HINGEBOARD_FONT_MASK, then ~/.config/hingeboard/font-mask, then 1 (labels clean)."""
+    """HINGEBOARD_FONT_MASK, then ~/.config/hingeboard/font-mask, then 0 (font un-masked)."""
     word = os.environ.get("HINGEBOARD_FONT_MASK", "").strip().lower()
     if not word:
         try:
@@ -159,12 +159,12 @@ def font_mask_choice():
                 word = f.read().strip().lower()
         except OSError:
             word = ""
-    return word not in ("0", "off", "no", "false")
+    return word in ("1", "on", "yes", "true")
 
 
 GLOW_STYLE = glow_choice()
 GLOW_RGB, GLOW_NOISE, CHROMO, CHROMO_RED_LABELS, CHROMO_FILLED = GLOW_PRESETS[GLOW_STYLE]
-GLOW_DEFAULT_NOISE = 0.8 if (CHROMO and CHROMO_FILLED) else 0.0
+GLOW_DEFAULT_NOISE = 0.6 if (CHROMO and CHROMO_FILLED) else 0.0
 BAR_THEME = bar_theme_choice()
 FONT_MASK = font_mask_choice()
 GLOW_KINDS = ("key", "pkey", "pbtn", "pad", "dir", "bar", "rect", "win")
@@ -226,7 +226,7 @@ def dither_choice():
             except OSError:
                 word = ""
     if not word:
-        return GLOW_DEFAULT_NOISE           # filled chromo themes 0.8; every other theme 0
+        return GLOW_DEFAULT_NOISE           # filled chromo themes 0.6; every other theme 0
     if word in ("off", "0"):
         return 0
     try:
