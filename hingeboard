@@ -121,7 +121,7 @@ GLOW_PRESETS = {
     "chromo-filled":     ((1.0, 0.02, 0.0), True, True, True, True, False),    # red labels, blue-filled faces
     "chromo-filled-ice": ((1.0, 0.02, 0.0), True, True, False, True, False),   # pale labels, blue-filled faces
     "chromo-vibrant-raised": ((1.0, 0.02, 0.0), True, True, True, True, "vibrant"),  # all keys: idle = pressed, press = inactive
-    "chromo-raised":         ((1.0, 0.02, 0.0), True, True, True, True, "chromo"),   # letters vibrant; other keys/modes corrected
+    "chromo-raised":         ((1.0, 0.02, 0.0), True, True, True, True, "chromo"),   # corrected raised variant (incomplete; still tuning)
     "cool-white":        ((0.80, 0.90, 1.0), False, False, False, False, False),  # the liked smooth version
     "cool-white-noise":  ((0.80, 0.90, 1.0), True, False, False, False, False),   # the same light with a fine grain
     "white":             ((1.0, 1.0, 1.0), False, False, False, False, False),

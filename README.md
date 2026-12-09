@@ -54,7 +54,7 @@ Everything else is upstream's. Device names, commands and rotations are environm
   - `chromo-vibrant-raised`: the original all-key inversion. Idle keys rest in the pressed/active look
     (vibrant red face, white label); pressing a key shows the inactive look (blue face, red label). The
     press backlight still fires normally.
-  - `chromo-raised`: the corrected raised theme. Letter keys keep the same vibrant red/white idle and
+  - `chromo-raised` (incomplete — still being tuned): the corrected raised theme. Letter keys keep the same vibrant red/white idle and
     blue/red press. Non-letter keys rest in the lower-value red face. Caps, Shift, Ctrl, Super and Alt
     rest popped out like the letter keys (vibrant red face, white label); while active/latched they stay
     depressed in the letter-pressed look — vibrant blue face, bright red label — until their release
@@ -196,7 +196,7 @@ Environment variables for `hingeboard` (defaults are the Surface Duo's):
 `~/.config/hingeboard/glow`. Use the file for a dock pin, which does not inherit a shell's
 environment. `chromo` is the default; `chromo-ice` is the pale-ice label variant; `chromo-filled` and
 `chromo-filled-ice` fill the key faces blue with a black ring and black label halos between red and blue;
-`chromo-vibrant-raised` inverts the filled resting/pressed states; `chromo-raised` keeps the vibrant
+`chromo-vibrant-raised` inverts the filled resting/pressed states; `chromo-raised` (incomplete) keeps the vibrant
 letters, lowers the non-letter red, and pops the modifiers out until they latch.
 `HINGEBOARD_NOISE` is the sane fine grain
 (0.1–1, default 0.6 for chromo themes and 0 otherwise, the random cells stay irregular); `HINGEBOARD_EROSION` is the coarse novelty (>1–8); 0 is off and the noise wins if both
