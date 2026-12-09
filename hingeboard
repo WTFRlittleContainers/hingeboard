@@ -41,7 +41,7 @@ import gi
 gi.require_version("Gtk", "4.0"); gi.require_version("Gtk4LayerShell", "1.0")
 from gi.repository import Gtk, Gdk, GLib, Gtk4LayerShell as LS
 import evdev
-from evdev import ecodes as E, UInput
+from evdev import InputDevice, ecodes as E, UInput
 import cairo
 
 # Layout packs (docs/layout-packs.md): user-editable JSON overlays beside the
@@ -83,7 +83,7 @@ KEYS = [  # (label, keycode, width units); None keycode = spacer
      ("n", K.KEY_N, 1), ("m", K.KEY_M, 1), (",", K.KEY_COMMA, 1), (".", K.KEY_DOT, 1), ("/", K.KEY_SLASH, 1),
      ("Shift", K.KEY_RIGHTSHIFT, 2.4)],
     [("Ctrl", K.KEY_LEFTCTRL, 1.4), ("Super", K.KEY_LEFTMETA, 1.3), ("Alt", K.KEY_LEFTALT, 1.3), ("", K.KEY_SPACE, 5.4),
-     ("Alt", K.KEY_RIGHTALT, 1.2), ("<", K.KEY_LEFT, 1), ("^", K.KEY_UP, 1), ("v", K.KEY_DOWN, 1), (">", K.KEY_RIGHT, 1)],
+     ("Alt", K.KEY_RIGHTALT, 1.2), ("←", K.KEY_LEFT, 1), ("↑", K.KEY_UP, 1), ("↓", K.KEY_DOWN, 1), ("→", K.KEY_RIGHT, 1)],
 ]
 LETTERS = {getattr(K, "KEY_" + c) for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"}      # drawn bright; other keys dimmer
 SHIFTED = dict(zip("1234567890-=[]\\;',./`", "!@#$%^&*()_+{}|:\"<>?~"))
@@ -188,7 +188,7 @@ def dither_choice():
     if not word or word in ("off", "0"):
         return 0
     try:
-        return max(1, min(8, int(word)))
+        return max(0.1, min(8.0, float(word)))
     except ValueError:
         return 0
 
@@ -203,9 +203,8 @@ def key_noise_pattern():
     The colored marks get black holes; the black background is unchanged."""
     global _KEY_NOISE
     if _KEY_NOISE is None:
-        cell = max(1, KEY_NOISE_SCALE)
         cells = 128
-        size = cell * cells
+        size = cells
         surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, size, size)
         buf = surf.get_data()
         stride = surf.get_stride()
@@ -214,16 +213,17 @@ def key_noise_pattern():
             for cx in range(cells):
                 if rnd.random() >= KEY_NOISE_DENSITY:
                     continue
-                for yy in range(cy * cell, (cy + 1) * cell):
-                    base = yy * stride
-                    for xx in range(cx * cell, (cx + 1) * cell):
-                        i = base + xx * 4
-                        buf[i] = buf[i + 1] = buf[i + 2] = 0
-                        buf[i + 3] = 255
+                base = cy * stride
+                i = base + cx * 4
+                buf[i] = buf[i + 1] = buf[i + 2] = 0
+                buf[i + 3] = 255
         surf.mark_dirty()
         pat = cairo.SurfacePattern(surf)
         pat.set_extend(cairo.EXTEND_REPEAT)
         pat.set_filter(cairo.FILTER_NEAREST)
+        mat = cairo.Matrix()
+        mat.scale(KEY_NOISE_SCALE, KEY_NOISE_SCALE)
+        pat.set_matrix(mat)
         _KEY_NOISE = (pat, surf)
     return _KEY_NOISE[0]
 
@@ -303,7 +303,21 @@ def rrect(cr, x0, y0, w, h, r):
 # Advertise the whole standard KEY_* range, not only the keys drawn in KEYS:
 # packs emit F1-F12, numpad view keys and other shortcuts, and uinput silently
 # drops any code the device did not declare.
-kbd = UInput({E.EV_KEY: list(range(1, 256))}, name="Hingeboard")
+kbd = UInput({E.EV_KEY: list(range(1, 256)), E.EV_LED: [E.LED_CAPSL]}, name="Hingeboard")
+
+
+def seat_caps():
+    """The seat's CapsLock LED if the compositor exposes it on our uinput device, else None."""
+    try:
+        dev = InputDevice(kbd.device)
+    except Exception:
+        return None
+    try:
+        return bool(dev.leds(E.LED_CAPSL))
+    except Exception:
+        return None
+    finally:
+        dev.close()
 # dictated text -> key presses (Vosk gives lower-case words; digits/punctuation as they come)
 CHARKEY = {**{ch: getattr(K, "KEY_" + ch.upper()) for ch in "abcdefghijklmnopqrstuvwxyz0123456789"},
            " ": K.KEY_SPACE, "'": K.KEY_APOSTROPHE, "-": K.KEY_MINUS, ".": K.KEY_DOT, ",": K.KEY_COMMA}
@@ -324,13 +338,7 @@ pad = UInput({E.EV_KEY: [K.BTN_SOUTH, K.BTN_EAST, K.BTN_NORTH, K.BTN_WEST, K.BTN
 class App(Gtk.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title="Hingeboard")
-        self.mode, self.desktop, self.latched, self.caps = os.environ.get("HINGEBOARD_MODE", "keys"), False, set(), False
-        for word in os.environ.get("HINGEBOARD_LATCH", "").split(","):
-            word = word.strip().lower()
-            if word == "caps":
-                self.caps = True
-            elif word in LATCH_CODES:
-                self.latched.add(LATCH_CODES[word])
+        self.mode, self.desktop, self.latched, self.caps = os.environ.get("HINGEBOARD_MODE", "keys"), False, set(), bool(seat_caps())
         GLib.timeout_add(600, self.start_latch)   # re-apply after startup pack cleanup clears the latches
         self.lpack = None                  # active layout pack (mode == "pack")
         self.lrt = None                    # its Runtime: presses -> effects
@@ -831,6 +839,10 @@ class App(Gtk.ApplicationWindow):
                     shape()
                 cr.set_source_rgb(*fill); cr.fill()
             shape(); cr.set_source_rgb(*edge); cr.set_line_width(1.5); cr.stroke()
+            if kind == "key" and code in (K.KEY_LEFT, K.KEY_UP, K.KEY_DOWN, K.KEY_RIGHT):
+                self.draw_icon(cr, x, y, iw, ih, {K.KEY_LEFT: "left", K.KEY_UP: "up",
+                                                   K.KEY_DOWN: "down", K.KEY_RIGHT: "right"}[code])
+                continue
             if mic:
                 self.draw_icon(cr, x, y, iw, ih, "mic"); continue
             if kind == "bar" and code in ("toggle", "rclick"):
@@ -988,6 +1000,18 @@ class App(Gtk.ApplicationWindow):
             x0, y0 = cx - pw / 2, cy - ph / 2
             rrect(x0, y0, pw, ph, pw * 0.12); cr.stroke()
             cr.arc(cx, y0 + ph * 0.72, pw * 0.085, 0, 2 * math.pi); cr.fill()
+        elif what in ("left", "up", "down", "right"):   # arrow keys: drawn so no font can tofu them
+            r = s * 0.34
+            cr.set_line_width(max(2.0, s * 0.09))
+            if what == "left":
+                cr.move_to(cx + r * 0.7, cy - r); cr.line_to(cx - r * 0.7, cy); cr.line_to(cx + r * 0.7, cy + r)
+            elif what == "up":
+                cr.move_to(cx - r, cy + r * 0.7); cr.line_to(cx, cy - r * 0.7); cr.line_to(cx + r, cy + r * 0.7)
+            elif what == "down":
+                cr.move_to(cx - r, cy - r * 0.7); cr.line_to(cx, cy + r * 0.7); cr.line_to(cx + r, cy - r * 0.7)
+            else:
+                cr.move_to(cx - r * 0.7, cy - r); cr.line_to(cx + r * 0.7, cy); cr.line_to(cx - r * 0.7, cy + r)
+            cr.stroke()
         elif what in ("lock", "unlock"):       # the touchpad lock: a padlock, closed = touchpad off (orange)
             bw, bh = s * 0.72, s * 0.52; x0, y0 = cx - bw / 2, cy - bh * 0.15
             if what == "lock": cr.save(); cr.set_source_rgb(1.0, 0.55, 0.1)
@@ -1268,8 +1292,10 @@ class App(Gtk.ApplicationWindow):
             if code == K.KEY_CAPSLOCK:
                 # CapsLock is a toggle in the kernel: send a complete tap so a
                 # lost touch-up can never leave the key down or skip a toggle.
+                # Draw the intended state at once, then let the LED correct it.
                 self.caps = not self.caps
                 kbd.write(E.EV_KEY, code, 1); kbd.write(E.EV_KEY, code, 0); kbd.syn()
+                GLib.timeout_add(60, self.sync_caps)
                 return
             for m in self.latched: kbd.write(E.EV_KEY, m, 1)
             kbd.write(E.EV_KEY, code, 1); kbd.syn()
@@ -1532,10 +1558,21 @@ class App(Gtk.ApplicationWindow):
         for word in os.environ.get("HINGEBOARD_LATCH", "").split(","):
             word = word.strip().lower()
             if word == "caps":
-                self.caps = True
+                if not seat_caps():
+                    kbd.write(E.EV_KEY, K.KEY_CAPSLOCK, 1); kbd.write(E.EV_KEY, K.KEY_CAPSLOCK, 0); kbd.syn()
+                    time.sleep(0.08)
+                self.caps = bool(seat_caps())
             elif word in LATCH_CODES:
                 self.latched.add(LATCH_CODES[word])
         self.area.queue_draw()
+        return False
+
+    def sync_caps(self):
+        """Follow the seat's CapsLock LED after a toggle (the display must never lie)."""
+        state = seat_caps()
+        if state is not None:
+            self.caps = state
+            self.area.queue_draw()
         return False
 
     def release_mods(self):
