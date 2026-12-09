@@ -768,6 +768,7 @@ class App(Gtk.ApplicationWindow):
             kind, code, lab, x, y, iw, ih = it
             if it[:3] in pressed and kind in GLOW_KINDS:
                 self.draw_glow(cr, x, y, iw, ih, kind)
+        overlays = []                      # labels/icons drawn after the dither, so the font stays clean
         for it in items:
             kind, code, lab, x, y, iw, ih = it
             down = it[:3] in pressed
@@ -888,22 +889,23 @@ class App(Gtk.ApplicationWindow):
                 else:
                     lc = CHROMO_RED if CHROMO_RED_LABELS else CHROMO_ICE
             if kind == "key" and code in (K.KEY_LEFT, K.KEY_UP, K.KEY_DOWN, K.KEY_RIGHT):
-                self.draw_icon(cr, x, y, iw, ih, {K.KEY_LEFT: "left", K.KEY_UP: "up",
-                                                   K.KEY_DOWN: "down", K.KEY_RIGHT: "right"}[code], lc=lc)
+                overlays.append(("icon", {K.KEY_LEFT: "left", K.KEY_UP: "up",
+                                          K.KEY_DOWN: "down", K.KEY_RIGHT: "right"}[code],
+                                 x, y, iw, ih, lc))
                 continue
-            cr.set_source_rgb(*lc); cr.select_font_face("Sans")
-            cr.set_font_size(min(ih * 0.42, 22 if len(text) <= 2 else 15))
+            cr.select_font_face("Sans")
+            size = min(ih * 0.42, 22 if len(text) <= 2 else 15)
+            cr.set_font_size(size)
             if kind == "win":                            # window row: shorten the title to fit its button
-                cr.set_font_size(min(ih * 0.40, 13))
+                size = min(ih * 0.40, 13)
+                cr.set_font_size(size)
                 while text and cr.text_extents(text + "…").width > iw - 12: text = text[:-1]
                 if text != lab: text = text + "…"
             ext = cr.text_extents(text)
             tx = x + (iw - ext.width) / 2 - ext.x_bearing
             ty = y + (ih - ext.height) / 2 - ext.y_bearing
-            if CHROMO_FILLED and kind in ("key", "pkey", "pbtn", "dir", "win"):
-                cr.new_path(); cr.move_to(tx, ty); cr.text_path(text)
-                cr.set_source_rgb(0, 0, 0); cr.set_line_width(3.5); cr.stroke()
-            cr.move_to(tx, ty); cr.set_source_rgb(*lc); cr.show_text(text)
+            halo = CHROMO_FILLED and kind in ("key", "pkey", "pbtn", "dir", "win")
+            overlays.append(("text", text, tx, ty, size, lc, halo))
         if KEY_NOISE_SCALE:
             if BAR_THEME:
                 cr.set_source(key_noise_pattern())
@@ -919,6 +921,17 @@ class App(Gtk.ApplicationWindow):
                 cr.set_source(key_noise_pattern())
                 cr.paint()
                 cr.restore()
+        for over in overlays:
+            if over[0] == "icon":
+                _, what, ox, oy, ow, oh, lc = over
+                self.draw_icon(cr, ox, oy, ow, oh, what, lc=lc)
+            else:
+                _, text, tx, ty, size, lc, halo = over
+                cr.select_font_face("Sans"); cr.set_font_size(size)
+                if halo:
+                    cr.new_path(); cr.move_to(tx, ty); cr.text_path(text)
+                    cr.set_source_rgb(0, 0, 0); cr.set_line_width(3.5); cr.stroke()
+                cr.move_to(tx, ty); cr.set_source_rgb(*lc); cr.show_text(text)
         cr.restore()
 
     def draw_glow(self, cr, x, y, iw, ih, kind):
