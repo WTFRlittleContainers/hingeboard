@@ -237,7 +237,9 @@ have no cairo operator — they run per-pixel on a scratch pair. Beside Blend, *
 unit (the ramp's polarity reverses, Kitaoka's "dark to light" ↔ "light to dark"; `grad-flip`) and
 **Invert** complements the gradient's own colours (every stop flipped per channel — the blue tide
 turns amber/yellow, the base fill untouched; `grad-invert`) — polarity and colour toggles, not blend
-modes. Revert cancels all six.
+modes. Revert cancels all six. The pane's preview is the engine's own: a letter, a dim key, a mode
+key and a wide (space-like) face, each rendered exactly as the board renders it — every element the
+gradient affects, and nothing it does not (no pressed cell, no dither).
 `HINGEBOARD_NOISE` is the sane fine grain
 (0.1–2, default 0.6 for chromo themes and 0 otherwise, the random cells stay irregular); `HINGEBOARD_EROSION` is the second dither layer (0.5–8); 0 is off.
 The two are independent knobs: both may be active at once and their black cells union into one texture. `HINGEBOARD_FONT_MASK`

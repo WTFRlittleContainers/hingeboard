@@ -604,6 +604,55 @@ class GradientPaneTests(unittest.TestCase):
         self.assertEqual(self.word("grad-invert"), "0")
         self.assertFalse(st.grad_invert)
 
+    def test_gradient_preview_shows_every_affected_element(self):
+        """The pane's preview renders the flow on every element kind the
+        board paints it on (letter, dim, mode, wide) - not only the letter
+        cell (request 2026-12-10: 'only the first square with q previews')
+        - and a fill mask flattens the cell that has no ink to keep it."""
+        import cairo
+        st = self.app.st
+        st.style, st.chromo, st.red_labels, st.filled = "chromo-tide", True, True, True
+        st.raised, st.glow_noise, st.rgb, st.wave = False, True, (1.0, 0.02, 0.0), "flow"
+        st.noise, st.erosion, st.bar_theme = 0, 0, True
+        st.grad_blend, st.grad_flip, st.grad_invert = "normal", False, False
+        old_rot, self.ns["ROT"] = self.ns["ROT"], 0
+        old_size = (self.app.area.w, self.app.area.h)
+        self.app.area.w, self.app.area.h = 654, 245
+        try:
+            self.app.open_panel("gradient")
+
+            def light_counts():
+                surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 654, 245)
+                self.app.draw(self.app.area, cairo.Context(surf), 654, 245)
+                surf.flush()
+                data, stride = bytes(surf.get_data()), surf.get_stride()
+                prev = next(it for it in self.app.items() if it[1] == ("gradient", "theme"))
+                px0, py0, pw, ph = int(prev[3]) + 5, int(prev[4]) + 5, int(prev[5]) - 10, int(prev[6]) - 22
+                out = {}
+                for name, fx, cwf in (("q", 0.000, 0.20), ("1", 0.213, 0.20),
+                                      ("Shift", 0.426, 0.20), ("wide", 0.64, 0.36)):
+                    x0 = px0 + int(fx * pw)
+                    x1 = x0 + int(cwf * pw) - 6
+                    light = 0
+                    for yy in range(py0 + 3, py0 + ph - 4, 2):
+                        for xx in range(x0 + 4, x1, 2):
+                            i = yy * stride + xx * 4
+                            if 0.299 * data[i + 2] + 0.587 * data[i + 1] + 0.114 * data[i] > 140:
+                                light += 1
+                    out[name] = light
+                return out
+
+            counts = light_counts()
+            for name, light in counts.items():
+                self.assertGreater(light, 40, "a preview cell without the gradient: " + name)
+            st.fill_mask = "gradient"          # the wide cell has no ink box: nothing keeps the flow
+            self.assertEqual(light_counts()["wide"], 0)
+        finally:
+            self.app.close_panel()
+            self.ns["ROT"] = old_rot
+            self.app.area.w, self.app.area.h = old_size
+            st.font_mask, st.fill_mask = "off", "off"
+
     def test_flow_phase_modes(self):
         """tide steps diagonally with position; horizontal/vertical hold
         every face uniform; the rotation joystick's angle turns the axis

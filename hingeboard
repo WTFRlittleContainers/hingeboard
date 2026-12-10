@@ -1632,7 +1632,13 @@ class App(Gtk.ApplicationWindow):
             if kind == "preview":
                 rrect(cr, x, y, iw, ih, 10)
                 cr.set_source_rgb(0.25, 0.28, 0.33); cr.set_line_width(1.5); cr.stroke()
-                self.draw_theme_sample(cr, x + 5, y + 5, iw - 10, ih - 22)
+                if it[1][0] == "gradient":
+                    # the Gradient pane previews the engine's own faces -
+                    # every element kind the flow paints on the board, and
+                    # nothing it does not (request 2026-12-10)
+                    self.draw_gradient_sample(cr, x + 5, y + 5, iw - 10, ih - 22)
+                else:
+                    self.draw_theme_sample(cr, x + 5, y + 5, iw - 10, ih - 22)
                 cr.set_source_rgb(0.92, 0.93, 0.95)
                 _, ext = fit_font(lab, min(15, (ih - 22) * 0.6), 11, iw - 10)
                 cr.move_to(x + (iw - ext.width) / 2 - ext.x_bearing,
@@ -1678,6 +1684,84 @@ class App(Gtk.ApplicationWindow):
             _, ext = fit_font(lab, min(18, ih * 0.46), 12, iw - 10)
             cr.move_to(x + (iw - ext.width) / 2 - ext.x_bearing, y + (ih - ext.height) / 2 - ext.y_bearing)
             cr.show_text(lab)
+
+    def draw_gradient_sample(self, cr, x, y, w, h):
+        """The Gradient pane's preview: the engine's own faces, one per
+        element kind the board paints the flow on - a letter, a dim
+        (non-letter) key, a mode key, and a wide space-like face - each
+        rendered exactly as draw() renders a flow face: the flow through
+        paint_grad (blend and invert honored), the mask parity applied at
+        the preview's own ink boxes, the theme's edge and label.  No
+        pressed cell (the gradient never paints one) and no dither: the
+        pane shows the gradient and what it affects, nothing else
+        (request 2026-12-10: 'the preview row does not show all elements
+        as they will display... only the first square with q previews')"""
+        st = self.st
+        kh = max(2.0, h - 2)
+        fm = mask_has(st.fill_mask, "gradient")
+        om = mask_has(st.font_mask, "gradient")
+
+        def face(kx, kw, fill, phase, ink, mmode):
+            """One face as the board paints it: the revert/blend base when a
+            region needs it, then the flow through paint_grad, clipped per
+            the mask parity (font: face minus the ink pad; fill: the ink
+            only; both: no flow)."""
+            fx, fy, fw, fh = kx + 2, y + 1, max(2.0, kw - 4), max(2.0, kh - 4)
+            rad = min(5, kw / 5)
+            cr.save()
+            rrect(cr, fx, fy, fw, fh, rad)
+            cr.clip()
+            if mmode == "fill" and ink is None:
+                cr.restore()
+                return                          # nothing keeps the flow
+            if mmode != "plain" or (st.grad_blend != "normal" and st.grad_blend not in _BLEND_MANUAL):
+                rrect(cr, fx, fy, fw, fh, rad)
+                cr.set_source_rgb(*fill)
+                cr.fill()                       # the flat base: the masks' revert / the blend's partner
+            if mmode == "both":
+                cr.restore()
+                return
+            if mmode == "font" and ink is not None:
+                cr.set_fill_rule(cairo.FILL_RULE_EVEN_ODD)
+                cr.new_path()
+                rrect(cr, fx, fy, fw, fh, rad)
+                cr.rectangle(*ink)
+                cr.clip()                        # the ink box stays a flat pad
+            elif mmode == "fill":
+                cr.new_path()
+                cr.rectangle(*ink)
+                cr.clip()                        # successive clips intersect: face AND ink
+            self.paint_grad(cr, fx, fy, fw, fh, fill, phase, st.grad_ox, st.grad_oy)
+            cr.restore()
+
+        cells = ((0.000, 0.20, "q", False), (0.213, 0.20, "1", True),
+                 (0.426, 0.20, "Shift", True), (0.64, 0.36, "", False))
+        for cxo, cwf, lab, dim in cells:
+            kx, kw = x + cxo * w, cwf * w - 2.0
+            fill = (CHROMO_BLUE_DIM if dim else CHROMO_BLUE) if st.chromo and st.filled else (0, 0, 0)
+            edge = (CHROMO_BLUE_DIM if dim else CHROMO_BLUE) if st.chromo else \
+                ((0.26, 0.27, 0.31) if dim else (0.38, 0.40, 0.46))
+            lc = (CHROMO_RED_DIM if st.red_labels else CHROMO_ICE_DIM) if dim else \
+                (CHROMO_RED if st.red_labels else CHROMO_ICE)
+            ink = None
+            if lab:
+                cr.set_font_size(min(16, kh * 0.42))
+                ext = cr.text_extents(lab)
+                tx = kx + (kw - ext.width) / 2 - ext.x_bearing
+                ty = y + 1 + (kh - 2 - ext.height) / 2 - ext.y_bearing
+                ink = (tx + ext.x_bearing - 4, ty + ext.y_bearing - 4, ext.width + 8, ext.height + 8)
+            mmode = "both" if fm and om else "font" if om else "fill" if fm else "plain"
+            face(kx, kw, fill, st.flow_phase(kx, y), ink, mmode)
+            rrect(cr, kx, y + 1, kw, kh - 2, min(6, kw / 4))
+            cr.set_source_rgb(*edge); cr.set_line_width(1.5); cr.stroke()
+            if lab:
+                cr.set_font_size(min(16, kh * 0.42))
+                ext = cr.text_extents(lab)
+                tx = kx + (kw - ext.width) / 2 - ext.x_bearing
+                ty = y + 1 + (kh - 2 - ext.height) / 2 - ext.y_bearing
+                cr.new_path(); cr.move_to(tx, ty); cr.text_path(lab)
+                cr.set_source_rgb(0, 0, 0); cr.set_line_width(2.5); cr.stroke()
+                cr.move_to(tx, ty); cr.set_source_rgb(*lc); cr.show_text(lab)
 
     def draw_theme_sample(self, cr, x, y, w, h):
         """A mini key row in the CURRENT style, mirroring draw()'s face/edge/
