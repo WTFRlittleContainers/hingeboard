@@ -446,12 +446,13 @@ class GradientPaneTests(unittest.TestCase):
         self.app.panel = None
         self.app.panel_timer = None
         self.cfg = os.path.join(self.home, ".config", "hingeboard")
-        for f in ("grad-orient", "grad-angle"):
+        for f in ("grad-orient", "grad-angle", "grad-origin"):
             try:
                 os.unlink(os.path.join(self.cfg, f))
             except OSError:
                 pass
-        self.app.st.grad_orient, self.app.st.grad_angle = "wave", 0.0
+        self.app.st.grad_orient, self.app.st.grad_angle = "tide", 0.0
+        self.app.st.grad_ox, self.app.st.grad_oy = 0.0, 0.0
 
     def word(self, name):
         try:
@@ -469,35 +470,55 @@ class GradientPaneTests(unittest.TestCase):
         self.assertEqual(self.app.panel, "gradient")
 
     def test_pane_layout_preview_on_top(self):
-        """The theme preview sits above every gradient knob; the joystick
-        cell is a real finger target in the half-height landscape surface."""
+        """The theme preview sits above every gradient knob; both joystick
+        cells are real finger targets in the half-height landscape surface."""
         self.app.open_panel("gradient")
         got = self.app.panel_items(654.0, 245.0)
         ids = [it[1][1] for it in got]
-        self.assertEqual(ids, ["title", "done", "theme", "orient", "stick", "angle-l"])
+        self.assertEqual(ids, ["title", "done", "theme", "orient", "rotate", "origin", "readout"])
         self.assertLess(got[2][4], got[3][4])          # the preview row is above the knobs
-        stick = next(it for it in got if it[1][1] == "stick")
-        self.assertGreater(min(stick[5], stick[6]), 40.0)
+        for cid in ("rotate", "origin"):
+            stick = next(it for it in got if it[1][1] == cid)
+            self.assertGreater(min(stick[5], stick[6]), 40.0)
 
-    def test_orient_cycle_writes_and_applies(self):
-        self.assertEqual(self.app.st.grad_orient, "wave")   # chromo-tide as landed
+    def test_orient_cycle_and_clean_starts(self):
+        """tide -> horizontal -> vertical -> tide; the horizontal and
+        vertical orientations are independent clean starts: landing on one
+        zeroes the angle and the origin, untouched by the tide's state."""
+        st = self.app.st
+        st.grad_orient, st.grad_angle = "tide", 0.0
+        st.grad_ox, st.grad_oy = 0.25, -0.1           # the tide's current state
         self.app.open_panel("gradient")
         self.release("orient")
         self.assertEqual(self.word("grad-orient"), "horizontal")
-        self.assertEqual(self.app.st.grad_orient, "horizontal")
-        self.release("orient")
+        self.assertEqual(st.grad_orient, "horizontal")
+        self.assertEqual(self.word("grad-angle"), "0")      # exactly horizontal
+        self.assertEqual(self.word("grad-origin"), "0,0")
+        self.assertAlmostEqual(st.grad_angle, 0.0)
+        self.assertAlmostEqual(st.grad_ox, 0.0)
+        self.assertAlmostEqual(st.grad_oy, 0.0)
+        self.release("orient")                        # horizontal keeps the clean start too
         self.assertEqual(self.word("grad-orient"), "vertical")
-        self.assertEqual(self.app.st.grad_orient, "vertical")
+        self.assertEqual(self.word("grad-angle"), "0")
+        self.assertEqual(self.word("grad-origin"), "0,0")
+        self.assertEqual(st.grad_orient, "vertical")
         self.release("orient")
-        self.assertEqual(self.word("grad-orient"), "wave")   # wraps to the landed default
-        self.assertEqual(self.app.st.grad_orient, "wave")
+        self.assertEqual(self.word("grad-orient"), "tide")  # wraps to chromo-tide's own
+        self.assertEqual(st.grad_orient, "tide")
+
+    def test_orient_word_wave_reads_as_tide(self):
+        """A pre-rename 'wave' file (or env) still lands on the tide mode."""
+        with open(os.path.join(self.cfg, "grad-orient"), "w") as f:
+            f.write("wave\n")
+        self.app.st.apply()
+        self.assertEqual(self.app.st.grad_orient, "tide")
 
     def test_flow_phase_modes(self):
-        """wave steps diagonally with position; horizontal/vertical hold
-        every face uniform; the joystick angle rotates around the origin
+        """tide steps diagonally with position; horizontal/vertical hold
+        every face uniform; the rotation joystick's angle turns the axis
         in every mode."""
         st = self.app.st
-        st.grad_orient, st.grad_angle = "wave", 0.0
+        st.grad_orient, st.grad_angle = "tide", 0.0
         self.assertAlmostEqual(st.flow_phase(100, 60), 40.0)
         st.grad_angle = 45.0
         self.assertAlmostEqual(st.flow_phase(100, 60), 85.0)
@@ -506,11 +527,11 @@ class GradientPaneTests(unittest.TestCase):
         st.grad_orient = "vertical"
         self.assertAlmostEqual(st.flow_phase(100, 60), 135.0)
 
-    def test_joystick_drag_sets_angle_and_release_writes(self):
+    def test_rotate_joystick_sets_angle_and_release_writes(self):
         """A deliberate push rotates the axis to the stick's angle (live in
         st, so the preview follows the finger); release writes the file."""
         self.app.open_panel("gradient")
-        stick = next(it for it in self.app.items() if it[1] == ("gradient", "stick"))
+        stick = next(it for it in self.app.items() if it[1] == ("gradient", "rotate"))
         _, _, _, x, y, w, h = stick
         cx, cy, R = x + w / 2, y + h / 2, min(w, h) * 0.5
         self.app.drag(stick, cx + 0.7 * R, cy)            # push right
@@ -525,10 +546,10 @@ class GradientPaneTests(unittest.TestCase):
         self.app.st.apply()
         self.assertAlmostEqual(self.app.st.grad_angle, 135.0)
 
-    def test_joystick_dead_centre_keeps_angle(self):
+    def test_rotate_joystick_dead_centre_keeps_angle(self):
         """A resting tap near the origin must not spin the axis."""
         self.app.open_panel("gradient")
-        stick = next(it for it in self.app.items() if it[1] == ("gradient", "stick"))
+        stick = next(it for it in self.app.items() if it[1] == ("gradient", "rotate"))
         _, _, _, x, y, w, h = stick
         cx, cy, R = x + w / 2, y + h / 2, min(w, h) * 0.5
         self.app.st.grad_angle = 90.0
@@ -537,22 +558,54 @@ class GradientPaneTests(unittest.TestCase):
         self.app.release(stick)
         self.assertEqual(self.word("grad-angle"), "90")
 
+    def test_origin_joystick_offsets_and_release_writes(self):
+        """The origin joystick's vector IS the offset: full deflection
+        puts the gradient's centre on the face's edge (0.5), a centre tap
+        recentres; release writes the pair."""
+        st = self.app.st
+        self.app.open_panel("gradient")
+        stick = next(it for it in self.app.items() if it[1] == ("gradient", "origin"))
+        _, _, _, x, y, w, h = stick
+        cx, cy, R = x + w / 2, y + h / 2, min(w, h) * 0.5
+        self.app.drag(stick, cx + R, cy)                   # full right
+        self.assertAlmostEqual(st.grad_ox, 0.5, places=4)
+        self.assertAlmostEqual(st.grad_oy, 0.0, places=4)
+        self.assertIsNone(self.word("grad-origin"))        # live only until release
+        self.app.drag(stick, cx + 0.4 * R, cy + 0.6 * R)   # down-right partial
+        self.assertAlmostEqual(st.grad_ox, 0.2, places=4)
+        self.assertAlmostEqual(st.grad_oy, 0.3, places=4)
+        self.app.drag(stick, cx, cy)                       # centre tap recentres
+        self.assertAlmostEqual(st.grad_ox, 0.0, places=4)
+        self.assertAlmostEqual(st.grad_oy, 0.0, places=4)
+        self.app.drag(stick, cx - 0.6 * R, cy - 0.6 * R)   # up-left, inside the ring
+        self.app.release(stick)
+        self.assertEqual(self.word("grad-origin"), "-0.3,-0.3")
+        self.app.st.apply()
+        self.assertAlmostEqual(st.grad_ox, -0.3, places=4)
+
     def test_env_override_badges_and_blocks(self):
         os.environ["HINGEBOARD_GRAD_ANGLE"] = "45"
         try:
             self.app.st.apply()
             self.assertAlmostEqual(self.app.st.grad_angle, 45.0)
             self.app.open_panel("gradient")
-            stick = next(it for it in self.app.items() if it[1] == ("gradient", "stick"))
+            stick = next(it for it in self.app.items() if it[1] == ("gradient", "rotate"))
             _, _, _, x, y, w, h = stick
             cx, cy, R = x + w / 2, y + h / 2, min(w, h) * 0.5
             self.app.drag(stick, cx, cy - 0.7 * R)        # the drag is inert under env
             self.assertAlmostEqual(self.app.st.grad_angle, 45.0)
             self.app.release(stick)
             self.assertIsNone(self.word("grad-angle"))     # no losing file written
-            alabel = next(it for it in self.app.items() if it[1] == ("gradient", "angle-l"))[2]
-            self.assertIn("env", alabel)
-            self.release("orient")                         # orient is NOT blocked by the angle env
+            rlabel = next(it for it in self.app.items() if it[1] == ("gradient", "readout"))[2]
+            self.assertIn("env", rlabel)                   # the readout badges the angle
+            ostick = next(it for it in self.app.items() if it[1] == ("gradient", "origin"))
+            _, _, _, ox0, oy0, ow, oh = ostick
+            ocx, ocy, oR = ox0 + ow / 2, oy0 + oh / 2, min(ow, oh) * 0.5
+            self.app.drag(ostick, ocx + oR, ocy)          # origin is NOT blocked by the angle env
+            self.assertAlmostEqual(self.app.st.grad_ox, 0.5, places=4)
+            self.app.release(ostick)
+            self.assertEqual(self.word("grad-origin"), "0.5,0")
+            self.release("orient")                        # orient is not blocked either
             self.assertEqual(self.word("grad-orient"), "horizontal")
         finally:
             os.environ.pop("HINGEBOARD_GRAD_ANGLE")

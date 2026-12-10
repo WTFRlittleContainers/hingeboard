@@ -298,7 +298,8 @@ st.style, st.chromo, st.red_labels, st.filled = "chromo-tide", True, True, True
 st.raised, st.glow_noise, st.rgb = False, True, (1.0, 0.02, 0.0)
 st.noise, st.erosion, st.bar_theme = 0, 0, True
 st.font_mask, st.fill_mask = "off", "off"
-st.grad_orient, st.grad_angle = "wave", 0.0   # the Gradient pane's defaults: byte-identical to the landed theme
+st.grad_orient, st.grad_angle = "tide", 0.0   # the Gradient pane's defaults: byte-identical to the landed theme
+st.grad_ox, st.grad_oy = 0.0, 0.0
 app.latched, app.caps, app.touch = set(), False, {}
 tdata, tstride = render_surface("off", "off")
 
@@ -327,14 +328,16 @@ for _yy in range(_y0 + 4, _y0 + _h - 4, 2):
 print("tide vs flat q-face pixels differing:", _diff)
 assert _diff > (_w - 8) * (_h - 8) / 4 * 0.10, _diff    # the gradient landed
 
-# ---- gradient knobs: the Gradient pane's joystick + orientation -----------
-# Defaults (wave, 0) are what the tide section above pinned - the landed
-# theme is unchanged.  Here the knobs act: 'horizontal'/'vertical' hold
-# every face uniform (light plateau -> below-dark trough at the face
-# centre -> dark plateau along the axis), and the joystick angle moves
-# real pixels in wave mode too (it rotates the phase origin).
+# ---- gradient knobs: the Gradient pane's joysticks + orientation -------
+# Defaults (tide, 0, centred) are what the tide section above pinned - the
+# landed theme is unchanged.  Here the knobs act: 'horizontal'/'vertical'
+# are clean starts (light plateau -> dip -> dark plateau along the axis),
+# the rotation joystick moves real pixels in tide mode (it rotates the
+# phase origin), and the origin joystick shifts the whole gradient so the
+# dip rides toward the face's far edge.
 st.wave = "flow"                                 # back from the flat-fill comparison render
 st.grad_orient, st.grad_angle = "horizontal", 0.0
+st.grad_ox, st.grad_oy = 0.0, 0.0
 hdata, hstride = render_surface("off", "off")
 _row = _y0 + 6                                  # near the top edge, clear of the label ink
 prof_h = [lum(hdata, hstride, _x0 + 4 + int((_w - 8) * t), _row) for t in (0.18, 0.5, 0.8)]
@@ -353,7 +356,7 @@ assert prof_v[1] < 60, prof_v                   # the dip: the trough zone is ~1
 assert prof_v[2] < 50, prof_v                   # the dark plateau at the bottom
 assert prof_v[0] > prof_v[2] + 60, prof_v       # light >> dark, top to bottom
 
-st.grad_orient, st.grad_angle = "wave", 90.0     # the joystick rotates the wave's phase origin
+st.grad_orient, st.grad_angle = "tide", 90.0     # the rotation joystick turns the phase origin
 w2data, w2stride = render_surface("off", "off")
 _diff2 = 0
 for _yy in range(_y0, _y0 + _h, 2):
@@ -362,9 +365,30 @@ for _yy in range(_y0, _y0 + _h, 2):
         _j = _yy * w2stride + _xx * 4
         if abs(tdata[_i] - w2data[_j]) > 20:
             _diff2 += 1
-print("wave-mode angle 90 moved q-face pixels:", _diff2)
+print("tide-mode angle 90 moved q-face pixels:", _diff2)
 assert _diff2 > 100, _diff2
-st.grad_orient, st.grad_angle = "wave", 0.0
+
+# the origin joystick: +0.4 right shifts the whole gradient right - the old
+# centre sample is now pure light plateau, the dip arrives near the right edge
+st.grad_orient, st.grad_angle = "horizontal", 0.0
+st.grad_ox, st.grad_oy = 0.4, 0.0
+odata, ostride = render_surface("off", "off")
+prof_o = [lum(odata, ostride, _x0 + 4 + int((_w - 8) * t), _row) for t in (0.18, 0.5, 0.95)]
+print("origin +0.4 profile (light, still-light, dip-at-edge):", ["%.0f" % v for v in prof_o])
+assert prof_o[0] > 140, prof_o                  # light plateau, unchanged
+assert prof_o[1] > 140, prof_o                   # the old centre: the dip has moved right
+assert prof_o[2] < 60, prof_o                   # the dip now rides the face's right edge
+_diffo = 0
+for _yy in range(_y0, _y0 + _h, 2):
+    for _xx in range(_x0, _x0 + _w, 2):
+        _i = _yy * hstride + _xx * 4
+        _j = _yy * ostride + _xx * 4
+        if abs(hdata[_i] - odata[_j]) > 20:
+            _diffo += 1
+print("origin +0.4 moved q-face pixels:", _diffo)
+assert _diffo > 100, _diffo
+st.grad_orient, st.grad_angle = "tide", 0.0
+st.grad_ox, st.grad_oy = 0.0, 0.0
 st.wave = "flow"
 
 # Style.apply() rules, sandboxed away from this host's config files: env wins,

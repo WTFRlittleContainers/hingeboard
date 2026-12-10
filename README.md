@@ -187,8 +187,9 @@ Environment variables for `hingeboard` (defaults are the Surface Duo's):
 | `HINGEBOARD_NO_RAW` | off | never grab a touchscreen directly |
 | `HINGEBOARD_GAP` | `3.5` | space around each key (logical px) |
 | `HINGEBOARD_GLOW` | `chromo` | keyboard style: `chromo`, `chromo-ice`, `chromo-filled`, `chromo-filled-ice`, `chromo-vibrant-raised`, `chromo-raised`, `chromo-wave`, `chromo-tide`, `cool-white-noise`, `cool-white`, `white`, `amber` |
-| `HINGEBOARD_GRAD_ORIENT` | `wave` | gradient faces' starting orientation: `wave` (phase-steps diagonally per key, chromo-tide as landed), `horizontal`, `vertical` |
-| `HINGEBOARD_GRAD_ANGLE` | `0` | the gradient joystick's rotation around the origin, whole degrees 0–359 |
+| `HINGEBOARD_GRAD_ORIENT` | `tide` | gradient faces' starting orientation: `tide` (chromo-tide's own diagonal phase step; a legacy `wave` reads as `tide`), or clean-start `horizontal` / `vertical` — entering either zeroes the angle and origin |
+| `HINGEBOARD_GRAD_ANGLE` | `0` | the rotation joystick's angle around the gradient origin, whole degrees 0–359 |
+| `HINGEBOARD_GRAD_ORIGIN` | `0,0` | the origin joystick's offset of the gradient's centre, face-relative `x,y` fractions clamped to ±0.5 |
 | `HINGEBOARD_NOISE` | `0.6*` | fine Noise cell px: 0.1–2; 0/off; *default 0.6 on chromo themes, 0 on every other theme |
 | `HINGEBOARD_EROSION` | `0` | the second dither layer's cell px: 0.5–8; 0/off — with Noise (0.1–2) these are two free layers, not a fine/coarse split |
 | `HINGEBOARD_BAR_THEME` | `1` | top bar follows the theme's colour and dither; `0`/`off`/`plain` keeps it neutral and dither-free |
@@ -214,11 +215,14 @@ classification chart: each face is two flat plateaus — bright and base — joi
 *below* the dark plateau at the midline cusp (the Craik–O'Brien–Cornsweet profile the chart draws as continuous
 curves; the staircase is Type IIa). The unit's axis rotates with key position, the Rice wave's phase step, so the
 local drift vectors travel as a wave instead of sliding one way. Pressed keys stay flat red.
-**Settings → Appearance → Gradient** is the gradient engine's pane: the theme preview on top, then
-a **joystick** that rotates the gradient axis around its origin (drag live, written on release;
-0° right, 90° up) and an **Orient** toggle cycling the starting orientation — `wave` (the
-phase-stepping above), `horizontal`, `vertical` (uniform faces at the stick angle / plus 90°).
-Both knobs persist as `grad-orient` / `grad-angle`; `wave` + `0°` reproduces the landed theme exactly.
+**Settings → Appearance → Gradient** is the gradient engine's pane: the theme preview on top, then two
+**joysticks** and an **Orient** toggle. The *rotate* joystick spins the gradient axis around its origin
+(drag live, written on release; 0° right, 90° up; a dead centre keeps the angle). The *origin* joystick
+moves the gradient's centre within each face (face-relative ±0.5 — full push parks the transition on the
+key's edge; a centre tap recentres). The toggle cycles `tide` (the phase-stepping above, the theme's own
+name) → `horizontal` → `vertical`, and the latter two are **clean starts**: entering them zeroes the
+angle and origin, so they begin exactly horizontal / vertical regardless of the tide's state. All three
+knobs persist (`grad-orient` / `grad-angle` / `grad-origin`); the defaults reproduce the landed theme exactly.
 `HINGEBOARD_NOISE` is the sane fine grain
 (0.1–2, default 0.6 for chromo themes and 0 otherwise, the random cells stay irregular); `HINGEBOARD_EROSION` is the second dither layer (0.5–8); 0 is off.
 The two are independent knobs: both may be active at once and their black cells union into one texture. `HINGEBOARD_FONT_MASK`
