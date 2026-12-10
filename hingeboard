@@ -387,10 +387,39 @@ pad = UInput({E.EV_KEY: [K.BTN_SOUTH, K.BTN_EAST, K.BTN_NORTH, K.BTN_WEST, K.BTN
              name="Hingeboard gamepad", vendor=0x045e, product=0x028e)   # Xbox-360-style IDs: games map it
 
 
+# ---- panels (docs/settings.md) ----------------------------------------------
+# A panel is a modal state of the app, not a new surface: while one is open,
+# items() returns only its controls, draw() renders it in the neutral panel
+# colours (never the theme: a broken custom theme must not make the settings
+# unreadable), and release() dispatches to panel_release().  A panel is data:
+#   title      the centred heading
+#   controls   a row of {kind, id, label[, accent]} - "button" is a tap
+#              control; toggle/stepper/tile arrive with the settings panes
+#   bw, gap    the row's button width and gap as width fractions; the row is
+#              centred, so the exit numbers (0.34/0.08) land on the old
+#              0.12/0.54 x positions exactly
+#   timeout_s  auto-cancel after N seconds; absent = the panel stays open
+# The old "are you sure" confirm is the first registered panel, byte-identical
+# in geometry, colours, labels and its 6 s auto-cancel.
+PANELS = {
+    "exit": {
+        "title": "Switch to phone mode?",
+        "controls": [
+            {"kind": "button", "id": "yes", "label": "Switch", "accent": True},
+            {"kind": "button", "id": "no", "label": "Cancel"},
+        ],
+        "bw": 0.34, "gap": 0.08,
+        "timeout_s": 6,
+    },
+}
+
+
 class App(Gtk.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title="Hingeboard")
         self.st = Style()                  # live appearance state (docs/settings.md)
+        self.panel = None                  # open modal panel id, or None (docs/settings.md)
+        self.panel_timer = None            # its auto-cancel timeout source
         self.mode, self.desktop, self.latched, self.caps = os.environ.get("HINGEBOARD_MODE", "keys"), False, set(), bool(seat_caps())
         GLib.timeout_add(600, self.start_latch)   # re-apply after startup pack cleanup clears the latches
         self.lpack = None                  # active layout pack (mode == "pack")
@@ -647,11 +676,10 @@ class App(Gtk.ApplicationWindow):
         W, H = self.area.get_width(), self.area.get_height()
         return {0: (px, py), 90: (py, W - px), 270: (H - py, px), 180: (W - px, H - py)}[ROT]
     def items(self):
-        w, h0 = self.frame(); top = h0 * (TOP_PAD if self.mode == "keys" else 0.03)
-        if getattr(self, "confirm", False):      # "are you sure" panel: only its two buttons are live
-            bw, bh = w * 0.34, h0 * 0.24; y = top + (h0 - top) * 0.52
-            return [("confirm", "yes", "Switch", w * 0.12, y, bw, bh),
-                    ("confirm", "no", "Cancel", w * 0.54, y, bw, bh)]
+        w, h0 = self.frame()
+        if self.panel:                    # a modal panel is open: only its controls are live
+            return self.panel_items(w, h0)
+        top = h0 * (TOP_PAD if self.mode == "keys" else 0.03)
         out = self.layout(w, h0 - top)
         # dead strip along the hinge edge: everything moves down by 'top'; touches there hit nothing. The keyboard's
         # icon row reaches halfway into it (request: "scooch up the special buttons")
@@ -783,17 +811,19 @@ class App(Gtk.ApplicationWindow):
         if ROT == 90: cr.translate(W, 0); cr.rotate(math.pi / 2)
         elif ROT == 270: cr.translate(0, H); cr.rotate(-math.pi / 2)
         elif ROT == 180: cr.translate(W, H); cr.rotate(math.pi)
-        if getattr(self, "confirm", False):       # the "are you sure" panel
+        if self.panel:                       # a modal panel (the old "are you sure" confirm)
+            spec = PANELS[self.panel]
             w, h0 = self.frame(); top = h0 * (TOP_PAD if self.mode == "keys" else 0.03)
             cr.set_source_rgb(0.92, 0.93, 0.95); cr.select_font_face("Sans"); cr.set_font_size(min(26, h0 * 0.07))
-            msg = "Switch to phone mode?"; ext = cr.text_extents(msg)
+            msg = spec.get("title", ""); ext = cr.text_extents(msg)
             cr.move_to((w - ext.width) / 2 - ext.x_bearing, top + (h0 - top) * 0.30); cr.show_text(msg)
             for it in self.items():
-                _, code, lab, x, y, iw, ih = it
+                _, (pid, cid), lab, x, y, iw, ih = it
+                ctl = next((c for c in spec["controls"] if c["id"] == cid), {})
                 down = any(v[:3] == it[:3] for v in self.touch.values())
                 rrect(cr, x, y, iw, ih, 12)
                 if down: cr.set_source_rgb(0.25, 0.55, 0.95); cr.fill_preserve()
-                cr.set_source_rgb(*((0.95, 0.55, 0.10) if code == "yes" else (0.55, 0.57, 0.65)))
+                cr.set_source_rgb(*((0.95, 0.55, 0.10) if ctl.get("accent") else (0.55, 0.57, 0.65)))
                 cr.set_line_width(2); cr.stroke()
                 cr.set_source_rgb(0.92, 0.93, 0.95); cr.set_font_size(min(24, ih * 0.35))
                 ext = cr.text_extents(lab)
@@ -1479,10 +1509,54 @@ class App(Gtk.ApplicationWindow):
             self.windows = wins; self.area.queue_draw()
         return True
 
-    def confirm_timeout(self):
-        if getattr(self, "confirm", False):
-            self.confirm = False; self.area.queue_draw()
-        return False
+    # ---- modal panels (docs/settings.md) -------------------------------------
+    def open_panel(self, pid):
+        """Open a modal panel; PANELS[pid] carries its controls and the optional
+        auto-cancel timeout.  Re-opening or switching panels re-arms the timer
+        instead of leaking a stale one."""
+        spec = PANELS.get(pid)
+        if not spec:
+            return
+        if self.panel_timer is not None:
+            GLib.source_remove(self.panel_timer); self.panel_timer = None
+        self.panel = pid
+        if spec.get("timeout_s"):
+            armed = pid                      # an abandoned timer must not close a later panel
+            def _timeout():
+                self.panel_timer = None
+                if self.panel == armed:
+                    self.close_panel()
+                return False
+            self.panel_timer = GLib.timeout_add(spec["timeout_s"] * 1000, _timeout)
+        self.area.queue_draw()
+
+    def close_panel(self):
+        if self.panel_timer is not None:
+            GLib.source_remove(self.panel_timer); self.panel_timer = None
+        self.panel = None
+        self.area.queue_draw()
+
+    def panel_items(self, w, h0):
+        """The open panel's control row as hit items.  Same layout as the old
+        confirm: buttons bw wide with gap between, the row centred, height
+        0.24 h, at 0.52 of the area below the dead strip."""
+        spec = PANELS[self.panel]
+        top = h0 * (TOP_PAD if self.mode == "keys" else 0.03)
+        bw, gap = w * spec.get("bw", 0.34), w * spec.get("gap", 0.08)
+        n = max(1, len(spec["controls"]))
+        x = (w - (n * bw + (n - 1) * gap)) / 2
+        y = top + (h0 - top) * 0.52; bh = h0 * 0.24
+        return [("panel", (self.panel, c["id"]), c.get("label", ""), x + i * (bw + gap), y, bw, bh)
+                for i, c in enumerate(spec["controls"])]
+
+    def panel_release(self, pid, cid):
+        """A panel control was tapped.  Exit: Switch runs the same clean Exit
+        path as before; anything else just closes.  The settings panes add
+        their dispatch here (steppers keep the pane open)."""
+        if pid == "exit":
+            self.close_panel()
+            if cid == "yes":
+                self.quit(switch=True)
 
     def drag(self, it, fx, fy):
         """thumbstick: deflection from the ring's centre -> ABS_X/ABS_Y (full range at the ring edge, clamped);
@@ -1587,9 +1661,8 @@ class App(Gtk.ApplicationWindow):
                 args = ["wlrctl", "toplevel", "focus"] + (["app_id:" + app] if app else []) + (["title:" + title] if title else [])
                 try: subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 except OSError: pass
-        elif kind == "confirm":
-            self.confirm = False
-            if code == "yes": self.quit(switch=True)
+        elif kind == "panel":
+            self.panel_release(*code)
         elif kind == "bar":
             # switches (keys/gamepad, swap, flip, screens): a quick second tap must not undo the first.
             # The touchpad button is deliberately not debounced: tap on/off and a long press for
@@ -1611,9 +1684,8 @@ class App(Gtk.ApplicationWindow):
                 kbd.write(E.EV_KEY, K.KEY_ENTER, 0); kbd.syn()
             elif code == "exit":
                 # "are you sure" first (request 2026-11-06: "i clicked phone by accident ... that might need a are you
-                # sure pannel"); it cancels itself after 6 s
-                self.confirm = True
-                GLib.timeout_add(6000, self.confirm_timeout)
+                # sure pannel"); the panel spec carries its 6 s auto-cancel
+                self.open_panel("exit")
             elif code == "toggle":
                 if self.mode == "pack":           # a pack -> back to typing, and remember that
                     self.leave_pack()

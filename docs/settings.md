@@ -79,21 +79,35 @@ Default noise follows the settled rule unchanged: 0.6 on every chromo theme,
 
 ## Panes
 
-Panels are a state of the app, not a new surface: `self.panel` generalizes
-today's `self.confirm`. A panel is data — a title, a list of controls, a nav
-row — so a new knob is an entry, not drawing code.
+Panels are a state of the app, not a new surface: `self.panel` replaces the old
+`self.confirm`, and a panel is data in a module-level `PANELS` registry — a new
+pane is an entry, not drawing code. Landed shape (Phase 1):
 
-Control vocabulary: `button` (tap), `toggle` (on/off), `stepper` (−/+ over
-tested values), `tile` (a rendered preview). Stateful controls join the
-bar's ghost-contact ownership rules: only the touch sequence that pressed a
-stepper may release it.
+    PANELS["exit"] = {
+        "title": "Switch to phone mode?",
+        "controls": [ {"kind": "button", "id": "yes", "label": "Switch", "accent": True},
+                      {"kind": "button", "id": "no", "label": "Cancel"} ],
+        "bw": 0.34, "gap": 0.08,      # row fractions; the centred row lands on the old 0.12/0.54 x positions
+        "timeout_s": 6,                # auto-cancel; absent = the panel stays open
+    }
+
+While a panel is open, `items()` returns only its controls, `draw()` renders it
+in the neutral white-on-black (never the theme), and `release()` dispatches to
+`panel_release(pid, cid)`. The exit confirm is the first registered panel,
+byte-identical in geometry, colours, labels and its 6 s auto-cancel; a timeout
+abandoned by a panel switch cannot close the next panel.
+
+Control vocabulary: `button` (tap) is implemented; `toggle` (on/off),
+`stepper` (−/+ over tested values) and `tile` (a rendered preview) arrive with
+the Appearance pane. Steppers will join the bar's ghost-contact ownership
+rules: only the touch sequence that pressed one may release it.
 
 | Phase | Pane | Contents |
 |---|---|---|
-| 1 | framework | `self.panel`, registry, the exit confirm as the first registered panel (byte-identical behaviour) |
+| 1 (landed) | framework | `PANELS` registry, `open_panel`/`close_panel`, the exit confirm byte-identical |
 | 2 | Appearance | theme tiles (live), Noise stepper, Erosion stepper (exclusive with Noise), bar-theme toggle, font-mask toggle; every control writes its file and re-applies |
 | 3 | Growth | keyboard feel (top pad, gap, repeat delay/rate, stick deadzone); bar editor (hide/reorder); theme files (`themes/*.json` discovered repo → `/usr/share` → `~/.config`, auto-listed); per-app pack bindings (writes pack `match` rules); effective-config dump (read-only) |
-| 4 | Docs/tests | `docs/settings.md` (this file), README rewritten around the UI, dedicated unittest for the registry |
+| 4 | Docs/README | README Settings section rewritten around the UI once the panes land (this file and `tests/test_panels.py` already exist) |
 
 Theme `chromo-raised` is marked incomplete in the README; it appears with the
 same mark in the pane.
