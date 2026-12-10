@@ -1,0 +1,195 @@
+#!/usr/bin/python3
+"""Headless style probe for the live Style state (docs/settings.md).
+
+Renders the real app source with fake gi/evdev (via hb_app_smoke, which runs
+first) and drives app.st directly -- the supported preview/probe seam since
+the style moved off module globals.  Asserts the pixel facts the session
+probes established: a press lights the gutter, the neighbouring outline key
+stays black inside, the filled neighbour reads blue, and the dither roughness
+ratios hold.  Then proves the point of the Phase 0 refactor: flipping style
+fields re-renders differently in the same process, and flipping back
+reproduces the exact counts; the dither cache is keyed per scale.
+
+Optional: STYLE_PROBE_OUT=<dir> writes the comparison sheet there.
+"""
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import hb_app_smoke as s          # runs the wiring smoke, leaves app/ns in globals
+import cairo
+
+app, ns = s.app, s.ns
+K = ns["K"]
+ns["ROT"] = 0                      # draw() rotates the canvas; items() does not
+app.area.w, app.area.h = 720, 474
+app.mode, app.pack_id, app.lrt = "keys", None, None
+app.latched, app.caps, app.touch = set(), False, set()
+
+items = app.items()
+key = next(it for it in items if it[0] == "key" and it[1] == K.KEY_SPACE)
+row = [it for it in items if it[0] == "key" and abs(it[4] - key[4]) < 2 and it[3] > key[3] + key[5]]
+nbr = min(row, key=lambda it: it[3])
+
+# (label, chromo, red_labels, filled, glow_noise, rgb, noise) -- the same variants
+# the glow/erosion probes rendered, now assigned through the Style object.
+VARIANTS = [
+    ("plain",      False, False, False, False, (0.80, 0.90, 1.0), 0),
+    ("chromo",     True,  True,  False, True,  (1.0, 0.02, 0.0), 2),
+    ("ice",        True,  False, False, True,  (1.0, 0.02, 0.0), 2),
+    ("filled",     True,  True,  True,  True,  (1.0, 0.02, 0.0), 1),
+    ("filled-ice", True,  False, True,  True,  (1.0, 0.02, 0.0), 1),
+    ("flip-a",     True,  True,  False, True,  (1.0, 0.02, 0.0), 0),
+    ("flip-b",     True,  True,  True,  True,  (1.0, 0.02, 0.0), 0),
+]
+
+
+def render(label, chromo, red_labels, filled, glow_noise, rgb, noise):
+    """Assign the style fields directly (the preview seam), then draw."""
+    st = app.st
+    st.style = label
+    st.chromo, st.red_labels, st.filled = chromo, red_labels, filled
+    st.glow_noise, st.rgb, st.noise = glow_noise, rgb, noise
+    app.latched = {K.KEY_LEFTSHIFT, K.KEY_LEFTCTRL, K.KEY_LEFTALT} if filled else set()
+    app.caps = filled
+    app.touch = {"glow": key}
+    surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 720, 474)
+    app.draw(app.area, cairo.Context(surf), 720, 474)
+    surf.flush()
+    return surf
+
+
+def px(surf, x, y):
+    stride = surf.get_stride()
+    data = bytes(surf.get_data())
+    i = int(y) * stride + int(x) * 4
+    b, gr, r, a = data[i:i + 4]
+    return r, gr, b
+
+
+def roughness(surf):
+    # the 3.5 px gap above the wide key, sampled pixel by pixel across its width
+    y = key[4] - 1.75
+    vals = [sum(px(surf, x, y)) for x in range(int(key[3] + 6), int(key[3] + key[5] - 6))]
+    return sum(abs(vals[i + 1] - vals[i]) for i in range(len(vals) - 1)) / max(1, len(vals) - 1)
+
+
+def count(surf, x, y, w, h, match):
+    """pixels in the rect whose colour satisfies match(r, g, b)"""
+    stride = surf.get_stride()
+    data = bytes(surf.get_data())
+    n = 0
+    for yy in range(int(y), int(y + h)):
+        base = yy * stride
+        for xx in range(int(x), int(x + w)):
+            b, gr, r, a = data[base + xx * 4: base + xx * 4 + 4]
+            if match(r, gr, b):
+                n += 1
+    return n
+
+
+def is_blue(r, g, b):    # CHROMO_BLUE (0, 15, 255) and CHROMO_BLUE_DIM (0, 7, 140)
+    return b > 100 and r < 80 and g < 90
+
+
+surfs = {v[0]: render(*v) for v in VARIANTS}
+plain, chromo, ice, filled, filled_ice = (surfs[v[0]] for v in VARIANTS[:5])
+flip_a, flip_b = surfs["flip-a"], surfs["flip-b"]
+
+kx, ky = key[3] + key[5], key[4] + key[6] / 2
+plain_gutter = px(plain, (kx + nbr[3]) / 2, ky)
+chromo_gutter = max((px(chromo, (kx + nbr[3]) / 2, ky + dy) for dy in (-2, -1, 0, 1, 2)), key=sum)
+filled_gutter = max((px(filled, (kx + nbr[3]) / 2, ky + dy) for dy in (-2, -1, 0, 1, 2)), key=sum)
+neighbour = px(chromo, nbr[3] + 10, nbr[4] + 10)      # outline variant: interior must stay black
+plain_rough, chromo_rough, filled_rough = roughness(plain), roughness(chromo), roughness(filled)
+print("key", key[1], key[3:], "neighbour", nbr[1], nbr[3:])
+print("plain gutter", plain_gutter, "chromo gutter", chromo_gutter, "filled gutter", filled_gutter)
+print("neighbour outline", neighbour)
+print("roughness plain %.2f chromo %.2f filled %.2f" % (plain_rough, chromo_rough, filled_rough))
+assert sum(plain_gutter) > 20, "plain gutter did not light up"
+assert sum(chromo_gutter) > 20, "chromo gutter did not light up"
+assert sum(filled_gutter) > 20, "filled gutter did not light up"
+assert sum(neighbour) < 6, "glow leaked inside the neighbouring outline key"
+# the filled face: enough blue inside the neighbour to rule out the edge ring
+assert count(filled, nbr[3] + 5, nbr[4] + 5, nbr[5] - 10, nbr[6] - 10, is_blue) > 500
+assert chromo_rough > max(8.0, 2.5 * plain_rough), (plain_rough, chromo_rough)
+
+# ---- the Phase 0 acceptance: a live style flip re-renders in the same process ----
+# the neighbour is idle in every render, so its interior is the discriminant:
+# black under the outline theme, the (dim) blue face under the filled one.
+kw, kh = int(nbr[5] - 10), int(nbr[6] - 10)
+ka = count(flip_a, nbr[3] + 5, nbr[4] + 5, kw, kh, is_blue)
+kb = count(flip_b, nbr[3] + 5, nbr[4] + 5, kw, kh, is_blue)
+print("neighbour blue: outline %d vs filled %d (same process, no restart)" % (ka, kb))
+assert kb > 500 + 10 * ka, (ka, kb)
+# and it is reversible: the same fields give the same pixels again
+flip_a2 = render(*next(v for v in VARIANTS if v[0] == "flip-a"))
+ka2 = count(flip_a2, nbr[3] + 5, nbr[4] + 5, kw, kh, is_blue)
+assert ka2 == ka, (ka, ka2)
+
+# dither cache is keyed per scale; equal scales share one pattern
+kn = ns["key_noise_pattern"]
+assert kn(1.0) is not kn(2.0) and kn(2.0) is kn(2.0)
+
+# Style.apply() rules, sandboxed away from this host's config files: env wins,
+# a chromo theme defaults to Noise 0.6, a non-chromo theme to 0, explicit wins.
+import tempfile
+Style = ns["Style"]
+old_home, old_glow, old_noise, old_erosion = (os.environ.get("HOME"),
+                                              os.environ.get("HINGEBOARD_GLOW"),
+                                              os.environ.get("HINGEBOARD_NOISE"),
+                                              os.environ.get("HINGEBOARD_EROSION"))
+try:
+    os.environ["HOME"] = tempfile.mkdtemp(prefix="hb-style-")
+    for k in ("HINGEBOARD_GLOW", "HINGEBOARD_NOISE", "HINGEBOARD_EROSION"):
+        os.environ.pop(k, None)
+    os.environ["HINGEBOARD_GLOW"] = "chromo-filled"
+    st = Style()
+    assert st.style == "chromo-filled" and st.chromo and st.filled, st.style
+    assert st.noise == 0.6, st.noise
+    os.environ["HINGEBOARD_GLOW"] = "white"
+    st.apply()
+    assert st.style == "white" and not st.chromo and st.noise == 0.0, (st.style, st.noise)
+    os.environ["HINGEBOARD_NOISE"] = "1.5"
+    st.apply()
+    assert st.noise == 1.5, st.noise
+    os.environ.pop("HINGEBOARD_NOISE"); os.environ["HINGEBOARD_EROSION"] = "3"
+    st.apply()
+    assert st.noise == 3.0, st.noise
+    os.environ["HINGEBOARD_NOISE"] = "off"
+    st.apply()
+    assert st.noise == 0, st.noise
+finally:
+    for k, v in (("HOME", old_home), ("HINGEBOARD_GLOW", old_glow),
+                 ("HINGEBOARD_NOISE", old_noise), ("HINGEBOARD_EROSION", old_erosion)):
+        if v is None:
+            os.environ.pop(k, None)
+        else:
+            os.environ[k] = v
+
+out = os.environ.get("STYLE_PROBE_OUT")
+if out:
+    try:
+        from PIL import Image, ImageDraw
+        os.makedirs(out, exist_ok=True)
+        variants = [("filled off", "filled", 0), ("filled noise 1", "filled", 1),
+                    ("filled noise 2", "filled", 2), ("filled erosion 3", "filled", 3)]
+        labelh = 38
+        sheet = Image.new("RGB", (720 * len(variants), 474 + labelh), (0, 0, 0))
+        draw = ImageDraw.Draw(sheet)
+        for i, (label, style, scale) in enumerate(variants):
+            v = next(v for v in VARIANTS if v[0] == style)
+            surf = render(*(v[:6] + (scale,)))
+            path = os.path.join(out, "style-probe-%s-s%d.png" % (style, scale))
+            surf.write_to_png(path)
+            im = Image.open(path).convert("RGB")
+            x = i * 720
+            sheet.paste(im, (x, labelh))
+            draw.text((x + 12, 10), label, fill=(225, 235, 255))
+        sheet.save(os.path.join(out, "style-probe-sheet.png"))
+        print("sheet", os.path.join(out, "style-probe-sheet.png"))
+    except ImportError:
+        print("PIL unavailable; skipped the sheet")
+
+print("STYLE PROBE OK")

@@ -165,25 +165,8 @@ def font_mask_choice():
     return word in ("1", "on", "yes", "true")
 
 
-GLOW_STYLE = glow_choice()
-GLOW_RGB, GLOW_NOISE, CHROMO, CHROMO_RED_LABELS, CHROMO_FILLED, CHROMO_RAISED = GLOW_PRESETS[GLOW_STYLE]
-GLOW_DEFAULT_NOISE = 0.6 if CHROMO else 0.0
-BAR_THEME = bar_theme_choice()
-FONT_MASK = font_mask_choice()
 GLOW_KINDS = ("key", "pkey", "pbtn", "pad", "dir", "bar", "rect", "win")
 _GLOW_NOISE = None
-
-
-def bar_icon_color(active=False):
-    """The top bar's icon colour: theme foreground when it follows the theme,
-    neutral when it does not. Active state fills keep a light icon for contrast."""
-    if not BAR_THEME:
-        return (0.92, 0.93, 0.95)
-    if active:
-        return CHROMO_ICE if CHROMO else (0.92, 0.93, 0.95)
-    if CHROMO:
-        return CHROMO_RED if CHROMO_RED_LABELS else CHROMO_ICE
-    return GLOW_RGB
 
 
 def glow_noise_pattern():
@@ -210,9 +193,10 @@ def glow_noise_pattern():
     return _GLOW_NOISE[0]
 
 
-def dither_choice():
+def dither_choice(default=0.0):
     """HINGEBOARD_NOISE (fine, 0.1-1) then HINGEBOARD_EROSION (coarse, >1 to 8),
-    then ~/.config/hingeboard/noise or erosion, then 0 (off)."""
+    then ~/.config/hingeboard/noise or erosion, then the theme's default
+    (0.6 on chromo themes, 0 on every other theme)."""
     word = os.environ.get("HINGEBOARD_NOISE", "").strip()
     if not word:
         try:
@@ -229,7 +213,7 @@ def dither_choice():
             except OSError:
                 word = ""
     if not word:
-        return GLOW_DEFAULT_NOISE           # chromo themes 0.6; every other theme 0
+        return default            # the caller's theme default: chromo 0.6, others 0
     if word in ("off", "0"):
         return 0
     try:
@@ -238,16 +222,16 @@ def dither_choice():
         return 0
 
 
-KEY_NOISE_SCALE = dither_choice()
 KEY_NOISE_DENSITY = 0.32
-_KEY_NOISE = None
+_KEY_NOISE = {}                 # scale -> (pattern, surface): a live change never reuses a stale grain
 
 
-def key_noise_pattern():
+def key_noise_pattern(scale):
     """A tiled black-cell dither painted over the whole overlay after the items.
-    The colored marks get black holes; the black background is unchanged."""
-    global _KEY_NOISE
-    if _KEY_NOISE is None:
+    The colored marks get black holes; the black background is unchanged.
+    Cached per scale so a live noise change (settings pane, probe) picks the
+    right grain without anyone touching the cache."""
+    if scale not in _KEY_NOISE:
         cells = 128
         size = cells
         surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, size, size)
@@ -267,10 +251,33 @@ def key_noise_pattern():
         pat.set_extend(cairo.EXTEND_REPEAT)
         pat.set_filter(cairo.FILTER_NEAREST)
         mat = cairo.Matrix()
-        mat.scale(1.0 / KEY_NOISE_SCALE, 1.0 / KEY_NOISE_SCALE)
+        mat.scale(1.0 / scale, 1.0 / scale)
         pat.set_matrix(mat)
-        _KEY_NOISE = (pat, surf)
-    return _KEY_NOISE[0]
+        _KEY_NOISE[scale] = (pat, surf)
+    return _KEY_NOISE[scale][0]
+
+
+class Style:
+    """Live appearance state (docs/settings.md): everything the draw path needs
+    for looks, re-appliable without a restart.  A settings pane calls apply() to
+    re-read the env/one-word-file choices after writing one; probes and previews
+    assign fields directly.  Before this existed the values were module globals
+    read once at import, so every look change required a process restart."""
+    __slots__ = ("style", "rgb", "glow_noise", "chromo", "red_labels",
+                 "filled", "raised", "noise", "bar_theme", "font_mask")
+
+    def apply(self):
+        """Re-read every choice with the same env-then-file order as startup."""
+        self.style = glow_choice()
+        (self.rgb, self.glow_noise, self.chromo, self.red_labels,
+         self.filled, self.raised) = GLOW_PRESETS[self.style]
+        # Noise defaults to the theme rule: 0.6 on chromo, 0 elsewhere; explicit wins
+        self.noise = dither_choice(0.6 if self.chromo else 0.0)
+        self.bar_theme = bar_theme_choice()
+        self.font_mask = font_mask_choice()
+
+    def __init__(self):
+        self.apply()
 
 
 # 2026-11-06: right click top LEFT (a mouse symbol, right button orange), a gamepad/keyboard SYMBOL in the
@@ -383,6 +390,7 @@ pad = UInput({E.EV_KEY: [K.BTN_SOUTH, K.BTN_EAST, K.BTN_NORTH, K.BTN_WEST, K.BTN
 class App(Gtk.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title="Hingeboard")
+        self.st = Style()                  # live appearance state (docs/settings.md)
         self.mode, self.desktop, self.latched, self.caps = os.environ.get("HINGEBOARD_MODE", "keys"), False, set(), bool(seat_caps())
         GLib.timeout_add(600, self.start_latch)   # re-apply after startup pack cleanup clears the latches
         self.lpack = None                  # active layout pack (mode == "pack")
@@ -752,7 +760,20 @@ class App(Gtk.ApplicationWindow):
         return None
 
     # ---- drawing
+    def bar_icon_color(self, active=False):
+        """The top bar's icon colour: theme foreground when it follows the theme,
+        neutral when it does not. Active state fills keep a light icon for contrast."""
+        st = self.st
+        if not st.bar_theme:
+            return (0.92, 0.93, 0.95)
+        if active:
+            return CHROMO_ICE if st.chromo else (0.92, 0.93, 0.95)
+        if st.chromo:
+            return CHROMO_RED if st.red_labels else CHROMO_ICE
+        return st.rgb
+
     def draw(self, area, cr, W, H):
+        st = self.st
         if DEBUG and not getattr(self, "_draw_logged", False):
             self._draw_logged = True
             print(f"hingeboard: first draw {W}x{H} mode={self.mode} pack={self.pack_id} "
@@ -795,9 +816,9 @@ class App(Gtk.ApplicationWindow):
                     self.draw_stick(cr, o[0] - o[2], o[1] - o[2], 2 * o[2], True, self.sticks.get(code))
                 else:
                     r = 0.42 * min(iw, ih)
-                    cr.save(); cr.set_source_rgb(*(CHROMO_BLUE_DIM if CHROMO else (0.24, 0.25, 0.30))); cr.set_line_width(2)
+                    cr.save(); cr.set_source_rgb(*(CHROMO_BLUE_DIM if st.chromo else (0.24, 0.25, 0.30))); cr.set_line_width(2)
                     cr.new_path(); cr.arc(x + iw / 2, y + ih / 2, r, 0, 2 * math.pi); cr.stroke()
-                    if CHROMO:                      # the idle knob still reads as the red foreground layer
+                    if st.chromo:                      # the idle knob still reads as the red foreground layer
                         cr.new_path(); cr.arc(x + iw / 2, y + ih / 2, max(3.0, r * 0.42), 0, 2 * math.pi)
                         cr.set_source_rgb(*CHROMO_RED_DIM); cr.fill()
                     cr.restore()
@@ -805,7 +826,7 @@ class App(Gtk.ApplicationWindow):
             if kind in ("stickzone", "pstick"):          # drawn only while a thumb holds it, centred under the thumb
                 cr.save(); cr.rectangle(x, y, iw, ih); cr.set_source_rgb(0, 0, 0); cr.fill(); cr.restore()
                 if code == "ls":                         # a small dashed line in the middle: where the halves meet
-                    cr.save(); cr.set_source_rgb(*(CHROMO_BLUE_DIM if CHROMO else (0.30, 0.31, 0.36))); cr.set_line_width(1.5); cr.set_dash([6, 8])
+                    cr.save(); cr.set_source_rgb(*(CHROMO_BLUE_DIM if st.chromo else (0.30, 0.31, 0.36))); cr.set_line_width(1.5); cr.set_dash([6, 8])
                     cr.move_to(x + iw, y + ih * 0.15); cr.line_to(x + iw, y + ih * 0.85); cr.stroke(); cr.restore()
                 o = (getattr(self, "stick_origin", None) or {}).get(code)
                 if o: self.draw_stick(cr, o[0] - o[2], o[1] - o[2], 2 * o[2], True, self.sticks.get(code, (0.0, 0.0)))
@@ -825,12 +846,12 @@ class App(Gtk.ApplicationWindow):
             if on: edge = (0.25, 0.55, 0.95)
             if kind == "pad" and code in PAD_COLORS: edge = PAD_COLORS[code]
             if down: fill = PAD_COLORS.get(code, (0.25, 0.55, 0.95)) if kind == "pad" else (0.25, 0.55, 0.95)
-            raised = CHROMO_RAISED and kind in ("key", "pkey", "pbtn", "dir", "win")
-            raised_chromo = raised and CHROMO_RAISED == "chromo"
+            raised = st.raised and kind in ("key", "pkey", "pbtn", "dir", "win")
+            raised_chromo = raised and st.raised == "chromo"
             mode_key = raised_chromo and kind == "key" and code in MODE_KEYS
-            if CHROMO and CHROMO_FILLED and not down and kind in ("key", "pkey", "pbtn", "dir", "win") and not raised:
+            if st.chromo and st.filled and not down and kind in ("key", "pkey", "pbtn", "dir", "win") and not raised:
                 fill = CHROMO_BLUE_DIM if dim else CHROMO_BLUE
-            if CHROMO and kind != "pad":
+            if st.chromo and kind != "pad":
                 edge = CHROMO_BLUE_DIM if dim else CHROMO_BLUE
                 if on: edge = CHROMO_RED
                 if raised_chromo:
@@ -855,16 +876,16 @@ class App(Gtk.ApplicationWindow):
                 cr.show_text(lab); continue
             if kind == "bar":                            # the top bar: icons only, no outline; a soft grey while pressed
                 rrect(cr, x, y, iw, ih, 8); cr.set_source_rgb(0, 0, 0); cr.fill()
-                st = getattr(self, "dict_state", None) if code == "mic" else None
+                ds = getattr(self, "dict_state", None) if code == "mic" else None
                 tp = code == "touchpad" and touchpad_on()   # orange = trackpad, purple = positional
                 tp_abs = tp and touchpad_mode() == "absolute"
                 hv = code == "hover" and self.hover
-                bar_active = bool(down or st or tp or hv)
+                bar_active = bool(down or ds or tp or hv)
                 if bar_active:                              # mic: orange = loading the model, red = listening
                     rrect(cr, x, y, iw, ih, 8)
-                    cr.set_source_rgb(*((0.85, 0.20, 0.18) if st == "listening"
+                    cr.set_source_rgb(*((0.85, 0.20, 0.18) if ds == "listening"
                                         else (0.55, 0.33, 0.85) if tp_abs
-                                        else (0.95, 0.55, 0.10) if (st or tp)
+                                        else (0.95, 0.55, 0.10) if (ds or tp)
                                         else (0.25, 0.55, 0.95) if hv
                                         else (0.16, 0.17, 0.20))); cr.fill()
                 self.draw_icon(cr, x, y, iw, ih, {"lclick": "mouse-l", "rclick": "mouse", "exit": "phone", "mic": "mic",
@@ -873,7 +894,7 @@ class App(Gtk.ApplicationWindow):
                                                   "packenter": "grid",
                                                   "notouch": "lock" if getattr(self, "notouch", False) else "unlock",
                                                   "screens": "screens-tv" if self.screens_mode() == "tv" else "screens"}.get(
-                    code, "pad" if self.mode == "keys" else "keys"), lc=bar_icon_color(bar_active))
+                    code, "pad" if self.mode == "keys" else "keys"), lc=self.bar_icon_color(bar_active))
                 continue
             if kind == "rect":                           # Select / Start: icons only, like the rest of the top row
                 rrect(cr, x, y, iw, ih, 8); cr.set_source_rgb(0, 0, 0); cr.fill()
@@ -882,8 +903,8 @@ class App(Gtk.ApplicationWindow):
                 self.draw_icon(cr, x, y, iw, ih, "select" if code == K.BTN_SELECT else "start"); continue
             mic = kind == "key" and code == "mic"
             if mic:                                      # orange = loading the model, red = listening
-                st = getattr(self, "dict_state", None)
-                fill = (0.85, 0.20, 0.18) if st == "listening" else (0.95, 0.55, 0.10) if st == "loading" else fill
+                ds = getattr(self, "dict_state", None)
+                fill = (0.85, 0.20, 0.18) if ds == "listening" else (0.95, 0.55, 0.10) if ds == "loading" else fill
             def shape():
                 if kind in ("pad", "dir", "pbtn"): cr.new_path(); cr.arc(x + iw / 2, y + ih / 2, iw / 2 - 1, 0, 2 * math.pi)
                 else: rrect(cr, x + 0.75, y + 0.75, iw - 1.5, ih - 1.5, min(8, iw / 4, ih / 4))
@@ -894,7 +915,7 @@ class App(Gtk.ApplicationWindow):
                     rrect(cr, x + 4.0, y + 4.0, max(2.0, iw - 8), max(2.0, ih - 8),
                           max(2, min(8, iw / 4, ih / 4) - 2.5))
             if fill:
-                if CHROMO_FILLED and kind in ("key", "pkey", "pbtn", "dir", "win"):
+                if st.filled and kind in ("key", "pkey", "pbtn", "dir", "win"):
                     fill_shape()
                 else:
                     shape()
@@ -903,7 +924,7 @@ class App(Gtk.ApplicationWindow):
             if mic:
                 self.draw_icon(cr, x, y, iw, ih, "mic"); continue
             if kind == "bar" and code in ("toggle", "rclick"):
-                self.draw_icon(cr, x, y, iw, ih, "mouse" if code == "rclick" else "pad" if self.mode == "keys" else "keys", lc=bar_icon_color(down))
+                self.draw_icon(cr, x, y, iw, ih, "mouse" if code == "rclick" else "pad" if self.mode == "keys" else "keys", lc=self.bar_icon_color(down))
                 continue
             text = lab
             if kind == "key" and len(lab) == 1:
@@ -911,32 +932,32 @@ class App(Gtk.ApplicationWindow):
                 text = (lab.upper() if lab.isalpha() and up else SHIFTED.get(lab, lab) if self.latched & {K.KEY_LEFTSHIFT, K.KEY_RIGHTSHIFT} else lab)
             lc = PAD_COLORS[code] if (kind == "pad" and code in PAD_COLORS and not down) else \
                  (0.62, 0.63, 0.66) if (dim and not down and not on) else (0.92, 0.93, 0.95)
-            if CHROMO and kind != "pad":
+            if st.chromo and kind != "pad":
                 if raised_chromo:
                     if mode_key:                   # bright red label while depressed/active; white when popped out
                         if on or down:
-                            lc = CHROMO_RED if CHROMO_RED_LABELS else CHROMO_ICE
+                            lc = CHROMO_RED if st.red_labels else CHROMO_ICE
                         else:
                             lc = (0.97, 0.98, 1.0)
                     elif not down:
                         lc = (0.97, 0.98, 1.0)     # idle looks pressed: white label
                     elif dim and not on:
-                        lc = CHROMO_RED_DIM if CHROMO_RED_LABELS else CHROMO_ICE_DIM
+                        lc = CHROMO_RED_DIM if st.red_labels else CHROMO_ICE_DIM
                     else:
-                        lc = CHROMO_RED if CHROMO_RED_LABELS else CHROMO_ICE
+                        lc = CHROMO_RED if st.red_labels else CHROMO_ICE
                 elif raised:
                     if not down:
                         lc = (0.97, 0.98, 1.0)          # idle looks pressed: white label on the red face
                     elif dim and not on:
-                        lc = CHROMO_RED_DIM if CHROMO_RED_LABELS else CHROMO_ICE_DIM
+                        lc = CHROMO_RED_DIM if st.red_labels else CHROMO_ICE_DIM
                     else:
-                        lc = CHROMO_RED if CHROMO_RED_LABELS else CHROMO_ICE
+                        lc = CHROMO_RED if st.red_labels else CHROMO_ICE
                 elif down:
                     lc = (0.97, 0.98, 1.0)          # neutral label on the advancing red face
                 elif dim and not on:
-                    lc = CHROMO_RED_DIM if CHROMO_RED_LABELS else CHROMO_ICE_DIM
+                    lc = CHROMO_RED_DIM if st.red_labels else CHROMO_ICE_DIM
                 else:
-                    lc = CHROMO_RED if CHROMO_RED_LABELS else CHROMO_ICE
+                    lc = CHROMO_RED if st.red_labels else CHROMO_ICE
             if kind == "key" and code in (K.KEY_LEFT, K.KEY_UP, K.KEY_DOWN, K.KEY_RIGHT):
                 overlays.append(("icon", {K.KEY_LEFT: "left", K.KEY_UP: "up",
                                           K.KEY_DOWN: "down", K.KEY_RIGHT: "right"}[code],
@@ -953,7 +974,7 @@ class App(Gtk.ApplicationWindow):
             ext = cr.text_extents(text)
             tx = x + (iw - ext.width) / 2 - ext.x_bearing
             ty = y + (ih - ext.height) / 2 - ext.y_bearing
-            halo = CHROMO_FILLED and kind in ("key", "pkey", "pbtn", "dir", "win")
+            halo = st.filled and kind in ("key", "pkey", "pbtn", "dir", "win")
             overlays.append(("text", text, tx, ty, size, lc, halo))
         def draw_overlays():
             for over in overlays:
@@ -967,11 +988,11 @@ class App(Gtk.ApplicationWindow):
                         cr.new_path(); cr.move_to(tx, ty); cr.text_path(text)
                         cr.set_source_rgb(0, 0, 0); cr.set_line_width(3.5); cr.stroke()
                     cr.move_to(tx, ty); cr.set_source_rgb(*lc); cr.show_text(text)
-        if not FONT_MASK or not KEY_NOISE_SCALE:
+        if not st.font_mask or not st.noise:
             draw_overlays()                # no mask, or no dither: draw labels immediately
-        if KEY_NOISE_SCALE:
-            if BAR_THEME:
-                cr.set_source(key_noise_pattern())
+        if st.noise:
+            if st.bar_theme:
+                cr.set_source(key_noise_pattern(st.noise))
                 cr.paint()
             else:                           # bar opted out: keep its icons/state fills clean
                 cr.save()
@@ -981,10 +1002,10 @@ class App(Gtk.ApplicationWindow):
                     if it[0] == "bar":
                         cr.rectangle(it[3], it[4], it[5], it[6])
                 cr.clip()
-                cr.set_source(key_noise_pattern())
+                cr.set_source(key_noise_pattern(st.noise))
                 cr.paint()
                 cr.restore()
-            if FONT_MASK:
+            if st.font_mask:
                 draw_overlays()            # labels on top: clean font
         cr.restore()
 
@@ -992,7 +1013,8 @@ class App(Gtk.ApplicationWindow):
         """A soft cool-white backlight bleed behind a pressed key/button. The
         smooth preset is a scaled radial; the grain preset is concentric copies
         of the key's own shape, so a wide key gets an even halo, not an ellipse."""
-        if GLOW_NOISE:
+        st = self.st
+        if st.glow_noise:
             self.draw_glow_bands(cr, x, y, iw, ih, kind)
             return
         half = min(iw, ih) / 2
@@ -1004,9 +1026,9 @@ class App(Gtk.ApplicationWindow):
         if sx > 1.0:
             cr.scale(sx, 1.0)
         g = cairo.RadialGradient(0, 0, half * 0.75, 0, 0, half * 2.1)
-        g.add_color_stop_rgba(0.0, *GLOW_RGB, 0.62)
-        g.add_color_stop_rgba(0.45, *GLOW_RGB, 0.38)
-        g.add_color_stop_rgba(1.0, *GLOW_RGB, 0.0)
+        g.add_color_stop_rgba(0.0, *st.rgb, 0.62)
+        g.add_color_stop_rgba(0.45, *st.rgb, 0.38)
+        g.add_color_stop_rgba(1.0, *st.rgb, 0.0)
         cr.set_source(g)
         cr.paint()
         cr.restore()
@@ -1014,6 +1036,7 @@ class App(Gtk.ApplicationWindow):
     def draw_glow_bands(self, cr, x, y, iw, ih, kind):
         """Shape-following halo: 18 expanded copies of the key with a tapered
         alpha, masked once by the tiled noise. Even on a spacebar, no stretch."""
+        st = self.st
         half = min(iw, ih) / 2
         if half <= 2:
             return
@@ -1026,7 +1049,7 @@ class App(Gtk.ApplicationWindow):
         cr.push_group()
         for i in range(n, 0, -1):
             d = dmax * i / n
-            col = (GLOW_RGB if d < min(1.8, dmax * 0.3) else CHROMO_BLUE) if CHROMO else GLOW_RGB
+            col = (st.rgb if d < min(1.8, dmax * 0.3) else CHROMO_BLUE) if st.chromo else st.rgb
             # i == n can round d/dmax a hair above 1; a negative base ** 1.5 is complex
             fade = max(0.0, 1.0 - d / dmax)
             cr.set_source_rgba(*col, 0.11 * fade ** 1.5)
@@ -1045,27 +1068,29 @@ class App(Gtk.ApplicationWindow):
 
     def draw_stick(self, cr, x, y, d, active, defl=None):
         """thumbstick: a recessed base ring + a knob that follows the deflection"""
+        st = self.st
         R = d / 2; cx, cy = x + R, y + R      # outlines on black (AMOLED); the knob fills only while held
         cr.set_line_width(1.5)
-        ring = CHROMO_BLUE if CHROMO else (0.38, 0.40, 0.46)
-        inner = CHROMO_BLUE_DIM if CHROMO else (0.22, 0.23, 0.28)
+        ring = CHROMO_BLUE if st.chromo else (0.38, 0.40, 0.46)
+        inner = CHROMO_BLUE_DIM if st.chromo else (0.22, 0.23, 0.28)
         cr.new_path(); cr.set_source_rgb(*ring); cr.arc(cx, cy, R - 1, 0, 2 * math.pi); cr.stroke()
         cr.new_path(); cr.set_source_rgb(*inner); cr.arc(cx, cy, R * 0.55, 0, 2 * math.pi); cr.stroke()
         sx, sy = defl if defl is not None else self.stick
         kx, ky = cx + sx * R * 0.55, cy + sy * R * 0.55
         cr.new_path(); cr.arc(kx, ky, R * 0.42, 0, 2 * math.pi)
         if active:
-            cr.set_source_rgb(*(CHROMO_RED if CHROMO else (0.25, 0.55, 0.95))); cr.fill()
+            cr.set_source_rgb(*(CHROMO_RED if st.chromo else (0.25, 0.55, 0.95))); cr.fill()
         else:
-            cr.set_source_rgb(*(CHROMO_RED_DIM if CHROMO else (0.55, 0.57, 0.65))); cr.stroke()
+            cr.set_source_rgb(*(CHROMO_RED_DIM if st.chromo else (0.55, 0.57, 0.65))); cr.stroke()
 
     def draw_dpad(self, cr, x, y, d):
         """D-pad: a cross; the pressed arms light up; a small arrow in each arm"""
+        st = self.st
         a = d / 3                              # the cross as an outline on black; pressed arms fill
         hx, hy = self.dpad
-        arm = CHROMO_RED if CHROMO else (0.25, 0.55, 0.95)
-        outline = CHROMO_BLUE if CHROMO else (0.38, 0.40, 0.46)
-        arrow = CHROMO_RED if CHROMO else (0.92, 0.93, 0.95)
+        arm = CHROMO_RED if st.chromo else (0.25, 0.55, 0.95)
+        outline = CHROMO_BLUE if st.chromo else (0.38, 0.40, 0.46)
+        arrow = CHROMO_RED if st.chromo else (0.92, 0.93, 0.95)
         cr.set_source_rgb(*arm)
         if hx < 0: cr.rectangle(x, y + a, a, a)
         if hx > 0: cr.rectangle(x + 2 * a, y + a, a, a)
@@ -1087,8 +1112,9 @@ class App(Gtk.ApplicationWindow):
 
     def draw_icon(self, cr, x, y, w, h, what, lc=None):
         """a small line-art symbol centred in the box: 'pad' = a gamepad, 'keys' = a keyboard"""
+        st = self.st
         s = min(w, h) * 0.62; cx, cy = x + w / 2, y + h / 2
-        cr.save(); cr.set_source_rgb(*(lc if lc is not None else (CHROMO_ICE if CHROMO else (0.92, 0.93, 0.95)))); cr.set_line_width(max(1.5, s * 0.06))
+        cr.save(); cr.set_source_rgb(*(lc if lc is not None else (CHROMO_ICE if st.chromo else (0.92, 0.93, 0.95)))); cr.set_line_width(max(1.5, s * 0.06))
         def rrect(x0, y0, ww, hh, r):
             cr.new_sub_path()
             cr.arc(x0 + ww - r, y0 + r, r, -math.pi / 2, 0); cr.arc(x0 + ww - r, y0 + hh - r, r, 0, math.pi / 2)
@@ -1122,9 +1148,9 @@ class App(Gtk.ApplicationWindow):
                 cr.move_to(cx - r, cy - r * 0.7); cr.line_to(cx, cy + r * 0.7); cr.line_to(cx + r, cy - r * 0.7)
             else:
                 cr.move_to(cx - r * 0.7, cy - r); cr.line_to(cx + r * 0.7, cy); cr.line_to(cx - r * 0.7, cy + r)
-            if CHROMO_FILLED:                 # same black halo the filled labels get
+            if st.filled:                 # same black halo the filled labels get
                 cr.set_source_rgb(0, 0, 0); cr.set_line_width(lw + 3.5); cr.stroke_preserve()
-            cr.set_source_rgb(*(lc if lc is not None else (CHROMO_ICE if CHROMO else (0.92, 0.93, 0.95))))
+            cr.set_source_rgb(*(lc if lc is not None else (CHROMO_ICE if st.chromo else (0.92, 0.93, 0.95))))
             cr.set_line_width(lw); cr.stroke()
         elif what in ("lock", "unlock"):       # the touchpad lock: a padlock, closed = touchpad off (orange)
             bw, bh = s * 0.72, s * 0.52; x0, y0 = cx - bw / 2, cy - bh * 0.15
