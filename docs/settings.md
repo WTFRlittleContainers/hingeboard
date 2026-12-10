@@ -1,0 +1,139 @@
+# Settings
+
+Hingeboard's knobs are environment variables and one-word files (see the README's
+Settings table). That is a developer interface: a user facing a theme they dislike
+should not have to know that `~/.config/hingeboard/glow` is a file containing one
+word. This branch (`feat/settings`) adds the settings UI itself — nested behind the
+bar's far-right button, beside Switch/Cancel — and the live-reloadable style state
+it needs underneath.
+
+Scope from the queue: a Settings entry inside the Exit confirm panel; the first
+pane handles themes; later panes expose flags and values for the underlying code
+(noise/erosion, bar theme, font mask, and further customization).
+
+## Where settings live today
+
+Three owners already exist and none of them moves:
+
+| Owner | Knobs | Read | Changed by |
+|---|---|---|---|
+| The app (`hingeboard`) | `glow`, `noise`, `erosion`, `bar-theme`, `font-mask` | once, at import | the settings panes (this feature) |
+| The app, geometric | `TOP_PAD`, `GAP`, `HEIGHT`-derived fraction | at import | candidate pane, later phase |
+| The supervisor (`hingeboard-smart.py`) | rotation, fraction, dock margin, layer | its own protocol (geometry file + SIGUSR2) | read-only in the UI, by decision below |
+| Layout packs | per-app surfaces | live (SIGUSR1) | `hb-packs`, unchanged |
+
+The two-lane convention stays: the `HINGEBOARD_*` environment wins, then a
+one-word file in `~/.config/hingeboard/`. The file lane is the canonical store
+because a dock pin launches the keyboard without a shell environment. The
+settings UI **writes the files** and re-applies in-process; it never introduces a
+third store.
+
+## Prior art
+
+| Project | Borrowed concept |
+|---|---|
+| gsettings/dconf schemas | declarative typed keys with a documented default |
+| Squeekboard | file-driven customization, no in-app UI (what we have today) |
+| AntiMicroX | a real settings dialog over profile files |
+| Steam Input | in-app live configuration, per-game profiles, preview before commit |
+| kanata | config file with live reload instead of a restart |
+
+The opinionated parts: **tap applies immediately** (this fork's whole tuning
+history was live A/B on the AMOLED; an Apply button is friction), and the pane
+never needs a restart for anything the app itself owns.
+
+## Decisions (settled)
+
+1. **Entry point:** a third button on the Exit confirm panel — `Switch | Cancel | Settings` — not a new bar cell. The bar's six working buttons keep their width; the confirm is already a modal moment. The confirm keeps its 6 s auto-cancel; the Settings panel has **no timeout**.
+2. **Theme tiles:** full-width single-row previews rendered through the real draw pipeline (a mini key row per preset), not color chips. Legibility on a 2.75× panel beats density.
+3. **Apply semantics:** every control applies on tap, writes its one-word file, and re-applies in-process. When a `HINGEBOARD_*` env override is active the control shows an "env" badge and disables the write (the environment wins by design).
+4. **Phasing:** the live style-state refactor is its own commit before any UI, as the reviewable boundary.
+
+Non-goals: the UI does not write supervisor-owned geometry (rotation/height/margin are the session script's protocol); no raw-touch or `LATCH` toggles in the UI (WIP/debug lanes); the settings panels render in the confirm panel's neutral white-on-black, not the theme — a broken custom theme must never make the settings unreadable.
+
+## The style state object
+
+Phase 0 makes appearance mutable at runtime. All of it becomes one object:
+
+    app.st.style        # preset name, e.g. "chromo"
+    app.st.rgb          # the preset's foreground colour
+    app.st.glow_noise   # grain (bands) vs smooth radial for the press glow
+    app.st.chromo       # the chromo palette is active
+    app.st.red_labels   # red vs pale-ice labels
+    app.st.filled       # filled faces vs outlines
+    app.st.raised       # False | "vibrant" | "chromo"
+    app.st.noise        # Noise 0.1–1 / Erosion >1–8 / 0
+    app.st.bar_theme     # the bar follows the theme (True) or stays plain
+    app.st.font_mask     # labels drawn after the dither (clean font)
+
+`Style.apply()` re-reads `glow_choice() / dither_choice(default) /
+bar_theme_choice() / font_mask_choice()` — the same env-then-file order as
+today. Assigning fields directly is the supported preview/probe seam: the
+dither pattern cache is keyed by scale, so a changed value never reuses a stale
+grain and a probe needs no cache fiddling. Before this change the values were
+module globals read once at import; the headless probes drove them by rebinding
+the module namespace, which is why the probes move into `tests/` with the app.
+
+Default noise follows the settled rule unchanged: 0.6 on every chromo theme,
+0 on every other theme, an explicit setting wins on any theme.
+
+## Panes
+
+Panels are a state of the app, not a new surface: `self.panel` generalizes
+today's `self.confirm`. A panel is data — a title, a list of controls, a nav
+row — so a new knob is an entry, not drawing code.
+
+Control vocabulary: `button` (tap), `toggle` (on/off), `stepper` (−/+ over
+tested values), `tile` (a rendered preview). Stateful controls join the
+bar's ghost-contact ownership rules: only the touch sequence that pressed a
+stepper may release it.
+
+| Phase | Pane | Contents |
+|---|---|---|
+| 1 | framework | `self.panel`, registry, the exit confirm as the first registered panel (byte-identical behaviour) |
+| 2 | Appearance | theme tiles (live), Noise stepper, Erosion stepper (exclusive with Noise), bar-theme toggle, font-mask toggle; every control writes its file and re-applies |
+| 3 | Growth | keyboard feel (top pad, gap, repeat delay/rate, stick deadzone); bar editor (hide/reorder); theme files (`themes/*.json` discovered repo → `/usr/share` → `~/.config`, auto-listed); per-app pack bindings (writes pack `match` rules); effective-config dump (read-only) |
+| 4 | Docs/tests | `docs/settings.md` (this file), README rewritten around the UI, dedicated unittest for the registry |
+
+Theme `chromo-raised` is marked incomplete in the README; it appears with the
+same mark in the pane.
+
+## Rules
+
+Encoded from the session logs so the next phase does not relearn them:
+
+- Pattern caches are keyed by value; a live style change must never repaint
+  with the old grain (the `mark_dirty()` and inverse-matrix lessons).
+- The one-word files are canonical; env is the developer/testing lane and the
+  UI must say when it is overridden instead of writing a losing file.
+- No seat-lock persistence from the settings path; CapsLock stays the LED-driven
+  tap it is.
+- Panels never change uinput capabilities.
+- A pane must be reversible with one tap, like every mode in this app.
+- The supervisor's geometry (rotation/height/margin) is displayed, not written.
+
+## Verification
+
+- `tests/hb_app_smoke.py` — the headless wiring smoke (fake gi/evdev, no
+  compositor), promoted from the session scratch into the repo.
+- `tests/style_probe.py` — headless pixel probe: gutter lights up on press,
+  the neighbouring key's interior stays black, the filled neighbour reads blue,
+  roughness ratios hold across the dither strip; drives `app.st` directly.
+- Existing: `python3 -m unittest tests.test_hingeboard_packs` (packs),
+  `py_compile`, `hb-packs validate`.
+- Live device testing happens only when the operator asks for it, one knob at a
+  time, with the fallback recorded below.
+
+## Fallback
+
+Everything lands on `feat/settings` only; `main` and `fix/label-halo` are
+untouched. The keyboard's live launch path is this checkout, so the escape
+hatch is one command plus a supervisor restart:
+
+    git switch fix/label-halo   # 5228b2e = the settled chromo state (pushed)
+
+A pre-work snapshot of that commit is archived at
+`~/backups/2026-12-09-pre-settings-5228b2e.tar.gz` (SHA-256
+`7546e18fc3816d358874f08c70aefab5fe5f3d0669a6e754911518c630233d5f`). No
+installed file, service, udev rule or user-space config is modified by any
+phase of this feature.
