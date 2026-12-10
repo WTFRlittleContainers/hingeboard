@@ -186,7 +186,7 @@ Environment variables for `hingeboard` (defaults are the Surface Duo's):
 | `HINGEBOARD_RAW_MIRROR_X` | off | WIP raw-touch axis mirror; only meaningful with `HINGEBOARD_RAW_TOUCH` |
 | `HINGEBOARD_NO_RAW` | off | never grab a touchscreen directly |
 | `HINGEBOARD_GAP` | `3.5` | space around each key (logical px) |
-| `HINGEBOARD_GLOW` | `chromo` | keyboard style: `chromo`, `chromo-ice`, `chromo-filled`, `chromo-filled-ice`, `chromo-vibrant-raised`, `chromo-raised`, `cool-white-noise`, `cool-white`, `white`, `amber` |
+| `HINGEBOARD_GLOW` | `chromo` | keyboard style: `chromo`, `chromo-ice`, `chromo-filled`, `chromo-filled-ice`, `chromo-vibrant-raised`, `chromo-raised`, `chromo-wave`, `cool-white-noise`, `cool-white`, `white`, `amber` |
 | `HINGEBOARD_NOISE` | `0.6*` | fine Noise cell px: 0.1–2; 0/off; *default 0.6 on chromo themes, 0 on every other theme |
 | `HINGEBOARD_EROSION` | `0` | the second dither layer's cell px: 0.5–8; 0/off — with Noise (0.1–2) these are two free layers, not a fine/coarse split |
 | `HINGEBOARD_BAR_THEME` | `1` | top bar follows the theme's colour and dither; `0`/`off`/`plain` keeps it neutral and dither-free |
@@ -203,6 +203,10 @@ environment. `chromo` is the default; `chromo-ice` is the pale-ice label variant
 `chromo-filled-ice` fill the key faces blue with a black ring and black label halos between red and blue;
 `chromo-vibrant-raised` inverts the filled resting/pressed states; `chromo-raised` (incomplete) keeps the vibrant
 letters, lowers the non-letter red, and pops the modifiers out until they latch.
+`chromo-wave` (novelty) paints every resting filled face as one cycle of an **optimized Fraser-Wilcox Type IV** step
+ramp — black, dark, base, light, repeating per key (after Akiyoshi Kitaoka's waving-illusion and rotating-snakes work:
+the asymmetric light-to-black junction at each key's left edge is what drives the drift). Viewed off-centre the
+keyboard appears to wave; pressed keys stay flat red for unambiguous feedback.
 `HINGEBOARD_NOISE` is the sane fine grain
 (0.1–2, default 0.6 for chromo themes and 0 otherwise, the random cells stay irregular); `HINGEBOARD_EROSION` is the second dither layer (0.5–8); 0 is off.
 The two are independent knobs: both may be active at once and their black cells union into one texture. `HINGEBOARD_FONT_MASK`

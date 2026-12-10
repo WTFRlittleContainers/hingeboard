@@ -115,17 +115,23 @@ CHROMO_ICE_DIM = (0.55, 0.66, 0.80)
 LATCH_CODES = {"shift": K.KEY_LEFTSHIFT, "ctrl": K.KEY_LEFTCTRL,
                "alt": K.KEY_LEFTALT, "super": K.KEY_LEFTMETA}
 # (rgb, glow_noise, chromo, red_labels, filled, raised)
+# (rgb, glow_noise, chromo, red_labels, filled, raised, wave) - the tuple grew a
+# 7th field 2026-12-10: `wave` paints the resting filled faces as one cycle of a
+# Type IV sawtooth (Kitaoka's optimized Fraser-Wilcox classification, the
+# rotating-snakes mechanism - see docs/settings.md and the README's chromo-wave
+# line).  Grep every unpack site when growing this tuple.
 GLOW_PRESETS = {
-    "chromo":            ((1.0, 0.02, 0.0), True, True, True, False, False),   # red labels, outline faces
-    "chromo-ice":        ((1.0, 0.02, 0.0), True, True, False, False, False),  # pale labels, outline faces
-    "chromo-filled":     ((1.0, 0.02, 0.0), True, True, True, True, False),    # red labels, blue-filled faces
-    "chromo-filled-ice": ((1.0, 0.02, 0.0), True, True, False, True, False),   # pale labels, blue-filled faces
-    "chromo-vibrant-raised": ((1.0, 0.02, 0.0), True, True, True, True, "vibrant"),  # all keys: idle = pressed, press = inactive
-    "chromo-raised":         ((1.0, 0.02, 0.0), True, True, True, True, "chromo"),   # corrected raised variant (incomplete; still tuning)
-    "cool-white":        ((0.80, 0.90, 1.0), False, False, False, False, False),  # the liked smooth version
-    "cool-white-noise":  ((0.80, 0.90, 1.0), True, False, False, False, False),   # the same light with a fine grain
-    "white":             ((1.0, 1.0, 1.0), False, False, False, False, False),
-    "amber":             ((0.98, 0.66, 0.30), False, False, False, False, False),
+    "chromo":            ((1.0, 0.02, 0.0), True, True, True, False, False, False),   # red labels, outline faces
+    "chromo-ice":        ((1.0, 0.02, 0.0), True, True, False, False, False, False),  # pale labels, outline faces
+    "chromo-filled":     ((1.0, 0.02, 0.0), True, True, True, True, False, False),    # red labels, blue-filled faces
+    "chromo-filled-ice": ((1.0, 0.02, 0.0), True, True, False, True, False, False),   # pale labels, blue-filled faces
+    "chromo-vibrant-raised": ((1.0, 0.02, 0.0), True, True, True, True, "vibrant", False),  # all keys: idle = pressed, press = inactive
+    "chromo-raised":         ((1.0, 0.02, 0.0), True, True, True, True, "chromo", False),   # corrected raised variant (incomplete; still tuning)
+    "chromo-wave":       ((1.0, 0.02, 0.0), True, True, True, True, False, True),    # Type IV luminance steps on every face: the keys appear to wave (novelty)
+    "cool-white":        ((0.80, 0.90, 1.0), False, False, False, False, False, False),  # the liked smooth version
+    "cool-white-noise":  ((0.80, 0.90, 1.0), True, False, False, False, False, False),   # the same light with a fine grain
+    "white":             ((1.0, 1.0, 1.0), False, False, False, False, False, False),
+    "amber":             ((0.98, 0.66, 0.30), False, False, False, False, False, False),
 }
 
 
@@ -299,6 +305,21 @@ def key_noise_pattern(scale):
     return _KEY_NOISE[scale][0]
 
 
+def wave_band_colors(base):
+    """Kitaoka's optimized Fraser-Wilcox Type IV (the rotating-snakes
+    mechanism, referenced from his waving-illusion page 2026-12-10): four
+    asymmetric luminance steps - black, dark, base, light.  Repeating the
+    cycle per key face puts a light-to-black junction at every key's left
+    edge, and the repeated asymmetric steps read as peripheral drift: the
+    keys appear to wave when not fixated."""
+    return ((0.0, 0.0, 0.0),
+            (base[0] * 0.35, base[1] * 0.35, base[2] * 0.35),
+            base,
+            (base[0] + (1.0 - base[0]) * 0.55,
+             base[1] + (1.0 - base[1]) * 0.55,
+             base[2] + (1.0 - base[2]) * 0.55))
+
+
 class Style:
     """Live appearance state (docs/settings.md): everything the draw path needs
     for looks, re-appliable without a restart.  A settings pane calls apply() to
@@ -306,13 +327,13 @@ class Style:
     assign fields directly.  Before this existed the values were module globals
     read once at import, so every look change required a process restart."""
     __slots__ = ("style", "rgb", "glow_noise", "chromo", "red_labels",
-                 "filled", "raised", "noise", "erosion", "bar_theme", "font_mask", "fill_mask")
+                 "filled", "raised", "wave", "noise", "erosion", "bar_theme", "font_mask", "fill_mask")
 
     def apply(self):
         """Re-read every choice with the same env-then-file order as startup."""
         self.style = glow_choice()
         (self.rgb, self.glow_noise, self.chromo, self.red_labels,
-         self.filled, self.raised) = GLOW_PRESETS[self.style]
+         self.filled, self.raised, self.wave) = GLOW_PRESETS[self.style]
         # Noise defaults to the theme rule: 0.6 on chromo, 0 elsewhere; explicit wins.
         # Erosion is a separate knob: both may be active and the black cells union.
         self.noise = noise_choice(0.6 if self.chromo else 0.0)
@@ -1096,11 +1117,21 @@ class App(Gtk.ApplicationWindow):
                     rrect(cr, x + 4.0, y + 4.0, max(2.0, iw - 8), max(2.0, ih - 8),
                           max(2, min(8, iw / 4, ih / 4) - 2.5))
             if fill:
-                if st.filled and kind in ("key", "pkey", "pbtn", "dir", "win"):
+                if st.wave and st.filled and kind in ("key", "pkey", "pbtn", "dir", "win") and not down:
+                    # Type IV: the resting face is one sawtooth cycle; pressed
+                    # keys stay flat for unambiguous feedback
+                    cr.save()
+                    rrect(cr, x + 4.0, y + 4.0, max(2.0, iw - 8), max(2.0, ih - 8),
+                          max(2, min(8, iw / 4, ih / 4) - 2.5))
+                    cr.clip()
+                    self.paint_wave(cr, x + 4.0, y + 4.0, max(2.0, iw - 8), max(2.0, ih - 8), fill)
+                    cr.restore()
+                elif st.filled and kind in ("key", "pkey", "pbtn", "dir", "win"):
                     fill_shape()
+                    cr.set_source_rgb(*fill); cr.fill()
                 else:
                     shape()
-                cr.set_source_rgb(*fill); cr.fill()
+                    cr.set_source_rgb(*fill); cr.fill()
             shape(); cr.set_source_rgb(*edge); cr.set_line_width(1.5); cr.stroke()
             if mic:
                 self.draw_icon(cr, x, y, iw, ih, "mic"); continue
@@ -1329,7 +1360,13 @@ class App(Gtk.ApplicationWindow):
                     lc = CHROMO_RED if st.red_labels else CHROMO_ICE
             elif down:
                 fill = (0.25, 0.55, 0.95)
-            if st.filled and cls != "down":        # the inset black ring before the outline
+            if st.wave and cls == "letter":      # the preview shows one sawtooth cycle
+                cr.save()
+                rrect(cr, kx + 2, y + 1, max(2.0, kw - 4), max(2.0, kh - 4), min(5, kw / 5))
+                cr.clip()
+                self.paint_wave(cr, kx + 2, y + 1, max(2.0, kw - 4), max(2.0, kh - 4), fill)
+                cr.restore()
+            elif st.filled and cls != "down":        # the inset black ring before the outline
                 rrect(cr, kx + 2, y + 1, max(2.0, kw - 4), max(2.0, kh - 4), min(5, kw / 5))
                 cr.set_source_rgb(*fill); cr.fill()
             elif fill != (0, 0, 0):
@@ -1344,6 +1381,14 @@ class App(Gtk.ApplicationWindow):
                 cr.new_path(); cr.move_to(tx, ty); cr.text_path(lab)
                 cr.set_source_rgb(0, 0, 0); cr.set_line_width(2.5); cr.stroke()
             cr.move_to(tx, ty); cr.set_source_rgb(*lc); cr.show_text(lab)
+
+    def paint_wave(self, cr, x, y, w, h, base):
+        """One Type IV cycle as four vertical bands across a face: black,
+        dark, base, light, left to right.  The caller clips to the face."""
+        bw = w / 4.0
+        for i, col in enumerate(wave_band_colors(base)):
+            cr.rectangle(x + i * bw, y, bw + 0.5, h)
+            cr.set_source_rgb(*col); cr.fill()
 
     def draw_glow(self, cr, x, y, iw, ih, kind):
         """A soft cool-white backlight bleed behind a pressed key/button. The

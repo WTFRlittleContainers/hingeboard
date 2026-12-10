@@ -54,6 +54,7 @@ def render(label, chromo, red_labels, filled, glow_noise, rgb, noise):
     st.erosion = 0                     # the probe owns both dither fields
     st.fill_mask = "off"               # ...and the fill mask
     st.font_mask = "off"               # ...and the font mask
+    st.wave = 0                        # ...and the wave flag
     app.latched = {K.KEY_LEFTSHIFT, K.KEY_LEFTCTRL, K.KEY_LEFTALT} if filled else set()
     app.caps = filled
     app.touch = {"glow": key}
@@ -242,6 +243,45 @@ for tmode in ("off", "noise"):
 print("fill mask ink carve (fill=noise):", carve)
 assert carve["off"] > 5, carve                     # noise reaches the glyphs through the fill mask
 assert carve["noise"] == 0, carve                  # the font mask closes them
+app.touch = {"glow": key}
+
+# ---- chromo-wave: Type IV asymmetric luminance steps (Kitaoka) ------------
+# The waving illusion the operator pointed at (psy.ritsumei.ac.jp
+# /akitaoka/wave-expe.html): repeated asymmetric luminance steps drive
+# peripheral drift.  Each resting filled face is one sawtooth cycle -
+# black, dark, base, light - so the light-to-black junction repeats at
+# every key's left edge and the board appears to wave when not fixated.
+st.wave = 1
+st.style, st.chromo, st.red_labels, st.filled = "chromo-wave", True, True, True
+st.raised, st.glow_noise, st.rgb = False, True, (1.0, 0.02, 0.0)
+st.noise, st.erosion, st.bar_theme = 0, 0, True
+st.font_mask, st.fill_mask = "off", "off"
+app.latched, app.caps, app.touch = set(), False, {}
+wdata, wstride = render_surface("off", "off")
+
+
+def lum(data, stride, x, y):
+    i = int(y) * stride + int(x) * 4
+    b, g, r, a = data[i:i + 4]
+    return 0.299 * r + 0.587 * g + 0.114 * b
+
+
+fx0, fy0 = int(qk[3]) + 4, int(qk[4]) + 4
+fw = int(qk[5]) - 8
+bw = fw / 4.0
+row = fy0 + 6                                   # a strip clear of the centered label
+vals = [lum(wdata, wstride, fx0 + int(bw * i + bw / 2), row) for i in range(4)]
+print("wave band luminance:", ["%.0f" % v for v in vals])
+assert vals[0] < 8, vals                        # the black band
+assert vals[1] < vals[2] < vals[3], vals        # the asymmetric ramp rises
+assert vals[3] > 140, vals                      # the light step
+# the pressed key stays flat red: unambiguous feedback over the waving rest
+app.touch = {"glow": key}
+pdata, _ = render_surface("off", "off")
+i = int(key[4] + key[6] / 2) * wstride + int(key[3] + 20) * 4
+b, g, r, a = pdata[i:i + 4]
+print("wave pressed face:", r, g, b)
+assert r > 200 and b < 80 and g < 80, (r, g, b)
 app.touch = {"glow": key}
 
 # Style.apply() rules, sandboxed away from this host's config files: env wins,
