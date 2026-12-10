@@ -45,7 +45,7 @@ never needs a restart for anything the app itself owns.
 ## Decisions (settled)
 
 1. **Entry point:** a third button on the Exit confirm panel — `Switch | Cancel | Settings` — not a new bar cell. The bar's six working buttons keep their width; the confirm is already a modal moment. The confirm keeps its 6 s auto-cancel; the Settings panel has **no timeout**.
-2. **Theme tiles:** full-width single-row previews rendered through the real draw pipeline (a mini key row per preset), not color chips. Legibility on a 2.75× panel beats density.
+2. **Theme tiles:** full-width previews rendered through the real palette rules, not color chips. Landed as a **carousel**: one full-width mini key row at a time (letter, non-letter, mode key, one pressed) with `<` `>` steppers — ten stacked rows do not fit the half-height landscape surface (654×245), and stepping applies immediately so the sample always shows the theme on show. Legibility on a 2.75× panel beats density.
 3. **Apply semantics:** every control applies on tap, writes its one-word file, and re-applies in-process. When a `HINGEBOARD_*` env override is active the control shows an "env" badge and disables the write (the environment wins by design).
 4. **Phasing:** the live style-state refactor is its own commit before any UI, as the reviewable boundary.
 
@@ -105,7 +105,7 @@ rules: only the touch sequence that pressed one may release it.
 | Phase | Pane | Contents |
 |---|---|---|
 | 1 (landed) | framework | `PANELS` registry, `open_panel`/`close_panel`, the exit confirm byte-identical |
-| 2 | Appearance | theme tiles (live), Noise stepper, Erosion stepper (exclusive with Noise), bar-theme toggle, font-mask toggle; every control writes its file and re-applies |
+| 2 (landed) | Appearance | theme carousel (live mini-key preview, `chromo-raised` marked incomplete), Noise stepper (off/0.3/0.6/1), Erosion stepper (off/2/3/5/8, exclusive with Noise: each stepper clears the other's file; Erosion off removes both so the theme default returns), bar-theme and font-mask toggles; every control writes its one-word file, re-applies through `Style.apply()`, and an env override badges the text and blocks the write |
 | 3 | Growth | keyboard feel (top pad, gap, repeat delay/rate, stick deadzone); bar editor (hide/reorder); theme files (`themes/*.json` discovered repo → `/usr/share` → `~/.config`, auto-listed); per-app pack bindings (writes pack `match` rules); effective-config dump (read-only) |
 | 4 | Docs/README | README Settings section rewritten around the UI once the panes land (this file and `tests/test_panels.py` already exist) |
 

@@ -308,6 +308,63 @@ def write_hover(on):
         pass
 
 
+# ---- settings persistence (docs/settings.md) ---------------------------------
+# The one-word files are the canonical store (a dock pin launches without a
+# shell environment); the Appearance pane writes them and re-applies through
+# Style.apply(), so a change is live and survives the next launch.  The
+# HINGEBOARD_* environment stays the developer/testing lane and wins by
+# design: a pane control whose env variable is set shows a badge and does
+# not write a losing file.
+def config_word_path(name):
+    return os.path.join(os.path.expanduser("~/.config/hingeboard"), name)
+
+
+def write_word(name, value):
+    """Atomically write a one-word setting file."""
+    try:
+        os.makedirs(os.path.dirname(config_word_path(name)), exist_ok=True)
+        path = config_word_path(name)
+        tmp = path + ".tmp"
+        with open(tmp, "w") as f:
+            f.write(str(value).strip() + "\n")
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
+def remove_word(name):
+    try:
+        os.unlink(config_word_path(name))
+    except OSError:
+        pass
+
+
+ENV_FOR = {"glow": ("HINGEBOARD_GLOW",),
+           "noise": ("HINGEBOARD_NOISE", "HINGEBOARD_EROSION"),
+           "bar": ("HINGEBOARD_BAR_THEME",),
+           "font": ("HINGEBOARD_FONT_MASK",)}
+
+
+def env_override(key):
+    """True when an environment variable owns this knob (the pane then
+    shows a badge and does not write)."""
+    return any(os.environ.get(v, "").strip() for v in ENV_FOR.get(key, ()))
+
+
+# The Appearance pane's steppers expose only values that were actually tuned
+# on the AMOLED (session log 2026-12-09): 0.25-vs-0.3 was a FILTER_NEAREST
+# tiling trap, so free float entry is not offered.
+APPEAR_NOISE = (0, 0.3, 0.6, 1)
+APPEAR_EROSION = (0, 2, 3, 5, 8)
+
+
+def _stepped(values, current, direction):
+    """Nearest index to `current`, moved one step, clamped."""
+    i = min(range(len(values)), key=lambda k: abs(values[k] - current))
+    i = max(0, min(len(values) - 1, i + direction))
+    return values[i]
+
+
 def focused_app():
     """(app_id, title) of niri's focused window, or (None, None).
 
@@ -407,9 +464,46 @@ PANELS = {
         "controls": [
             {"kind": "button", "id": "yes", "label": "Switch", "accent": True},
             {"kind": "button", "id": "no", "label": "Cancel"},
+            {"kind": "button", "id": "settings", "label": "Settings"},
         ],
-        "bw": 0.34, "gap": 0.08,
+        "bw": 0.26, "gap": 0.08,       # three buttons: x 0.03 / 0.37 / 0.71
         "timeout_s": 6,
+    },
+    # The Appearance pane (request 2026-12-09: "as a start settings will handle
+    # themes").  A rows-mode panel: no timeout, tap-applies, every control
+    # writes its one-word file and re-applies through Style.apply().  The
+    # theme carousel shows one full-width mini key row at a time (10 rows do
+    # not fit the half-height landscape surface); stepping applies live, so
+    # the sample always shows the theme on show.  dyn keys resolve through
+    # App.panel_text(); an env override badges the text and blocks the write.
+    "appearance": {
+        "rows": [
+            {"h": 0.15, "controls": [
+                {"kind": "label", "id": "title", "w": 0.60, "dyn": "title"},
+                {"kind": "button", "id": "done", "w": 0.40, "label": "Done", "accent": True},
+            ]},
+            {"h": 0.30, "controls": [
+                {"kind": "step", "id": "theme-prev", "w": 0.14, "label": "<"},
+                {"kind": "preview", "id": "theme", "w": 0.72, "dyn": "theme"},
+                {"kind": "step", "id": "theme-next", "w": 0.14, "label": ">"},
+            ]},
+            {"h": 0.15, "controls": [
+                {"kind": "label", "id": "noise-l", "w": 0.24, "dyn": "noise-l"},
+                {"kind": "step", "id": "noise-", "w": 0.14, "label": "-"},
+                {"kind": "label", "id": "noise-v", "w": 0.48, "dyn": "noise"},
+                {"kind": "step", "id": "noise+", "w": 0.14, "label": "+"},
+            ]},
+            {"h": 0.15, "controls": [
+                {"kind": "label", "id": "erosion-l", "w": 0.24, "dyn": "erosion-l"},
+                {"kind": "step", "id": "erosion-", "w": 0.14, "label": "-"},
+                {"kind": "label", "id": "erosion-v", "w": 0.48, "dyn": "erosion"},
+                {"kind": "step", "id": "erosion+", "w": 0.14, "label": "+"},
+            ]},
+            {"h": 0.16, "controls": [
+                {"kind": "toggle", "id": "bar", "w": 0.50, "dyn": "bar"},
+                {"kind": "toggle", "id": "font", "w": 0.50, "dyn": "font"},
+            ]},
+        ],
     },
 }
 
@@ -813,6 +907,9 @@ class App(Gtk.ApplicationWindow):
         elif ROT == 180: cr.translate(W, H); cr.rotate(math.pi)
         if self.panel:                       # a modal panel (the old "are you sure" confirm)
             spec = PANELS[self.panel]
+            if "rows" in spec:               # the Appearance pane: its own neutral rendering
+                self.draw_panel_rows(cr, spec)
+                cr.restore(); return
             w, h0 = self.frame(); top = h0 * (TOP_PAD if self.mode == "keys" else 0.03)
             cr.set_source_rgb(0.92, 0.93, 0.95); cr.select_font_face("Sans"); cr.set_font_size(min(26, h0 * 0.07))
             msg = spec.get("title", ""); ext = cr.text_extents(msg)
@@ -1038,6 +1135,119 @@ class App(Gtk.ApplicationWindow):
             if st.font_mask:
                 draw_overlays()            # labels on top: clean font
         cr.restore()
+
+    def draw_panel_rows(self, cr, spec):
+        """Rows-mode panels (the Appearance pane): neutral white-on-black,
+        never the theme - a broken custom theme must not make the settings
+        unreadable.  Buttons/steps/toggles are stroked rounded rects; labels
+        are bare text; the theme preview renders a mini key row through
+        draw_theme_sample."""
+        cr.set_source_rgb(0.92, 0.93, 0.95); cr.select_font_face("Sans")
+        controls = {c["id"]: c for r in spec["rows"] for c in r["controls"]}
+        for it in self.items():
+            _, (pid, cid), lab, x, y, iw, ih = it
+            c = controls.get(cid, {})
+            kind = c.get("kind", "button")
+            down = any(v[:3] == it[:3] for v in self.touch.values())
+            if kind == "label":
+                cr.set_font_size(min(19, ih * 0.52))
+                ext = cr.text_extents(lab)
+                cr.move_to(x + (iw - ext.width) / 2 - ext.x_bearing, y + (ih - ext.height) / 2 - ext.y_bearing)
+                cr.show_text(lab)
+                continue
+            if kind == "preview":
+                rrect(cr, x, y, iw, ih, 10)
+                cr.set_source_rgb(0.25, 0.28, 0.33); cr.set_line_width(1.5); cr.stroke()
+                self.draw_theme_sample(cr, x + 5, y + 5, iw - 10, ih - 22)
+                cr.set_source_rgb(0.92, 0.93, 0.95); cr.set_font_size(min(15, (ih - 22) * 0.6))
+                ext = cr.text_extents(lab)
+                cr.move_to(x + (iw - ext.width) / 2 - ext.x_bearing,
+                           y + ih - 6 - (ext.height + ext.y_bearing))
+                cr.show_text(lab)
+                continue
+            on = (kind == "toggle" and
+                  ((cid == "bar" and self.st.bar_theme) or (cid == "font" and self.st.font_mask)))
+            rrect(cr, x, y, iw, ih, 10)
+            if down: cr.set_source_rgb(0.25, 0.55, 0.95); cr.fill_preserve()
+            cr.set_source_rgb(*((0.95, 0.55, 0.10) if (on or c.get("accent")) else (0.55, 0.57, 0.65)))
+            cr.set_line_width(2); cr.stroke()
+            cr.set_source_rgb(0.92, 0.93, 0.95); cr.set_font_size(min(18, ih * 0.46))
+            ext = cr.text_extents(lab)
+            cr.move_to(x + (iw - ext.width) / 2 - ext.x_bearing, y + (ih - ext.height) / 2 - ext.y_bearing)
+            cr.show_text(lab)
+
+    def draw_theme_sample(self, cr, x, y, w, h):
+        """A mini key row in the CURRENT style, mirroring draw()'s face/edge/
+        label rules: a letter, a non-letter, a mode key, one pressed.  The
+        pane's steppers apply immediately, so st is always the theme on show;
+        the full halo and dither live on the real keyboard after Done.
+        Pixel-pinned against the real render in tests/test_panels.py."""
+        st = self.st
+        kh = max(2.0, h - 2)
+        for i, (lab, cls) in enumerate((("q", "letter"), ("1", "other"), ("Shift", "mode"), ("G", "down"))):
+            kx = x + i * (w / 4) + 1.0
+            kw = w / 4 - 2.0
+            dim = cls in ("other", "mode")
+            down = cls == "down"
+            raised = st.raised and cls != "down"
+            raised_chromo = raised and st.raised == "chromo"
+            mode_key = raised_chromo and cls == "mode"
+            fill, edge, lc = (0, 0, 0), (0.26, 0.27, 0.31) if dim else (0.38, 0.40, 0.46), \
+                (0.62, 0.63, 0.66) if dim else (0.92, 0.93, 0.95)
+            if st.chromo:
+                edge = CHROMO_BLUE_DIM if dim else CHROMO_BLUE
+                if raised_chromo:
+                    if mode_key:            # popped out when inactive: vibrant red, blue edge
+                        fill = CHROMO_BLUE if down else CHROMO_RED
+                    elif dim:               # other non-letters: lower-value red face
+                        fill = CHROMO_BLUE_DIM if down else CHROMO_RED_DIM
+                    else:                   # letters stay vibrant
+                        fill = CHROMO_BLUE if down else CHROMO_RED
+                elif raised:
+                    fill = CHROMO_BLUE if down else CHROMO_RED
+                elif down:
+                    fill = CHROMO_RED
+                elif st.filled:
+                    fill = CHROMO_BLUE_DIM if dim else CHROMO_BLUE
+                if raised_chromo:
+                    if mode_key:
+                        lc = (CHROMO_RED if st.red_labels else CHROMO_ICE) if down else (0.97, 0.98, 1.0)
+                    elif not down:
+                        lc = (0.97, 0.98, 1.0)
+                    elif dim:
+                        lc = CHROMO_RED_DIM if st.red_labels else CHROMO_ICE_DIM
+                    else:
+                        lc = CHROMO_RED if st.red_labels else CHROMO_ICE
+                elif raised:
+                    if not down:
+                        lc = (0.97, 0.98, 1.0)
+                    elif dim:
+                        lc = CHROMO_RED_DIM if st.red_labels else CHROMO_ICE_DIM
+                    else:
+                        lc = CHROMO_RED if st.red_labels else CHROMO_ICE
+                elif down:
+                    lc = (0.97, 0.98, 1.0)
+                elif dim:
+                    lc = CHROMO_RED_DIM if st.red_labels else CHROMO_ICE_DIM
+                else:
+                    lc = CHROMO_RED if st.red_labels else CHROMO_ICE
+            elif down:
+                fill = (0.25, 0.55, 0.95)
+            if st.filled and cls != "down":        # the inset black ring before the outline
+                rrect(cr, kx + 2, y + 1, max(2.0, kw - 4), max(2.0, kh - 4), min(5, kw / 5))
+                cr.set_source_rgb(*fill); cr.fill()
+            elif fill != (0, 0, 0):
+                rrect(cr, kx, y + 1, kw, kh - 2, min(6, kw / 4)); cr.set_source_rgb(*fill); cr.fill()
+            rrect(cr, kx, y + 1, kw, kh - 2, min(6, kw / 4))
+            cr.set_source_rgb(*edge); cr.set_line_width(1.5); cr.stroke()
+            cr.set_font_size(min(16, kh * 0.42))
+            ext = cr.text_extents(lab)
+            tx = kx + (kw - ext.width) / 2 - ext.x_bearing
+            ty = y + 1 + (kh - 2 - ext.height) / 2 - ext.y_bearing
+            if st.filled:                          # the label halo the filled themes rely on
+                cr.new_path(); cr.move_to(tx, ty); cr.text_path(lab)
+                cr.set_source_rgb(0, 0, 0); cr.set_line_width(2.5); cr.stroke()
+            cr.move_to(tx, ty); cr.set_source_rgb(*lc); cr.show_text(lab)
 
     def draw_glow(self, cr, x, y, iw, ih, kind):
         """A soft cool-white backlight bleed behind a pressed key/button. The
@@ -1537,26 +1747,135 @@ class App(Gtk.ApplicationWindow):
         self.area.queue_draw()
 
     def panel_items(self, w, h0):
-        """The open panel's control row as hit items.  Same layout as the old
-        confirm: buttons bw wide with gap between, the row centred, height
-        0.24 h, at 0.52 of the area below the dead strip."""
+        """The open panel's controls as hit items.  Legacy single-row specs
+        (the exit confirm) keep the old layout exactly: buttons bw wide with
+        gap between, the row centred, height 0.24 h, at 0.52 of the area
+        below the dead strip.  Rows specs (the Appearance pane) stack
+        fractional rows from the top; each row's controls take their "w"
+        fraction of the width."""
         spec = PANELS[self.panel]
         top = h0 * (TOP_PAD if self.mode == "keys" else 0.03)
-        bw, gap = w * spec.get("bw", 0.34), w * spec.get("gap", 0.08)
-        n = max(1, len(spec["controls"]))
-        x = (w - (n * bw + (n - 1) * gap)) / 2
-        y = top + (h0 - top) * 0.52; bh = h0 * 0.24
-        return [("panel", (self.panel, c["id"]), c.get("label", ""), x + i * (bw + gap), y, bw, bh)
-                for i, c in enumerate(spec["controls"])]
+        rows = spec.get("rows")
+        if rows is None:
+            bw, gap = w * spec.get("bw", 0.34), w * spec.get("gap", 0.08)
+            n = max(1, len(spec["controls"]))
+            x = (w - (n * bw + (n - 1) * gap)) / 2
+            y = top + (h0 - top) * 0.52; bh = h0 * 0.24
+            return [("panel", (self.panel, c["id"]), c.get("label", ""), x + i * (bw + gap), y, bw, bh)
+                    for i, c in enumerate(spec["controls"])]
+        out = []
+        body = h0 - top
+        y = top + body * 0.015
+        for r in rows:
+            rh = body * r.get("h", 0.18)
+            controls = r["controls"]
+            n = max(1, len(controls))
+            g = 6.0
+            avail = w - g * (n + 1)
+            x = g
+            for c in controls:
+                cw = avail * c.get("w", 1.0 / n)
+                label = c.get("label")
+                if label is None:
+                    label = self.panel_text(c["dyn"]) if "dyn" in c else ""
+                out.append(("panel", (self.panel, c["id"]), label, x, y, cw, rh))
+                x += cw + g
+            y += rh + body * 0.012
+        return out
 
     def panel_release(self, pid, cid):
         """A panel control was tapped.  Exit: Switch runs the same clean Exit
-        path as before; anything else just closes.  The settings panes add
-        their dispatch here (steppers keep the pane open)."""
+        path as before, Settings opens the Appearance pane, anything else
+        closes.  The Appearance pane dispatches to appearance_release()."""
         if pid == "exit":
+            if cid == "settings":
+                self.open_panel("appearance")     # replaces the panel; its timer is dropped
+                return
             self.close_panel()
             if cid == "yes":
                 self.quit(switch=True)
+        elif pid == "appearance":
+            self.appearance_release(cid)
+
+    def panel_text(self, key):
+        """Dynamic control text for the Appearance pane (the registry's
+        "dyn" keys resolve here).  An env override badges the knob."""
+        st = self.st
+        if key == "title":
+            return "Appearance"
+        if key == "noise-l":
+            return "Noise"
+        if key == "erosion-l":
+            return "Erosion"
+        if key == "theme":
+            name = st.style + (" (incomplete)" if st.style == "chromo-raised" else "")
+            return name + "  [env]" if env_override("glow") else name
+        if key == "noise":
+            if env_override("noise"):
+                return "(env override)"
+            return "off" if not st.noise or st.noise > 1 else ("%g" % st.noise)
+        if key == "erosion":
+            if env_override("noise"):
+                return "(env override)"
+            return "off" if st.noise <= 1 else ("%g" % st.noise)
+        if key == "bar":
+            base = "Bar theme: follow" if st.bar_theme else "Bar theme: plain"
+            return base + "  [env]" if env_override("bar") else base
+        if key == "font":
+            base = "Font mask: on" if st.font_mask else "Font mask: off"
+            return base + "  [env]" if env_override("font") else base
+        return ""
+
+    def appearance_release(self, cid):
+        """The Appearance pane: tap-applies.  Every control writes its
+        one-word file (the dock-pin lane), re-applies through Style.apply()
+        so the change is live without a restart, and the file survives the
+        next launch.  Noise and Erosion are one scale kept exclusive: the
+        noise stepper owns the noise file and clears erosion; the erosion
+        stepper owns the erosion file and clears noise; Erosion "off"
+        removes both, so the theme default returns.  An env override badges
+        the control text and makes the tap inert."""
+        st = self.st
+        if cid == "done":
+            self.close_panel()
+        elif cid in ("theme-prev", "theme", "theme-next"):
+            if env_override("glow"):
+                return
+            themes = list(GLOW_PRESETS)
+            i = themes.index(st.style) if st.style in themes else 0
+            tid = themes[(i + (-1 if cid == "theme-prev" else 1)) % len(themes)]
+            write_word("glow", tid)
+            st.apply(); self.area.queue_draw()
+        elif cid in ("noise-", "noise+"):
+            if env_override("noise"):
+                return
+            cur = st.noise if st.noise <= 1 else 0
+            v = _stepped(APPEAR_NOISE, cur, -1 if cid == "noise-" else 1)
+            write_word("noise", "off" if v == 0 else "%g" % v)
+            remove_word("erosion")
+            st.apply(); self.area.queue_draw()
+        elif cid in ("erosion-", "erosion+"):
+            if env_override("noise"):
+                return
+            cur = st.noise if st.noise > 1 else 0
+            v = _stepped(APPEAR_EROSION, cur, -1 if cid == "erosion-" else 1)
+            if v:
+                write_word("erosion", "%g" % v)
+                remove_word("noise")
+            else:
+                remove_word("erosion")
+                remove_word("noise")
+            st.apply(); self.area.queue_draw()
+        elif cid == "bar":
+            if env_override("bar"):
+                return
+            write_word("bar-theme", "0" if st.bar_theme else "1")
+            st.apply(); self.area.queue_draw()
+        elif cid == "font":
+            if env_override("font"):
+                return
+            write_word("font-mask", "0" if st.font_mask else "1")
+            st.apply(); self.area.queue_draw()
 
     def drag(self, it, fx, fy):
         """thumbstick: deflection from the ring's centre -> ABS_X/ABS_Y (full range at the ring edge, clamped);

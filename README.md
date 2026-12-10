@@ -77,7 +77,11 @@ Everything else is upstream's. Device names, commands and rotations are environm
     after the dither for a clean font.
   - Gamepad mode: D-pad, A B X Y, L R, Select / Start as a virtual gamepad, multi-touch.
   - Microphone key: offline dictation with Vosk (`hingeboard-dictate.py`); nothing leaves the device.
-  - Exit puts both screens back to phone mode.
+  - Exit puts both screens back to phone mode. Its confirm panel is `Switch | Cancel | Settings`;
+    **Settings** opens an Appearance pane — a theme carousel with a live mini-key preview, Noise and
+    Erosion steppers, and bar-theme / font-mask toggles. Every control writes its one-word file in
+    `~/.config/hingeboard/` and applies without a restart; an active `HINGEBOARD_*` variable shows as
+    an override badge and is not fought. See [docs/settings.md](docs/settings.md).
 - **Display modes** (`hingeboard-display-mode keyboard|phone`): while the keyboard runs, the other screen becomes
   Phosh's primary display in landscape.
 - **Touchpad** (`hingeboard-touchpad.py`, upstream): grabs one screen's touchscreen and drives a virtual mouse.

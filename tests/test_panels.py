@@ -36,39 +36,59 @@ class PanelFrameworkTests(unittest.TestCase):
         PANELS = self.ns["PANELS"]
         self.assertIn("exit", PANELS)
         for pid, spec in PANELS.items():
-            self.assertIn("title", spec, pid)
-            controls = spec.get("controls")
-            self.assertTrue(controls, pid)
+            if "rows" in spec:
+                controls = [c for r in spec["rows"] for c in r["controls"]]
+                self.assertTrue(controls, pid)
+                for r in spec["rows"]:
+                    for c in r["controls"]:
+                        self.assertGreater(r.get("h", 0), 0, (pid, c))
+                        if "w" in c:
+                            self.assertGreater(c["w"], 0, (pid, c))
+                        self.assertTrue("label" in c or "dyn" in c, (pid, c))
+            else:
+                controls = spec.get("controls")
+                self.assertTrue(controls, pid)
+                self.assertIn("title", spec, pid)
             ids = [c["id"] for c in controls]
             self.assertEqual(len(ids), len(set(ids)), pid)
             for c in controls:
-                self.assertIn(c["kind"], ("button", "toggle", "stepper", "tile"), (pid, c))
-                self.assertIn("label", c, (pid, c))
+                self.assertIn(c["kind"], ("button", "toggle", "step", "label", "preview", "stepper", "tile"), (pid, c))
             if "timeout_s" in spec:
                 self.assertGreater(spec["timeout_s"], 0, pid)
 
-    def test_exit_confirm_geometry_unchanged(self):
-        """The exit panel reproduces the old confirm rects exactly."""
+    def test_exit_confirm_layout(self):
+        """The exit panel: three buttons (Switch | Cancel | Settings), centred row."""
         w, h0 = 720.0, 474.0
         top = h0 * 0.14                      # keys mode: TOP_PAD fraction
         self.app.mode = "keys"
         self.app.open_panel("exit")
         self.assertEqual(self.app.panel, "exit")
         got = self.app.panel_items(w, h0)
-        bw, bh, y = w * 0.34, h0 * 0.24, top + (h0 - top) * 0.52
-        want = [("panel", ("exit", "yes"), "Switch", w * 0.12, y, bw, bh),
-                ("panel", ("exit", "no"), "Cancel", w * 0.54, y, bw, bh)]
+        bw, bh, y = w * 0.26, h0 * 0.24, top + (h0 - top) * 0.52
+        want = [("panel", ("exit", "yes"), "Switch", w * 0.03, y, bw, bh),
+                ("panel", ("exit", "no"), "Cancel", w * 0.37, y, bw, bh),
+                ("panel", ("exit", "settings"), "Settings", w * 0.71, y, bw, bh)]
         self.assertEqual([it[:3] for it in got], [it[:3] for it in want])
-        for g, wnt in zip(got, want):       # the centred row reproduces 0.12/0.54
+        for g, wnt in zip(got, want):
             for a, b in zip(g[3:], wnt[3:]):
                 self.assertAlmostEqual(a, b, places=6)
+
+    def test_settings_entry_opens_appearance(self):
+        """The exit panel's third control opens the Appearance pane, no timeout."""
+        self.app.open_panel("exit")
+        settings = next(it for it in self.app.items() if it[1] == ("exit", "settings"))
+        self.app.release(settings)
+        self.assertEqual(self.app.panel, "appearance")
+        self.assertIsNone(self.app.panel_timer)     # the pane has no auto-cancel
+        kinds = {it[0] for it in self.app.items()}
+        self.assertEqual(kinds, {"panel"})
 
     def test_panel_is_modal(self):
         """While a panel is open only its controls are live; closing restores the keyboard."""
         self.app.open_panel("exit")
         items = self.app.items()
         self.assertEqual({it[0] for it in items}, {"panel"})
-        self.assertEqual(len(items), 2)
+        self.assertEqual(len(items), 3)
         self.app.close_panel()
         kinds = {it[0] for it in self.app.items()}
         self.assertIn("key", kinds)
@@ -159,3 +179,186 @@ class PanelFrameworkTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AppearancePaneTests(unittest.TestCase):
+    """Tap-applies: every control writes its one-word file and re-applies.
+
+    HOME is sandboxed for the whole class so the pane's writes land in a
+    throwaway dir and this host's real config is never touched; the env
+    overrides are cleared (then restored) so the file lane is what drives
+    Style.apply().
+    """
+    @classmethod
+    def setUpClass(cls):
+        import hb_app_smoke as s
+        cls.s, cls.app, cls.ns = s, s.app, s.ns
+        cls.old = {k: os.environ.get(k) for k in
+                   ("HOME", "HINGEBOARD_GLOW", "HINGEBOARD_NOISE", "HINGEBOARD_EROSION",
+                    "HINGEBOARD_BAR_THEME", "HINGEBOARD_FONT_MASK")}
+        import tempfile
+        cls.home = tempfile.mkdtemp(prefix="hb-appear-")
+        os.environ["HOME"] = cls.home
+        for k in cls.old:
+            if k != "HOME":
+                os.environ.pop(k, None)
+        cls.app.st.apply()
+
+    @classmethod
+    def tearDownClass(cls):
+        for k, v in cls.old.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        cls.app.panel = None
+        cls.app.st.apply()
+
+    def setUp(self):
+        self.app.panel = None
+        self.app.panel_timer = None
+        self.cfg = os.path.join(self.home, ".config", "hingeboard")
+        for f in ("glow", "noise", "erosion", "bar-theme", "font-mask"):
+            try:
+                os.unlink(os.path.join(self.cfg, f))
+            except OSError:
+                pass
+        self.app.st.apply()
+
+    def word(self, name):
+        try:
+            with open(os.path.join(self.cfg, name)) as f:
+                return f.read().strip()
+        except OSError:
+            return None
+
+    def release(self, cid):
+        self.app.release(("panel", ("appearance", cid), "", 0, 0, 10, 10))
+
+    def test_theme_step_writes_and_applies(self):
+        self.assertEqual(self.app.st.style, "chromo")     # repo default, no files
+        self.app.open_panel("appearance")
+        self.release("theme-next")
+        self.assertEqual(self.word("glow"), "chromo-ice")  # next in preset order
+        self.assertEqual(self.app.st.style, "chromo-ice")  # applied live
+        self.release("theme-prev")
+        self.assertEqual(self.app.st.style, "chromo")
+        self.release("theme-prev")                        # wraps around
+        self.assertEqual(self.app.st.style, "amber")
+        label = next(it for it in self.app.items() if it[1] == ("appearance", "theme"))[2]
+        self.assertEqual(label, "amber")
+
+    def test_incomplete_mark(self):
+        themes = self.ns["GLOW_PRESETS"]
+        self.assertIn("chromo-raised", themes)
+        # walk the carousel until the incomplete theme is on show
+        for _ in range(len(themes)):
+            label = next(it for it in self.app.items() if it[1] == ("appearance", "theme"))[2] \
+                if self.app.panel == "appearance" else None
+            if label and "incomplete" in label:
+                break
+            if self.app.panel != "appearance":
+                self.app.open_panel("appearance")
+            self.release("theme-next")
+        label = next(it for it in self.app.items() if it[1] == ("appearance", "theme"))[2]
+        self.assertIn("incomplete", label)
+
+    def test_noise_and_erosion_are_exclusive(self):
+        self.app.open_panel("appearance")
+        # chromo default 0.6 -> nearest step 0.6 -> +1 = 1
+        self.release("noise+")
+        self.assertEqual(self.word("noise"), "1")
+        self.assertEqual(self.app.st.noise, 1.0)
+        # erosion + takes over: erosion file set, noise file cleared
+        self.release("erosion+")
+        self.assertEqual(self.word("erosion"), "2")
+        self.assertIsNone(self.word("noise"))
+        self.assertEqual(self.app.st.noise, 2.0)
+        # erosion off removes both -> the chromo theme default returns
+        self.release("erosion-")
+        self.assertIsNone(self.word("noise"))
+        self.assertIsNone(self.word("erosion"))
+        self.assertEqual(self.app.st.noise, 0.6)
+        # noise off is explicit: the file says so
+        self.release("noise-")                    # 0.6 -> 0.3
+        self.release("noise-")                    # 0.3 -> off
+        self.assertEqual(self.word("noise"), "off")
+        self.assertEqual(self.app.st.noise, 0)
+
+    def test_toggles_write_files(self):
+        self.assertTrue(self.app.st.bar_theme)            # default follow, no file
+        self.app.open_panel("appearance")
+        self.release("bar")
+        self.assertEqual(self.word("bar-theme"), "0")
+        self.assertFalse(self.app.st.bar_theme)
+        self.release("bar")
+        self.assertEqual(self.word("bar-theme"), "1")
+        self.assertTrue(self.app.st.bar_theme)
+        self.release("font")
+        self.assertEqual(self.word("font-mask"), "1")
+        self.assertTrue(self.app.st.font_mask)
+        self.release("font")
+        self.assertEqual(self.word("font-mask"), "0")
+
+    def test_env_override_badges_and_blocks(self):
+        os.environ["HINGEBOARD_GLOW"] = "white"
+        os.environ["HINGEBOARD_NOISE"] = "1.5"
+        try:
+            self.app.st.apply()
+            self.app.open_panel("appearance")
+            self.release("theme-next")
+            self.assertIsNone(self.word("glow"))          # no losing file written
+            self.assertEqual(self.app.st.style, "white")   # env still wins
+            self.release("noise+")
+            self.assertIsNone(self.word("noise"))
+            self.assertEqual(self.app.st.noise, 1.5)
+            label = next(it for it in self.app.items() if it[1] == ("appearance", "theme"))[2]
+            self.assertIn("[env]", label)
+            vlabel = next(it for it in self.app.items() if it[1] == ("appearance", "noise-v"))[2]
+            self.assertIn("env", vlabel)
+        finally:
+            os.environ.pop("HINGEBOARD_GLOW")
+            os.environ.pop("HINGEBOARD_NOISE")
+            self.app.st.apply()
+
+    def test_done_closes(self):
+        self.app.open_panel("appearance")
+        self.release("done")
+        self.assertIsNone(self.app.panel)
+
+    def test_pane_draws_sample_and_controls(self):
+        """Headless: the preview row renders the current theme's real colours."""
+        import cairo
+        old_rot, self.ns["ROT"] = self.ns["ROT"], 0
+        old_size = (self.app.area.w, self.app.area.h)
+        self.app.area.w, self.app.area.h = 720, 474
+        try:
+            self.app.st.apply()                            # chromo outline, no files
+            self.app.open_panel("appearance")
+            surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 720, 474)
+            self.app.draw(self.app.area, cairo.Context(surf), 720, 474)
+            surf.flush()
+            data, stride = bytes(surf.get_data()), surf.get_stride()
+
+            def px(x, y):
+                i = int(y) * stride + int(x) * 4
+                b, g, r, a = data[i:i + 4]
+                return r, g, b
+
+            # the preview cell: blue edge pixels and a red label pixel must exist
+            prev = next(it for it in self.app.items() if it[1] == ("appearance", "theme"))
+            x0, y0, iw, ih = int(prev[3]), int(prev[4]), int(prev[5]), int(prev[6])
+            blues = reds = 0
+            for y in range(y0 + 4, y0 + ih - 24, 2):
+                for x in range(x0 + 4, x0 + iw - 4, 2):
+                    r, g, b = px(x, y)
+                    if b > 100 and r < 80 and g < 90:
+                        blues += 1
+                    elif r > 150 and g < 60 and b < 60:
+                        reds += 1
+            self.assertGreater(blues, 10, "no chromo blue in the sample")
+            self.assertGreater(reds, 1, "no red label in the sample")
+        finally:
+            self.ns["ROT"] = old_rot
+            self.app.area.w, self.app.area.h = old_size
+
