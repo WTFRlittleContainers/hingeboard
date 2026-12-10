@@ -165,6 +165,21 @@ def font_mask_choice():
     return word in ("1", "on", "yes", "true")
 
 
+def fill_mask_choice():
+    """HINGEBOARD_FILL_MASK, then ~/.config/hingeboard/fill-mask, then 0
+    (fills un-masked): keep the dither off the painted key faces - the fill
+    analogue of font-mask.  The resting filled faces and the pressed fills
+    stay clean; outlines, gaps and the background keep the grain."""
+    word = os.environ.get("HINGEBOARD_FILL_MASK", "").strip().lower()
+    if not word:
+        try:
+            with open(os.path.expanduser("~/.config/hingeboard/fill-mask"), encoding="utf-8") as f:
+                word = f.read().strip().lower()
+        except OSError:
+            word = ""
+    return word in ("1", "on", "yes", "true")
+
+
 GLOW_KINDS = ("key", "pkey", "pbtn", "pad", "dir", "bar", "rect", "win")
 _GLOW_NOISE = None
 
@@ -194,7 +209,7 @@ def glow_noise_pattern():
 
 
 def noise_choice(default=0.0):
-    """The fine dither's cell px (0.1-1): HINGEBOARD_NOISE, then
+    """The fine dither's cell px (0.1-2): HINGEBOARD_NOISE, then
     ~/.config/hingeboard/noise, then the theme's default (0.6 on chromo
     themes, 0 on every other theme).  Independent of Erosion."""
     word = os.environ.get("HINGEBOARD_NOISE", "").strip()
@@ -209,7 +224,7 @@ def noise_choice(default=0.0):
     if word in ("off", "0"):
         return 0
     try:
-        return min(1.0, max(0.1, float(word)))
+        return min(2.0, max(0.1, float(word)))
     except ValueError:
         return 0
 
@@ -275,7 +290,7 @@ class Style:
     assign fields directly.  Before this existed the values were module globals
     read once at import, so every look change required a process restart."""
     __slots__ = ("style", "rgb", "glow_noise", "chromo", "red_labels",
-                 "filled", "raised", "noise", "erosion", "bar_theme", "font_mask")
+                 "filled", "raised", "noise", "erosion", "bar_theme", "font_mask", "fill_mask")
 
     def apply(self):
         """Re-read every choice with the same env-then-file order as startup."""
@@ -288,6 +303,7 @@ class Style:
         self.erosion = erosion_choice()
         self.bar_theme = bar_theme_choice()
         self.font_mask = font_mask_choice()
+        self.fill_mask = fill_mask_choice()
 
     def __init__(self):
         self.apply()
@@ -356,7 +372,8 @@ ENV_FOR = {"glow": ("HINGEBOARD_GLOW",),
            "noise": ("HINGEBOARD_NOISE",),
            "erosion": ("HINGEBOARD_EROSION",),
            "bar": ("HINGEBOARD_BAR_THEME",),
-           "font": ("HINGEBOARD_FONT_MASK",)}
+           "font": ("HINGEBOARD_FONT_MASK",),
+           "fill": ("HINGEBOARD_FILL_MASK",)}
 
 
 def env_override(key):
@@ -366,11 +383,12 @@ def env_override(key):
 
 
 # The Appearance pane's steppers expose graded ladders over the ranges the
-# session log actually explored on the AMOLED: Noise is a density walk in
-# 0.1 steps (sub-px cells alias to device pixels, so the grade is density),
-# Erosion steps the coarse novelty; 0.25-style in-between values were a
-# FILTER_NEAREST tiling trap, so the ladders are regular.
-APPEAR_NOISE = (0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1)
+# session log actually explored on the AMOLED: Noise walks 0.1 grades up to
+# 2 (request 2026-12-09; sub-px cells alias to device pixels, so the grade
+# is density, and the 1-2 overlap with Erosion is intentional - the same
+# pattern machinery, so noise 2 == erosion 2); Erosion steps the coarse
+# novelty above that.
+APPEAR_NOISE = (0,) + tuple(i / 10 for i in range(1, 21))
 APPEAR_EROSION = (0, 1.5, 2, 2.5, 3, 4, 5, 6, 8)
 
 
@@ -516,8 +534,9 @@ PANELS = {
                 {"kind": "step", "id": "erosion+", "w": 0.14, "label": "+"},
             ]},
             {"h": 0.16, "controls": [
-                {"kind": "toggle", "id": "bar", "w": 0.50, "dyn": "bar"},
-                {"kind": "toggle", "id": "font", "w": 0.50, "dyn": "font"},
+                {"kind": "toggle", "id": "bar", "w": 0.34, "dyn": "bar"},
+                {"kind": "toggle", "id": "font", "w": 0.33, "dyn": "font"},
+                {"kind": "toggle", "id": "fill", "w": 0.33, "dyn": "fill"},
             ]},
         ],
     },
@@ -944,6 +963,7 @@ class App(Gtk.ApplicationWindow):
             cr.restore(); return
         items = self.items()
         pressed = {v[:3] for v in self.touch.values()}
+        fills = []                            # painted face rects: the fill mask clips the dither out of these
         for it in items:
             kind, code, lab, x, y, iw, ih = it
             if it[:3] in pressed and kind in GLOW_KINDS:
@@ -1060,8 +1080,10 @@ class App(Gtk.ApplicationWindow):
             if fill:
                 if st.filled and kind in ("key", "pkey", "pbtn", "dir", "win"):
                     fill_shape()
+                    fills.append((x + 4.0, y + 4.0, max(2.0, iw - 8), max(2.0, ih - 8)))
                 else:
                     shape()
+                    fills.append((x, y, iw, ih))
                 cr.set_source_rgb(*fill); cr.fill()
             shape(); cr.set_source_rgb(*edge); cr.set_line_width(1.5); cr.stroke()
             if mic:
@@ -1132,19 +1154,25 @@ class App(Gtk.ApplicationWindow):
                         cr.set_source_rgb(0, 0, 0); cr.set_line_width(3.5); cr.stroke()
                     cr.move_to(tx, ty); cr.set_source_rgb(*lc); cr.show_text(text)
         def dither_paint(scale):
-            """One tiled black-cell pass; the bar keeps its icons and state
-            fills clean when it opted out of the theme.  Noise and Erosion
-            each paint once - their black cells union."""
-            if st.bar_theme:
+            """One tiled black-cell pass.  The bar keeps its icons and state
+            fills clean when it opted out of the theme; the fill mask keeps
+            the dither off the painted key faces (the fill analogue of
+            font-mask).  Noise and Erosion each paint once - their black
+            cells union."""
+            clean = []
+            if not st.bar_theme:
+                clean += [(it[3], it[4], it[5], it[6]) for it in items if it[0] == "bar"]
+            if st.fill_mask:
+                clean += fills
+            if not clean:
                 cr.set_source(key_noise_pattern(scale))
                 cr.paint()
-            else:                           # bar opted out: keep its icons/state fills clean
+            else:                           # even-odd: paint everywhere except the clean rects
                 cr.save()
                 cr.set_fill_rule(cairo.FILL_RULE_EVEN_ODD)
                 cr.rectangle(-2 * W, -2 * H, 4 * W, 4 * H)
-                for it in items:
-                    if it[0] == "bar":
-                        cr.rectangle(it[3], it[4], it[5], it[6])
+                for cx, cy, cw, ch in clean:
+                    cr.rectangle(cx, cy, cw, ch)
                 cr.clip()
                 cr.set_source(key_noise_pattern(scale))
                 cr.paint()
@@ -1192,7 +1220,8 @@ class App(Gtk.ApplicationWindow):
                 cr.show_text(lab)
                 continue
             on = (kind == "toggle" and
-                  ((cid == "bar" and self.st.bar_theme) or (cid == "font" and self.st.font_mask)))
+                  ((cid == "bar" and self.st.bar_theme) or (cid == "font" and self.st.font_mask)
+                   or (cid == "fill" and self.st.fill_mask)))
             rrect(cr, x, y, iw, ih, 10)
             if down: cr.set_source_rgb(0.25, 0.55, 0.95); cr.fill_preserve()
             cr.set_source_rgb(*((0.95, 0.55, 0.10) if (on or c.get("accent")) else (0.55, 0.57, 0.65)))
@@ -1850,6 +1879,9 @@ class App(Gtk.ApplicationWindow):
         if key == "font":
             base = "Font mask: on" if st.font_mask else "Font mask: off"
             return base + "  [env]" if env_override("font") else base
+        if key == "fill":
+            base = "Fill mask: on" if st.fill_mask else "Fill mask: off"
+            return base + "  [env]" if env_override("fill") else base
         return ""
 
     def appearance_release(self, cid):
@@ -1896,6 +1928,11 @@ class App(Gtk.ApplicationWindow):
             if env_override("font"):
                 return
             write_word("font-mask", "0" if st.font_mask else "1")
+            st.apply(); self.area.queue_draw()
+        elif cid == "fill":
+            if env_override("fill"):
+                return
+            write_word("fill-mask", "0" if st.fill_mask else "1")
             st.apply(); self.area.queue_draw()
 
     def drag(self, it, fx, fy):

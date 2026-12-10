@@ -52,6 +52,7 @@ def render(label, chromo, red_labels, filled, glow_noise, rgb, noise):
     st.chromo, st.red_labels, st.filled = chromo, red_labels, filled
     st.glow_noise, st.rgb, st.noise = glow_noise, rgb, noise
     st.erosion = 0                     # the probe owns both dither fields
+    st.fill_mask = 0                   # ...and the fill mask
     app.latched = {K.KEY_LEFTSHIFT, K.KEY_LEFTCTRL, K.KEY_LEFTALT} if filled else set()
     app.caps = filled
     app.touch = {"glow": key}
@@ -133,6 +134,38 @@ assert ka2 == ka, (ka, ka2)
 kn = ns["key_noise_pattern"]
 assert kn(1.0) is not kn(2.0) and kn(2.0) is kn(2.0)
 
+# ---- the fill mask: dither off the painted faces (font-mask's analogue) ----
+# filled theme, Noise 0.6: the resting face must be clean with the mask on,
+# holed without it.  Sampled in a top strip of the neighbour's face, clear
+# of its centered label.
+st = app.st
+st.style, st.chromo, st.red_labels = "filled", True, True
+st.filled, st.raised, st.glow_noise, st.rgb = True, False, True, (1.0, 0.02, 0.0)
+st.noise, st.erosion, st.bar_theme, st.font_mask = 0.6, 0, True, 0
+app.latched, app.caps, app.touch = set(), False, {"glow": key}
+
+
+def face_black(fill_mask):
+    st.fill_mask = fill_mask
+    surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 720, 474)
+    app.draw(app.area, cairo.Context(surf), 720, 474)
+    surf.flush()
+    data, stride = bytes(surf.get_data()), surf.get_stride()
+    n = 0
+    for yy in range(int(nbr[4]) + 8, int(nbr[4]) + 18):
+        base = yy * stride
+        for xx in range(int(nbr[3]) + 8, int(nbr[3] + nbr[5]) - 8):
+            b, g, r, a = data[base + xx * 4: base + xx * 4 + 4]
+            if r < 8 and g < 8 and b < 8 and a:
+                n += 1
+    return n
+
+
+dirty, clean = face_black(0), face_black(1)
+print("fill mask: black cells in the face strip %d (off) vs %d (on)" % (dirty, clean))
+assert dirty > 30, dirty
+assert clean < 3, clean
+
 # Style.apply() rules, sandboxed away from this host's config files: env wins,
 # a chromo theme defaults to Noise 0.6, a non-chromo theme to 0, explicit wins,
 # and Noise/Erosion are independent - both may be active at once.
@@ -153,24 +186,33 @@ try:
     os.environ["HINGEBOARD_GLOW"] = "white"
     st.apply()
     assert st.style == "white" and not st.chromo and st.noise == 0.0, (st.style, st.noise)
-    os.environ["HINGEBOARD_NOISE"] = "1"           # the fine range clamps at 1
+    os.environ["HINGEBOARD_NOISE"] = "1"           # in range now: the fine knob reaches 2
     st.apply()
     assert st.noise == 1.0, st.noise
+    os.environ["HINGEBOARD_NOISE"] = "2.5"        # out of range clamps to the top
+    st.apply()
+    assert st.noise == 2.0, st.noise
+    os.environ["HINGEBOARD_NOISE"] = "1"
     os.environ["HINGEBOARD_EROSION"] = "3"         # independent: both active at once
     st.apply()
     assert st.noise == 1.0 and st.erosion == 3.0, (st.noise, st.erosion)
     os.environ.pop("HINGEBOARD_NOISE")
     st.apply()
     assert st.noise == 0.0 and st.erosion == 3.0, (st.noise, st.erosion)
-    os.environ["HINGEBOARD_EROSION"] = "1"        # below the coarse range: clamps to 1.5 (noise's 1.5 clamps down to 1)
+    os.environ["HINGEBOARD_EROSION"] = "1"        # below the coarse range: clamps to 1.5
     st.apply()
     assert st.erosion == 1.5, st.erosion
     os.environ["HINGEBOARD_NOISE"] = "off"
     st.apply()
     assert st.noise == 0, st.noise
+    assert st.fill_mask is False, st.fill_mask      # the fill mask defaults off
+    os.environ["HINGEBOARD_FILL_MASK"] = "1"
+    st.apply()
+    assert st.fill_mask is True, st.fill_mask
 finally:
     for k, v in (("HOME", old_home), ("HINGEBOARD_GLOW", old_glow),
-                 ("HINGEBOARD_NOISE", old_noise), ("HINGEBOARD_EROSION", old_erosion)):
+                 ("HINGEBOARD_NOISE", old_noise), ("HINGEBOARD_EROSION", old_erosion),
+                 ("HINGEBOARD_FILL_MASK", os.environ.pop("HINGEBOARD_FILL_MASK", None))):
         if v is None:
             os.environ.pop(k, None)
         else:

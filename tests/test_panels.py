@@ -218,7 +218,7 @@ class AppearancePaneTests(unittest.TestCase):
         self.app.panel = None
         self.app.panel_timer = None
         self.cfg = os.path.join(self.home, ".config", "hingeboard")
-        for f in ("glow", "noise", "erosion", "bar-theme", "font-mask"):
+        for f in ("glow", "noise", "erosion", "bar-theme", "font-mask", "fill-mask"):
             try:
                 os.unlink(os.path.join(self.cfg, f))
             except OSError:
@@ -300,22 +300,22 @@ class AppearancePaneTests(unittest.TestCase):
 
     def test_stepper_ladders_clamp(self):
         self.app.open_panel("appearance")
-        for _ in range(15):
+        for _ in range(25):
             self.release("noise+")
-        self.assertEqual(self.word("noise"), "1")
-        self.assertEqual(self.app.st.noise, 1)
-        self.release("noise+")                    # already at the top: stays
-        self.assertEqual(self.app.st.noise, 1)
+        self.assertEqual(self.word("noise"), "2")      # the fine ladder now tops out at 2
+        self.assertEqual(self.app.st.noise, 2)
+        self.release("noise+")                        # already at the top: stays
+        self.assertEqual(self.app.st.noise, 2)
         for _ in range(15):
             self.release("erosion+")
         self.assertEqual(self.word("erosion"), "8")
         self.assertEqual(self.app.st.erosion, 8)
-        for _ in range(15):
+        for _ in range(25):
             self.release("noise-")
-        self.assertEqual(self.word("noise"), "off")   # the bottom is explicit off
+        self.assertEqual(self.word("noise"), "off")    # the bottom is explicit off
         for _ in range(15):
             self.release("erosion-")
-        self.assertIsNone(self.word("erosion"))       # the bottom removes the file
+        self.assertIsNone(self.word("erosion"))        # the bottom removes the file
 
     def test_toggles_write_files(self):
         self.assertTrue(self.app.st.bar_theme)            # default follow, no file
@@ -331,6 +331,12 @@ class AppearancePaneTests(unittest.TestCase):
         self.assertTrue(self.app.st.font_mask)
         self.release("font")
         self.assertEqual(self.word("font-mask"), "0")
+        self.release("fill")                              # the fill-mask toggle
+        self.assertEqual(self.word("fill-mask"), "1")
+        self.assertTrue(self.app.st.fill_mask)
+        self.release("fill")
+        self.assertEqual(self.word("fill-mask"), "0")
+        self.assertFalse(self.app.st.fill_mask)
 
     def test_env_override_badges_and_blocks(self):
         """Each knob's env gates only that knob; the others still write."""

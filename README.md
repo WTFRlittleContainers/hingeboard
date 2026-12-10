@@ -187,10 +187,11 @@ Environment variables for `hingeboard` (defaults are the Surface Duo's):
 | `HINGEBOARD_NO_RAW` | off | never grab a touchscreen directly |
 | `HINGEBOARD_GAP` | `3.5` | space around each key (logical px) |
 | `HINGEBOARD_GLOW` | `chromo` | keyboard style: `chromo`, `chromo-ice`, `chromo-filled`, `chromo-filled-ice`, `chromo-vibrant-raised`, `chromo-raised`, `cool-white-noise`, `cool-white`, `white`, `amber` |
-| `HINGEBOARD_NOISE` | `0.6*` | fine Noise cell px: 0.1–1; 0/off; *default 0.6 on chromo themes, 0 on every other theme |
+| `HINGEBOARD_NOISE` | `0.6*` | fine Noise cell px: 0.1–2; 0/off; *default 0.6 on chromo themes, 0 on every other theme |
 | `HINGEBOARD_EROSION` | `0` | coarse Erosion cell px: >1–8 (the novelty); 0/off |
 | `HINGEBOARD_BAR_THEME` | `1` | top bar follows the theme's colour and dither; `0`/`off`/`plain` keeps it neutral and dither-free |
 | `HINGEBOARD_FONT_MASK` | `0` | `1` keeps labels/chevrons out of the dither; `0` (default) lets Noise/Erosion cut into the font |
+| `HINGEBOARD_FILL_MASK` | `0` | `1` keeps the painted key faces out of the dither — the fill analogue of the font mask; `0` (default) lets Noise/Erosion cut into the faces |
 | `HINGEBOARD_LATCH` | off | start with mods latched, e.g. `shift,ctrl,alt,caps` (test/debug) |
 | `HINGEBOARD_WINDOWS` | off | show a row of open windows on the keyboard |
 | `HINGEBOARD_DISPLAY_TRANSFORM` | `3` | rotation of the desktop screen in keyboard mode (3 = 270) |
@@ -203,8 +204,10 @@ environment. `chromo` is the default; `chromo-ice` is the pale-ice label variant
 `chromo-vibrant-raised` inverts the filled resting/pressed states; `chromo-raised` (incomplete) keeps the vibrant
 letters, lowers the non-letter red, and pops the modifiers out until they latch.
 `HINGEBOARD_NOISE` is the sane fine grain
-(0.1–1, default 0.6 for chromo themes and 0 otherwise, the random cells stay irregular); `HINGEBOARD_EROSION` is the coarse novelty (>1–8); 0 is off.
-The two are independent knobs: both may be active at once and their black cells union into one texture. The one-word files `noise`/`erosion` are the dock-pin equivalents. `HINGEBOARD_LATCH` latches
+(0.1–2, default 0.6 for chromo themes and 0 otherwise, the random cells stay irregular); `HINGEBOARD_EROSION` is the coarse novelty (>1–8); 0 is off.
+The two are independent knobs: both may be active at once and their black cells union into one texture. `HINGEBOARD_FONT_MASK`
+draws labels after the dither for a clean font; `HINGEBOARD_FILL_MASK` clips the dither out of the painted key faces — the fill analogue. The one-word files
+`noise`/`erosion`/`font-mask`/`fill-mask` are the dock-pin equivalents. `HINGEBOARD_LATCH` latches
 mods at startup for a visual test (`caps,shift,ctrl,alt,super`); tap a mod key to clear it.
 
 `hingeboard-touchpad.py --help` lists the touchpad's options (device, rotation, gain, zoom style).
