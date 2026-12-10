@@ -193,31 +193,42 @@ def glow_noise_pattern():
     return _GLOW_NOISE[0]
 
 
-def dither_choice(default=0.0):
-    """HINGEBOARD_NOISE (fine, 0.1-1) then HINGEBOARD_EROSION (coarse, >1 to 8),
-    then ~/.config/hingeboard/noise or erosion, then the theme's default
-    (0.6 on chromo themes, 0 on every other theme)."""
+def noise_choice(default=0.0):
+    """The fine dither's cell px (0.1-1): HINGEBOARD_NOISE, then
+    ~/.config/hingeboard/noise, then the theme's default (0.6 on chromo
+    themes, 0 on every other theme).  Independent of Erosion."""
     word = os.environ.get("HINGEBOARD_NOISE", "").strip()
     if not word:
         try:
-            with open(os.path.expanduser("~/.config/hingeboard/noise"), encoding="utf-8") as f:
+            with open(config_word_path("noise")) as f:
                 word = f.read().strip()
         except OSError:
             word = ""
-    if not word:
-        word = os.environ.get("HINGEBOARD_EROSION", "").strip()
-        if not word:
-            try:
-                with open(os.path.expanduser("~/.config/hingeboard/erosion"), encoding="utf-8") as f:
-                    word = f.read().strip()
-            except OSError:
-                word = ""
     if not word:
         return default            # the caller's theme default: chromo 0.6, others 0
     if word in ("off", "0"):
         return 0
     try:
-        return max(0.1, min(8.0, float(word)))
+        return min(1.0, max(0.1, float(word)))
+    except ValueError:
+        return 0
+
+
+def erosion_choice():
+    """The coarse dither's cell px (>1-8): HINGEBOARD_EROSION, then
+    ~/.config/hingeboard/erosion, then off.  Independent of Noise; both may
+    be active and their black cells union."""
+    word = os.environ.get("HINGEBOARD_EROSION", "").strip()
+    if not word:
+        try:
+            with open(config_word_path("erosion")) as f:
+                word = f.read().strip()
+        except OSError:
+            word = ""
+    if not word or word in ("off", "0"):
+        return 0
+    try:
+        return min(8.0, max(1.5, float(word)))
     except ValueError:
         return 0
 
@@ -264,15 +275,17 @@ class Style:
     assign fields directly.  Before this existed the values were module globals
     read once at import, so every look change required a process restart."""
     __slots__ = ("style", "rgb", "glow_noise", "chromo", "red_labels",
-                 "filled", "raised", "noise", "bar_theme", "font_mask")
+                 "filled", "raised", "noise", "erosion", "bar_theme", "font_mask")
 
     def apply(self):
         """Re-read every choice with the same env-then-file order as startup."""
         self.style = glow_choice()
         (self.rgb, self.glow_noise, self.chromo, self.red_labels,
          self.filled, self.raised) = GLOW_PRESETS[self.style]
-        # Noise defaults to the theme rule: 0.6 on chromo, 0 elsewhere; explicit wins
-        self.noise = dither_choice(0.6 if self.chromo else 0.0)
+        # Noise defaults to the theme rule: 0.6 on chromo, 0 elsewhere; explicit wins.
+        # Erosion is a separate knob: both may be active and the black cells union.
+        self.noise = noise_choice(0.6 if self.chromo else 0.0)
+        self.erosion = erosion_choice()
         self.bar_theme = bar_theme_choice()
         self.font_mask = font_mask_choice()
 
@@ -340,7 +353,8 @@ def remove_word(name):
 
 
 ENV_FOR = {"glow": ("HINGEBOARD_GLOW",),
-           "noise": ("HINGEBOARD_NOISE", "HINGEBOARD_EROSION"),
+           "noise": ("HINGEBOARD_NOISE",),
+           "erosion": ("HINGEBOARD_EROSION",),
            "bar": ("HINGEBOARD_BAR_THEME",),
            "font": ("HINGEBOARD_FONT_MASK",)}
 
@@ -351,11 +365,13 @@ def env_override(key):
     return any(os.environ.get(v, "").strip() for v in ENV_FOR.get(key, ()))
 
 
-# The Appearance pane's steppers expose only values that were actually tuned
-# on the AMOLED (session log 2026-12-09): 0.25-vs-0.3 was a FILTER_NEAREST
-# tiling trap, so free float entry is not offered.
-APPEAR_NOISE = (0, 0.3, 0.6, 1)
-APPEAR_EROSION = (0, 2, 3, 5, 8)
+# The Appearance pane's steppers expose graded ladders over the ranges the
+# session log actually explored on the AMOLED: Noise is a density walk in
+# 0.1 steps (sub-px cells alias to device pixels, so the grade is density),
+# Erosion steps the coarse novelty; 0.25-style in-between values were a
+# FILTER_NEAREST tiling trap, so the ladders are regular.
+APPEAR_NOISE = (0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1)
+APPEAR_EROSION = (0, 1.5, 2, 2.5, 3, 4, 5, 6, 8)
 
 
 def _stepped(values, current, direction):
@@ -1115,11 +1131,12 @@ class App(Gtk.ApplicationWindow):
                         cr.new_path(); cr.move_to(tx, ty); cr.text_path(text)
                         cr.set_source_rgb(0, 0, 0); cr.set_line_width(3.5); cr.stroke()
                     cr.move_to(tx, ty); cr.set_source_rgb(*lc); cr.show_text(text)
-        if not st.font_mask or not st.noise:
-            draw_overlays()                # no mask, or no dither: draw labels immediately
-        if st.noise:
+        def dither_paint(scale):
+            """One tiled black-cell pass; the bar keeps its icons and state
+            fills clean when it opted out of the theme.  Noise and Erosion
+            each paint once - their black cells union."""
             if st.bar_theme:
-                cr.set_source(key_noise_pattern(st.noise))
+                cr.set_source(key_noise_pattern(scale))
                 cr.paint()
             else:                           # bar opted out: keep its icons/state fills clean
                 cr.save()
@@ -1129,9 +1146,18 @@ class App(Gtk.ApplicationWindow):
                     if it[0] == "bar":
                         cr.rectangle(it[3], it[4], it[5], it[6])
                 cr.clip()
-                cr.set_source(key_noise_pattern(st.noise))
+                cr.set_source(key_noise_pattern(scale))
                 cr.paint()
                 cr.restore()
+
+        active = st.noise or st.erosion
+        if not st.font_mask or not active:
+            draw_overlays()                # no mask, or no dither: draw labels immediately
+        if active:
+            if st.noise:
+                dither_paint(st.noise)
+            if st.erosion:
+                dither_paint(st.erosion)
             if st.font_mask:
                 draw_overlays()            # labels on top: clean font
         cr.restore()
@@ -1813,11 +1839,11 @@ class App(Gtk.ApplicationWindow):
         if key == "noise":
             if env_override("noise"):
                 return "(env override)"
-            return "off" if not st.noise or st.noise > 1 else ("%g" % st.noise)
+            return "off" if not st.noise else ("%g" % st.noise)
         if key == "erosion":
-            if env_override("noise"):
+            if env_override("erosion"):
                 return "(env override)"
-            return "off" if st.noise <= 1 else ("%g" % st.noise)
+            return "off" if not st.erosion else ("%g" % st.erosion)
         if key == "bar":
             base = "Bar theme: follow" if st.bar_theme else "Bar theme: plain"
             return base + "  [env]" if env_override("bar") else base
@@ -1830,11 +1856,11 @@ class App(Gtk.ApplicationWindow):
         """The Appearance pane: tap-applies.  Every control writes its
         one-word file (the dock-pin lane), re-applies through Style.apply()
         so the change is live without a restart, and the file survives the
-        next launch.  Noise and Erosion are one scale kept exclusive: the
-        noise stepper owns the noise file and clears erosion; the erosion
-        stepper owns the erosion file and clears noise; Erosion "off"
-        removes both, so the theme default returns.  An env override badges
-        the control text and makes the tap inert."""
+        next launch.  Noise and Erosion are independent knobs, each owning
+        exactly its file: both may be active and their black cells union.
+        Noise off is explicit (the file says so, beating the theme default);
+        Erosion off removes its file (its default is off anyway).  An env
+        override badges the control text and makes that knob's taps inert."""
         st = self.st
         if cid == "done":
             self.close_panel()
@@ -1849,22 +1875,17 @@ class App(Gtk.ApplicationWindow):
         elif cid in ("noise-", "noise+"):
             if env_override("noise"):
                 return
-            cur = st.noise if st.noise <= 1 else 0
-            v = _stepped(APPEAR_NOISE, cur, -1 if cid == "noise-" else 1)
+            v = _stepped(APPEAR_NOISE, st.noise, -1 if cid == "noise-" else 1)
             write_word("noise", "off" if v == 0 else "%g" % v)
-            remove_word("erosion")
             st.apply(); self.area.queue_draw()
         elif cid in ("erosion-", "erosion+"):
-            if env_override("noise"):
+            if env_override("erosion"):
                 return
-            cur = st.noise if st.noise > 1 else 0
-            v = _stepped(APPEAR_EROSION, cur, -1 if cid == "erosion-" else 1)
+            v = _stepped(APPEAR_EROSION, st.erosion, -1 if cid == "erosion-" else 1)
             if v:
                 write_word("erosion", "%g" % v)
-                remove_word("noise")
             else:
                 remove_word("erosion")
-                remove_word("noise")
             st.apply(); self.area.queue_draw()
         elif cid == "bar":
             if env_override("bar"):

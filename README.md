@@ -203,8 +203,8 @@ environment. `chromo` is the default; `chromo-ice` is the pale-ice label variant
 `chromo-vibrant-raised` inverts the filled resting/pressed states; `chromo-raised` (incomplete) keeps the vibrant
 letters, lowers the non-letter red, and pops the modifiers out until they latch.
 `HINGEBOARD_NOISE` is the sane fine grain
-(0.1–1, default 0.6 for chromo themes and 0 otherwise, the random cells stay irregular); `HINGEBOARD_EROSION` is the coarse novelty (>1–8); 0 is off and the noise wins if both
-are set. The one-word files `noise`/`erosion` are the dock-pin equivalents. `HINGEBOARD_LATCH` latches
+(0.1–1, default 0.6 for chromo themes and 0 otherwise, the random cells stay irregular); `HINGEBOARD_EROSION` is the coarse novelty (>1–8); 0 is off.
+The two are independent knobs: both may be active at once and their black cells union into one texture. The one-word files `noise`/`erosion` are the dock-pin equivalents. `HINGEBOARD_LATCH` latches
 mods at startup for a visual test (`caps,shift,ctrl,alt,super`); tap a mod key to clear it.
 
 `hingeboard-touchpad.py --help` lists the touchpad's options (device, rotation, gain, zoom style).

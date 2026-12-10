@@ -51,6 +51,7 @@ def render(label, chromo, red_labels, filled, glow_noise, rgb, noise):
     st.style = label
     st.chromo, st.red_labels, st.filled = chromo, red_labels, filled
     st.glow_noise, st.rgb, st.noise = glow_noise, rgb, noise
+    st.erosion = 0                     # the probe owns both dither fields
     app.latched = {K.KEY_LEFTSHIFT, K.KEY_LEFTCTRL, K.KEY_LEFTALT} if filled else set()
     app.caps = filled
     app.touch = {"glow": key}
@@ -133,7 +134,8 @@ kn = ns["key_noise_pattern"]
 assert kn(1.0) is not kn(2.0) and kn(2.0) is kn(2.0)
 
 # Style.apply() rules, sandboxed away from this host's config files: env wins,
-# a chromo theme defaults to Noise 0.6, a non-chromo theme to 0, explicit wins.
+# a chromo theme defaults to Noise 0.6, a non-chromo theme to 0, explicit wins,
+# and Noise/Erosion are independent - both may be active at once.
 import tempfile
 Style = ns["Style"]
 old_home, old_glow, old_noise, old_erosion = (os.environ.get("HOME"),
@@ -147,16 +149,22 @@ try:
     os.environ["HINGEBOARD_GLOW"] = "chromo-filled"
     st = Style()
     assert st.style == "chromo-filled" and st.chromo and st.filled, st.style
-    assert st.noise == 0.6, st.noise
+    assert st.noise == 0.6 and st.erosion == 0, (st.noise, st.erosion)
     os.environ["HINGEBOARD_GLOW"] = "white"
     st.apply()
     assert st.style == "white" and not st.chromo and st.noise == 0.0, (st.style, st.noise)
-    os.environ["HINGEBOARD_NOISE"] = "1.5"
+    os.environ["HINGEBOARD_NOISE"] = "1"           # the fine range clamps at 1
     st.apply()
-    assert st.noise == 1.5, st.noise
-    os.environ.pop("HINGEBOARD_NOISE"); os.environ["HINGEBOARD_EROSION"] = "3"
+    assert st.noise == 1.0, st.noise
+    os.environ["HINGEBOARD_EROSION"] = "3"         # independent: both active at once
     st.apply()
-    assert st.noise == 3.0, st.noise
+    assert st.noise == 1.0 and st.erosion == 3.0, (st.noise, st.erosion)
+    os.environ.pop("HINGEBOARD_NOISE")
+    st.apply()
+    assert st.noise == 0.0 and st.erosion == 3.0, (st.noise, st.erosion)
+    os.environ["HINGEBOARD_EROSION"] = "1"        # below the coarse range: clamps to 1.5 (noise's 1.5 clamps down to 1)
+    st.apply()
+    assert st.erosion == 1.5, st.erosion
     os.environ["HINGEBOARD_NOISE"] = "off"
     st.apply()
     assert st.noise == 0, st.noise

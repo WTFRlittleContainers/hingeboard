@@ -263,27 +263,59 @@ class AppearancePaneTests(unittest.TestCase):
         label = next(it for it in self.app.items() if it[1] == ("appearance", "theme"))[2]
         self.assertIn("incomplete", label)
 
-    def test_noise_and_erosion_are_exclusive(self):
+    def test_noise_and_erosion_are_independent(self):
+        """Both knobs own exactly their file; both may be active at once."""
         self.app.open_panel("appearance")
-        # chromo default 0.6 -> nearest step 0.6 -> +1 = 1
+        # chromo default 0.6 -> +1 on the 0.1 ladder
         self.release("noise+")
-        self.assertEqual(self.word("noise"), "1")
-        self.assertEqual(self.app.st.noise, 1.0)
-        # erosion + takes over: erosion file set, noise file cleared
+        self.assertEqual(self.word("noise"), "0.7")
+        self.assertEqual(self.app.st.noise, 0.7)
+        # erosion takes over nothing: its own file, noise untouched
+        self.release("erosion+")
+        self.assertEqual(self.word("erosion"), "1.5")
+        self.assertEqual(self.word("noise"), "0.7")
+        self.assertEqual(self.app.st.noise, 0.7)
+        self.assertEqual(self.app.st.erosion, 1.5)
+        # a second + steps the erosion ladder, not to the old 2
         self.release("erosion+")
         self.assertEqual(self.word("erosion"), "2")
-        self.assertIsNone(self.word("noise"))
-        self.assertEqual(self.app.st.noise, 2.0)
-        # erosion off removes both -> the chromo theme default returns
+        self.assertEqual(self.app.st.erosion, 2.0)
+        # erosion off removes only its file; noise survives
         self.release("erosion-")
-        self.assertIsNone(self.word("noise"))
+        self.release("erosion-")
         self.assertIsNone(self.word("erosion"))
-        self.assertEqual(self.app.st.noise, 0.6)
-        # noise off is explicit: the file says so
-        self.release("noise-")                    # 0.6 -> 0.3
-        self.release("noise-")                    # 0.3 -> off
+        self.assertEqual(self.app.st.erosion, 0)
+        self.assertEqual(self.word("noise"), "0.7")
+        self.assertEqual(self.app.st.noise, 0.7)
+        # noise off is explicit and leaves erosion alone
+        self.release("erosion+")
+        for _ in range(12):
+            self.release("noise-")
+            if self.word("noise") == "off":
+                break
         self.assertEqual(self.word("noise"), "off")
         self.assertEqual(self.app.st.noise, 0)
+        self.assertEqual(self.word("erosion"), "1.5")
+        self.assertEqual(self.app.st.erosion, 1.5)
+
+    def test_stepper_ladders_clamp(self):
+        self.app.open_panel("appearance")
+        for _ in range(15):
+            self.release("noise+")
+        self.assertEqual(self.word("noise"), "1")
+        self.assertEqual(self.app.st.noise, 1)
+        self.release("noise+")                    # already at the top: stays
+        self.assertEqual(self.app.st.noise, 1)
+        for _ in range(15):
+            self.release("erosion+")
+        self.assertEqual(self.word("erosion"), "8")
+        self.assertEqual(self.app.st.erosion, 8)
+        for _ in range(15):
+            self.release("noise-")
+        self.assertEqual(self.word("noise"), "off")   # the bottom is explicit off
+        for _ in range(15):
+            self.release("erosion-")
+        self.assertIsNone(self.word("erosion"))       # the bottom removes the file
 
     def test_toggles_write_files(self):
         self.assertTrue(self.app.st.bar_theme)            # default follow, no file
@@ -301,24 +333,30 @@ class AppearancePaneTests(unittest.TestCase):
         self.assertEqual(self.word("font-mask"), "0")
 
     def test_env_override_badges_and_blocks(self):
+        """Each knob's env gates only that knob; the others still write."""
         os.environ["HINGEBOARD_GLOW"] = "white"
-        os.environ["HINGEBOARD_NOISE"] = "1.5"
+        os.environ["HINGEBOARD_EROSION"] = "3"
         try:
             self.app.st.apply()
             self.app.open_panel("appearance")
             self.release("theme-next")
             self.assertIsNone(self.word("glow"))          # no losing file written
             self.assertEqual(self.app.st.style, "white")   # env still wins
-            self.release("noise+")
-            self.assertIsNone(self.word("noise"))
-            self.assertEqual(self.app.st.noise, 1.5)
+            self.release("erosion+")
+            self.assertIsNone(self.word("erosion"))        # its env owns it
+            self.assertEqual(self.app.st.erosion, 3.0)
+            self.release("noise+")                        # noise is NOT blocked by the erosion env
+            self.assertEqual(self.word("noise"), "0.1")   # white's default is 0 -> first grade
+            self.assertEqual(self.app.st.noise, 0.1)
             label = next(it for it in self.app.items() if it[1] == ("appearance", "theme"))[2]
             self.assertIn("[env]", label)
-            vlabel = next(it for it in self.app.items() if it[1] == ("appearance", "noise-v"))[2]
-            self.assertIn("env", vlabel)
+            elabel = next(it for it in self.app.items() if it[1] == ("appearance", "erosion-v"))[2]
+            self.assertIn("env", elabel)
+            nlabel = next(it for it in self.app.items() if it[1] == ("appearance", "noise-v"))[2]
+            self.assertNotIn("env", nlabel)
         finally:
             os.environ.pop("HINGEBOARD_GLOW")
-            os.environ.pop("HINGEBOARD_NOISE")
+            os.environ.pop("HINGEBOARD_EROSION")
             self.app.st.apply()
 
     def test_done_closes(self):

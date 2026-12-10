@@ -105,7 +105,7 @@ rules: only the touch sequence that pressed one may release it.
 | Phase | Pane | Contents |
 |---|---|---|
 | 1 (landed) | framework | `PANELS` registry, `open_panel`/`close_panel`, the exit confirm byte-identical |
-| 2 (landed) | Appearance | theme carousel (live mini-key preview, `chromo-raised` marked incomplete), Noise stepper (off/0.3/0.6/1), Erosion stepper (off/2/3/5/8, exclusive with Noise: each stepper clears the other's file; Erosion off removes both so the theme default returns), bar-theme and font-mask toggles; every control writes its one-word file, re-applies through `Style.apply()`, and an env override badges the text and blocks the write |
+| 2 (landed) | Appearance | theme carousel (live mini-key preview, `chromo-raised` marked incomplete), Noise stepper (off, then 0.1→1 in 0.1 grades), Erosion stepper (off/1.5/2/2.5/3/4/5/6/8) — **independent knobs** (amended 2026-12-09: each owns exactly its file, both may be active and their black cells union; the old "noise wins" precedence and the pane's exclusivity logic were removed), bar-theme and font-mask toggles; every control writes its one-word file, re-applies through `Style.apply()`, and an env override badges that knob's text and blocks its write |
 | 3 | Growth | keyboard feel (top pad, gap, repeat delay/rate, stick deadzone); bar editor (hide/reorder); theme files (`themes/*.json` discovered repo → `/usr/share` → `~/.config`, auto-listed); per-app pack bindings (writes pack `match` rules); effective-config dump (read-only) |
 | 4 | Docs/README | README Settings section rewritten around the UI once the panes land (this file and `tests/test_panels.py` already exist) |
 
