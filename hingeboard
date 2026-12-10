@@ -166,11 +166,12 @@ def font_mask_choice():
 
 
 def fill_mask_choice():
-    """HINGEBOARD_FILL_MASK, then ~/.config/hingeboard/fill-mask, then 0
-    (fills un-masked): keep the dither off exactly the inset filled faces -
-    the chromo-filled look - and off the bar's cells entirely (they have no
-    inset fill look, so they get full occlusion).  Outline themes' pressed
-    faces, outlines, gaps and the background keep the grain."""
+    """HINGEBOARD_FILL_MASK, then ~/.config/hingeboard/fill-mask, then 'off':
+    which dither layers the cell occlusion applies to - 'off', 'noise',
+    'erosion' or 'both' (a legacy '1'/'on' reads as 'both').  A masked layer
+    is clipped out of every key-like cell and out of the bar entirely (its
+    cells have no inset fill look); the grain then lives only in the gaps
+    and the background."""
     word = os.environ.get("HINGEBOARD_FILL_MASK", "").strip().lower()
     if not word:
         try:
@@ -178,7 +179,11 @@ def fill_mask_choice():
                 word = f.read().strip().lower()
         except OSError:
             word = ""
-    return word in ("1", "on", "yes", "true")
+    if word in ("1", "on", "yes", "true"):
+        return "both"
+    if word in ("noise", "erosion", "both"):
+        return word
+    return "off"
 
 
 GLOW_KINDS = ("key", "pkey", "pbtn", "pad", "dir", "bar", "rect", "win")
@@ -964,9 +969,11 @@ class App(Gtk.ApplicationWindow):
             cr.restore(); return
         items = self.items()
         pressed = {v[:3] for v in self.touch.values()}
-        fills = []                            # painted face rects: the fill mask clips the dither out of these
+        fills = []                            # key-like cell rects: the fill mask occludes whole cells
         for it in items:
             kind, code, lab, x, y, iw, ih = it
+            if kind in ("key", "pkey", "pbtn", "dir", "win"):
+                fills.append((x, y, iw, ih))   # the fill mask occludes whole key cells, every theme
             if it[:3] in pressed and kind in GLOW_KINDS:
                 self.draw_glow(cr, x, y, iw, ih, kind)
         overlays = []                      # labels/icons drawn after the dither, so the font stays clean
@@ -1081,11 +1088,6 @@ class App(Gtk.ApplicationWindow):
             if fill:
                 if st.filled and kind in ("key", "pkey", "pbtn", "dir", "win"):
                     fill_shape()
-                    # the fill mask occludes exactly the inset fill - the chromo-filled
-                    # look (request 2026-12-09): full-rect fills (outline themes'
-                    # pressed faces, pad fills, window rows) keep the grain they
-                    # always had
-                    fills.append((x + 4.0, y + 4.0, max(2.0, iw - 8), max(2.0, ih - 8)))
                 else:
                     shape()
                 cr.set_source_rgb(*fill); cr.fill()
@@ -1157,27 +1159,28 @@ class App(Gtk.ApplicationWindow):
                         cr.new_path(); cr.move_to(tx, ty); cr.text_path(text)
                         cr.set_source_rgb(0, 0, 0); cr.set_line_width(3.5); cr.stroke()
                     cr.move_to(tx, ty); cr.set_source_rgb(*lc); cr.show_text(text)
-        def dither_paint(scale):
-            """One tiled black-cell pass.  The bar keeps its icons and state
-            fills clean when it opted out of the theme, and - since its cells
-            have no inset fill look - gets full occlusion under the fill mask.
-            The fill mask itself occludes exactly the inset filled faces (the
-            chromo-filled look).  Noise and Erosion each paint once - their
-            black cells union."""
-            clean = []
-            if not st.bar_theme or st.fill_mask:
-                clean += [(it[3], it[4], it[5], it[6]) for it in items if it[0] == "bar"]
-            if st.fill_mask:
-                clean += fills
-            if not clean:
+        def dither_paint(scale, masked):
+            """One tiled black-cell pass.  When this layer is masked (the fill
+            mask's mode: off / noise / erosion / both) the pass is clipped out
+            of every key-like cell and - since its cells have no inset fill
+            look - out of the bar entirely.  The bar's own opt-out (bar-theme
+            plain) clips it for both layers regardless.  Noise and Erosion
+            each paint once - their black cells union."""
+            clip_bar = not st.bar_theme or masked
+            if not clip_bar and not masked:
                 cr.set_source(key_noise_pattern(scale))
                 cr.paint()
             else:                           # even-odd: paint everywhere except the clean rects
                 cr.save()
                 cr.set_fill_rule(cairo.FILL_RULE_EVEN_ODD)
                 cr.rectangle(-2 * W, -2 * H, 4 * W, 4 * H)
-                for cx, cy, cw, ch in clean:
-                    cr.rectangle(cx, cy, cw, ch)
+                if clip_bar:
+                    for it in items:
+                        if it[0] == "bar":
+                            cr.rectangle(it[3], it[4], it[5], it[6])
+                if masked:
+                    for cx, cy, cw, ch in fills:
+                        cr.rectangle(cx, cy, cw, ch)
                 cr.clip()
                 cr.set_source(key_noise_pattern(scale))
                 cr.paint()
@@ -1188,9 +1191,9 @@ class App(Gtk.ApplicationWindow):
             draw_overlays()                # no mask, or no dither: draw labels immediately
         if active:
             if st.noise:
-                dither_paint(st.noise)
+                dither_paint(st.noise, st.fill_mask in ("noise", "both"))
             if st.erosion:
-                dither_paint(st.erosion)
+                dither_paint(st.erosion, st.fill_mask in ("erosion", "both"))
             if st.font_mask:
                 draw_overlays()            # labels on top: clean font
         cr.restore()
@@ -1202,6 +1205,20 @@ class App(Gtk.ApplicationWindow):
         are bare text; the theme preview renders a mini key row through
         draw_theme_sample."""
         cr.set_source_rgb(0.92, 0.93, 0.95); cr.select_font_face("Sans")
+
+        def fit_font(lab, base, floor, avail):
+            """Step the font down until the label fits its control's width -
+            a finger surface must not clip text (caught 2026-12-09: 'Bar
+            theme: follow' grazed its portrait cell)."""
+            fs = base
+            cr.set_font_size(fs)
+            ext = cr.text_extents(lab)
+            while fs > floor and ext.width > avail:
+                fs -= 1
+                cr.set_font_size(fs)
+                ext = cr.text_extents(lab)
+            return fs, ext
+
         controls = {c["id"]: c for r in spec["rows"] for c in r["controls"]}
         for it in self.items():
             _, (pid, cid), lab, x, y, iw, ih = it
@@ -1209,8 +1226,7 @@ class App(Gtk.ApplicationWindow):
             kind = c.get("kind", "button")
             down = any(v[:3] == it[:3] for v in self.touch.values())
             if kind == "label":
-                cr.set_font_size(min(19, ih * 0.52))
-                ext = cr.text_extents(lab)
+                _, ext = fit_font(lab, min(19, ih * 0.52), 13, iw - 10)
                 cr.move_to(x + (iw - ext.width) / 2 - ext.x_bearing, y + (ih - ext.height) / 2 - ext.y_bearing)
                 cr.show_text(lab)
                 continue
@@ -1218,21 +1234,21 @@ class App(Gtk.ApplicationWindow):
                 rrect(cr, x, y, iw, ih, 10)
                 cr.set_source_rgb(0.25, 0.28, 0.33); cr.set_line_width(1.5); cr.stroke()
                 self.draw_theme_sample(cr, x + 5, y + 5, iw - 10, ih - 22)
-                cr.set_source_rgb(0.92, 0.93, 0.95); cr.set_font_size(min(15, (ih - 22) * 0.6))
-                ext = cr.text_extents(lab)
+                cr.set_source_rgb(0.92, 0.93, 0.95)
+                _, ext = fit_font(lab, min(15, (ih - 22) * 0.6), 11, iw - 10)
                 cr.move_to(x + (iw - ext.width) / 2 - ext.x_bearing,
                            y + ih - 6 - (ext.height + ext.y_bearing))
                 cr.show_text(lab)
                 continue
             on = (kind == "toggle" and
                   ((cid == "bar" and self.st.bar_theme) or (cid == "font" and self.st.font_mask)
-                   or (cid == "fill" and self.st.fill_mask)))
+                   or (cid == "fill" and self.st.fill_mask != "off")))
             rrect(cr, x, y, iw, ih, 10)
             if down: cr.set_source_rgb(0.25, 0.55, 0.95); cr.fill_preserve()
             cr.set_source_rgb(*((0.95, 0.55, 0.10) if (on or c.get("accent")) else (0.55, 0.57, 0.65)))
             cr.set_line_width(2); cr.stroke()
-            cr.set_source_rgb(0.92, 0.93, 0.95); cr.set_font_size(min(18, ih * 0.46))
-            ext = cr.text_extents(lab)
+            cr.set_source_rgb(0.92, 0.93, 0.95)
+            _, ext = fit_font(lab, min(18, ih * 0.46), 12, iw - 10)
             cr.move_to(x + (iw - ext.width) / 2 - ext.x_bearing, y + (ih - ext.height) / 2 - ext.y_bearing)
             cr.show_text(lab)
 
@@ -1885,7 +1901,7 @@ class App(Gtk.ApplicationWindow):
             base = "Font mask: on" if st.font_mask else "Font mask: off"
             return base + "  [env]" if env_override("font") else base
         if key == "fill":
-            base = "Fill mask: on" if st.fill_mask else "Fill mask: off"
+            base = "Fill mask: " + st.fill_mask
             return base + "  [env]" if env_override("fill") else base
         return ""
 
@@ -1937,7 +1953,11 @@ class App(Gtk.ApplicationWindow):
         elif cid == "fill":
             if env_override("fill"):
                 return
-            write_word("fill-mask", "0" if st.fill_mask else "1")
+            # off -> noise -> both -> erosion -> off: mask one layer, both, the
+            # other, or nothing (request 2026-12-09)
+            order = ("off", "noise", "both", "erosion")
+            w = order[(order.index(st.fill_mask) + 1) % len(order)] if st.fill_mask in order else "noise"
+            write_word("fill-mask", w)
             st.apply(); self.area.queue_draw()
 
     def drag(self, it, fx, fy):

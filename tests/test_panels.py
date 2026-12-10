@@ -331,12 +331,16 @@ class AppearancePaneTests(unittest.TestCase):
         self.assertTrue(self.app.st.font_mask)
         self.release("font")
         self.assertEqual(self.word("font-mask"), "0")
-        self.release("fill")                              # the fill-mask toggle
-        self.assertEqual(self.word("fill-mask"), "1")
-        self.assertTrue(self.app.st.fill_mask)
+        self.release("fill")                              # the fill mask cycles its modes
+        self.assertEqual(self.word("fill-mask"), "noise")
+        self.assertEqual(self.app.st.fill_mask, "noise")
         self.release("fill")
-        self.assertEqual(self.word("fill-mask"), "0")
-        self.assertFalse(self.app.st.fill_mask)
+        self.assertEqual(self.word("fill-mask"), "both")
+        self.release("fill")
+        self.assertEqual(self.word("fill-mask"), "erosion")
+        self.release("fill")
+        self.assertEqual(self.word("fill-mask"), "off")
+        self.assertEqual(self.app.st.fill_mask, "off")
 
     def test_env_override_badges_and_blocks(self):
         """Each knob's env gates only that knob; the others still write."""

@@ -52,7 +52,7 @@ def render(label, chromo, red_labels, filled, glow_noise, rgb, noise):
     st.chromo, st.red_labels, st.filled = chromo, red_labels, filled
     st.glow_noise, st.rgb, st.noise = glow_noise, rgb, noise
     st.erosion = 0                     # the probe owns both dither fields
-    st.fill_mask = 0                   # ...and the fill mask
+    st.fill_mask = "off"               # ...and the fill mask
     app.latched = {K.KEY_LEFTSHIFT, K.KEY_LEFTCTRL, K.KEY_LEFTALT} if filled else set()
     app.caps = filled
     app.touch = {"glow": key}
@@ -134,85 +134,75 @@ assert ka2 == ka, (ka, ka2)
 kn = ns["key_noise_pattern"]
 assert kn(1.0) is not kn(2.0) and kn(2.0) is kn(2.0)
 
-# ---- the fill mask: dither off the painted faces (font-mask's analogue) ----
-# filled theme, Noise 0.6: the resting face must be clean with the mask on,
-# holed without it.  Sampled in a top strip of the neighbour's face, clear
-# of its centered label.
+# ---- the fill mask: whole key cells and the bar, per layer -------------------
+# (request 2026-12-09: the keys must be occluded in EVERY theme - whole cells,
+# outlines included - and the mode selects which dither layer: off / noise /
+# erosion / both)
 st = app.st
-st.style, st.chromo, st.red_labels = "filled", True, True
-st.filled, st.raised, st.glow_noise, st.rgb = True, False, True, (1.0, 0.02, 0.0)
-st.noise, st.erosion, st.bar_theme, st.font_mask = 0.6, 0, True, 0
-app.latched, app.caps, app.touch = set(), False, {"glow": key}
+st.style, st.chromo, st.red_labels = "chromo", True, True
+st.filled, st.raised, st.glow_noise, st.rgb = False, False, True, (1.0, 0.02, 0.0)
+st.noise, st.erosion, st.bar_theme, st.font_mask = 1, 0, True, 0
+app.latched, app.caps, app.touch = set(), False, {}       # nothing pressed
 
 
-def face_black(fill_mask):
+def render_surface(fill_mask):
     st.fill_mask = fill_mask
     surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 720, 474)
     app.draw(app.area, cairo.Context(surf), 720, 474)
     surf.flush()
-    data, stride = bytes(surf.get_data()), surf.get_stride()
-    n = 0
-    for yy in range(int(nbr[4]) + 8, int(nbr[4]) + 18):
-        base = yy * stride
-        for xx in range(int(nbr[3]) + 8, int(nbr[3] + nbr[5]) - 8):
-            b, g, r, a = data[base + xx * 4: base + xx * 4 + 4]
-            if r < 8 and g < 8 and b < 8 and a:
-                n += 1
-    return n
+    return bytes(surf.get_data()), surf.get_stride()
 
 
-dirty, clean = face_black(0), face_black(1)
-print("fill mask: black cells in the face strip %d (off) vs %d (on)" % (dirty, clean))
-assert dirty > 30, dirty
-assert clean < 3, clean
+def strict_black(data, stride, x, y):
+    i = int(y) * stride + int(x) * 4
+    b, g, r, a = data[i:i + 4]
+    return r < 8 and g < 8 and b < 8 and a
 
-# ...and nothing else: outline themes' pressed faces (full-rect fills) keep the
-# grain even with the mask on, like they always had
-st.filled, st.raised = False, False
-st.fill_mask = 1
-surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 720, 474)
-app.draw(app.area, cairo.Context(surf), 720, 474)
-surf.flush()
-data, stride = bytes(surf.get_data()), surf.get_stride()
-n = 0
-for yy in range(int(key[4]) + 8, int(key[4]) + 18):       # the pressed spacebar's face strip
-    base = yy * stride
-    for xx in range(int(key[3]) + 8, int(key[3] + key[5]) - 8):
-        b, g, r, a = data[base + xx * 4: base + xx * 4 + 4]
-        if r < 8 and g < 8 and b < 8 and a:
-            n += 1
-print("fill mask: outline pressed face keeps the grain: %d black cells" % n)
-assert n > 30, n
 
-# the bar respects the fill mask: a pressed bar cell fills blue, and with the
-# bar following the theme its cell must still be fully occluded (bar buttons
-# have no inset fill look).  Count strict black in the cell's interior.
+# the resting spacebar's top strip carries the blue outline stroke.  The
+# masked render defines where the stroke is; the unmasked render must have
+# dither holes exactly there, and the masked one none.
+ys = range(int(key[4]) + 1, int(key[4]) + 12)
+xs = range(int(key[3]) + 8, int(key[3] + key[5]) - 8)
+clean_data, stride = render_surface("both")
+stroke = [(x, y) for y in ys for x in xs if not strict_black(clean_data, stride, x, y)]
+dirty_data, _ = render_surface("off")
+holed = sum(1 for x, y in stroke if strict_black(dirty_data, stride, x, y))
+print("fill mask: stroke pixels %d, holed without the mask %d" % (len(stroke), holed))
+assert len(stroke) > 100, len(stroke)
+assert holed > 30, holed                      # the grain really sat on the keys
+assert not any(strict_black(clean_data, stride, x, y) for x, y in stroke)
+
+# pressed keys are occluded too (whole cells, every theme)
+app.touch = {"glow": key}
+pdirty, _ = render_surface("off")
+pclean, _ = render_surface("both")
+pys = range(int(key[4]) + 8, int(key[4]) + 28)
+n_off = sum(1 for y in pys for x in xs if strict_black(pdirty, stride, x, y))
+n_on = sum(1 for y in pys for x in xs if strict_black(pclean, stride, x, y))
+print("fill mask: pressed face holes %d (off) vs %d (both)" % (n_off, n_on))
+assert n_off > 100, n_off
+assert n_on < 3, n_on
+
+# the mode matrix: a pressed bar cell, Noise 1 + Erosion 3 both active
 hover = next(it for it in items if it[0] == "bar" and it[1] == "hover")
 app.touch = {"barprobe": hover}
-st.noise, st.erosion = 1, 0
-
-
-def bar_cell_black(fill_mask, bar_theme):
-    st.fill_mask, st.bar_theme = fill_mask, bar_theme
-    surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 720, 474)
-    app.draw(app.area, cairo.Context(surf), 720, 474)
-    surf.flush()
-    data, stride = bytes(surf.get_data()), surf.get_stride()
-    n = 0
-    for yy in range(int(hover[4]) + 6, int(hover[4] + hover[6]) - 6):
-        base = yy * stride
-        for xx in range(int(hover[3]) + 6, int(hover[3] + hover[5]) - 6):
-            b, g, r, a = data[base + xx * 4: base + xx * 4 + 4]
-            if r < 8 and g < 8 and b < 8 and a:
-                n += 1
-    return n
-
-
-bar_dirty = bar_cell_black(0, 1)     # bar follows, mask off: holes over the blue fill
-bar_clean = bar_cell_black(1, 1)     # bar follows, mask on: fully occluded
-print("fill mask: pressed bar cell %d black (mask off) vs %d (on)" % (bar_dirty, bar_clean))
-assert bar_dirty > 60, bar_dirty
-assert bar_clean < 5, bar_clean
+st.noise, st.erosion = 1, 3
+bys = range(int(hover[4]) + 6, int(hover[4] + hover[6]) - 6)
+bxs = range(int(hover[3]) + 6, int(hover[3] + hover[5]) - 6)
+counts = {}
+for mode in ("off", "noise", "erosion", "both"):
+    data, _ = render_surface(mode)
+    counts[mode] = sum(1 for y in bys for x in bxs if strict_black(data, stride, x, y))
+print("fill mask: pressed bar cell holes per mode", counts)
+# density is scale-invariant (0.32 at any cell size), so one unmasked layer
+# scores the same whichever pattern it is; two layers union denser; both
+# masked leaves nothing.
+assert counts["both"] < 5, counts
+assert counts["off"] > 400, counts                      # both layers painted
+assert counts["noise"] > 10 and counts["erosion"] > 10, counts   # one layer still paints
+assert counts["off"] > counts["noise"] and counts["off"] > counts["erosion"], counts
+assert abs(counts["noise"] - counts["erosion"]) < 150, counts   # same density, different placement
 app.touch = {"glow": key}
 
 # Style.apply() rules, sandboxed away from this host's config files: env wins,
@@ -254,10 +244,13 @@ try:
     os.environ["HINGEBOARD_NOISE"] = "off"
     st.apply()
     assert st.noise == 0, st.noise
-    assert st.fill_mask is False, st.fill_mask      # the fill mask defaults off
-    os.environ["HINGEBOARD_FILL_MASK"] = "1"
+    assert st.fill_mask == "off", st.fill_mask       # the fill mask defaults off
+    os.environ["HINGEBOARD_FILL_MASK"] = "1"        # legacy on-words read as both
     st.apply()
-    assert st.fill_mask is True, st.fill_mask
+    assert st.fill_mask == "both", st.fill_mask
+    os.environ["HINGEBOARD_FILL_MASK"] = "noise"    # the mode words pass through
+    st.apply()
+    assert st.fill_mask == "noise", st.fill_mask
 finally:
     for k, v in (("HOME", old_home), ("HINGEBOARD_GLOW", old_glow),
                  ("HINGEBOARD_NOISE", old_noise), ("HINGEBOARD_EROSION", old_erosion),

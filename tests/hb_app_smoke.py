@@ -112,7 +112,12 @@ evdev = types.ModuleType("evdev")
 
 class _Codes:
     def __getattr__(self, name):
-        value = abs(hash(name)) % 600 + 100
+        # Deterministic across processes.  The historical abs(hash(name)) was
+        # salted per run, so key picks, dim/letter classification and probe
+        # baselines wobbled run to run (caught 2026-12-09: unchanged code,
+        # different numbers).  Collisions between codes are still possible -
+        # that harness character is kept.
+        value = (sum(name.encode()) * 2654435761 + 0x9E3779B1) % 600 + 100
         setattr(self, name, value)
         return value
 
