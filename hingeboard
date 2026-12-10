@@ -176,9 +176,10 @@ def fill_mask_choice():
     """HINGEBOARD_FILL_MASK, then ~/.config/hingeboard/fill-mask, then 'off':
     which dither layers the cell occlusion applies to - 'off', 'noise',
     'erosion' or 'both' (a legacy '1'/'on' reads as 'both').  A masked layer
-    is clipped out of every key-like cell and out of the bar entirely (its
-    cells have no inset fill look); the grain then lives only in the gaps
-    and the background."""
+    is clipped out of every key-like cell MINUS the label/chevron ink (the
+    font mask owns the ink) and out of the bar entirely; the grain then
+    lives in the gaps, the cell borders and - unless the font mask names
+    the layer too - the glyphs."""
     word = os.environ.get("HINGEBOARD_FILL_MASK", "").strip().lower()
     if not word:
         try:
@@ -243,9 +244,11 @@ def noise_choice(default=0.0):
 
 
 def erosion_choice():
-    """The coarse dither's cell px (>1-8): HINGEBOARD_EROSION, then
+    """The second dither layer's cell px (0.5-8): HINGEBOARD_EROSION, then
     ~/.config/hingeboard/erosion, then off.  Independent of Noise; both may
-    be active and their black cells union."""
+    be active and their black cells union.  Request 2026-12-10: the low end
+    reaches 0.5 so this layer can be a fine grain too - the two knobs are
+    two free dither layers, not a fine/coarse split."""
     word = os.environ.get("HINGEBOARD_EROSION", "").strip()
     if not word:
         try:
@@ -256,7 +259,7 @@ def erosion_choice():
     if not word or word in ("off", "0"):
         return 0
     try:
-        return min(8.0, max(1.5, float(word)))
+        return min(8.0, max(0.5, float(word)))
     except ValueError:
         return 0
 
@@ -396,13 +399,12 @@ def env_override(key):
 
 
 # The Appearance pane's steppers expose graded ladders over the ranges the
-# session log actually explored on the AMOLED: Noise walks 0.1 grades up to
-# 2 (request 2026-12-09; sub-px cells alias to device pixels, so the grade
-# is density, and the 1-2 overlap with Erosion is intentional - the same
-# pattern machinery, so noise 2 == erosion 2); Erosion steps the coarse
-# novelty above that.
+# session log actually explored on the AMOLED: both layers walk 0.1 grades
+# in their shared 0.1-2 band and coarser above it (request 2026-12-10:
+# erosion reaches 0.5 - the two knobs are two free dither layers, not a
+# fine/coarse split).
 APPEAR_NOISE = (0,) + tuple(i / 10 for i in range(1, 21))
-APPEAR_EROSION = (0, 1.5, 2, 2.5, 3, 4, 5, 6, 8)
+APPEAR_EROSION = (0, 0.5, 1, 1.5, 2, 2.5, 3, 4, 5, 6, 8)
 
 
 def _stepped(values, current, direction):
@@ -1174,12 +1176,14 @@ class App(Gtk.ApplicationWindow):
         def dither_paint(scale, masked, font_masked):
             """One tiled black-cell pass.  When this layer is masked (the fill
             mask's mode: off / noise / erosion / both) the pass is clipped out
-            of every key-like cell and - since its cells have no inset fill
-            look - out of the bar entirely.  The bar's own opt-out (bar-theme
-            plain) clips it for both layers regardless.  When the font mask
-            names this layer, the pass is clipped out of the label/chevron ink
-            boxes instead of redrawing them on top.  Noise and Erosion each
-            paint once - their black cells union."""
+            of every key-like cell MINUS the label/chevron ink - the font mask
+            owns the ink, so a fill-masked layer still cuts the glyphs unless
+            the font mask names it too (even-odd parity: masked adds the ink
+            boxes back in, font_masked adds them once more to close them).
+            The bar - its cells have no inset fill look - is clipped entirely,
+            and its own opt-out (bar-theme plain) clips it for both layers
+            regardless.  Noise and Erosion each paint once - their black cells
+            union."""
             clip_bar = not st.bar_theme or masked
             if not clip_bar and not masked and not font_masked:
                 cr.set_source(key_noise_pattern(scale))
@@ -1195,6 +1199,8 @@ class App(Gtk.ApplicationWindow):
                 if masked:
                     for cx, cy, cw, ch in fills:
                         cr.rectangle(cx, cy, cw, ch)
+                    for fx, fy, fw, fh in font_rects:
+                        cr.rectangle(fx, fy, fw, fh)   # carve the ink back out
                 if font_masked:
                     for fx, fy, fw, fh in font_rects:
                         cr.rectangle(fx, fy, fw, fh)

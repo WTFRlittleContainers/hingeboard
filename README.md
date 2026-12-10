@@ -188,10 +188,10 @@ Environment variables for `hingeboard` (defaults are the Surface Duo's):
 | `HINGEBOARD_GAP` | `3.5` | space around each key (logical px) |
 | `HINGEBOARD_GLOW` | `chromo` | keyboard style: `chromo`, `chromo-ice`, `chromo-filled`, `chromo-filled-ice`, `chromo-vibrant-raised`, `chromo-raised`, `cool-white-noise`, `cool-white`, `white`, `amber` |
 | `HINGEBOARD_NOISE` | `0.6*` | fine Noise cell px: 0.1–2; 0/off; *default 0.6 on chromo themes, 0 on every other theme |
-| `HINGEBOARD_EROSION` | `0` | coarse Erosion cell px: >1–8 (the novelty); 0/off |
+| `HINGEBOARD_EROSION` | `0` | the second dither layer's cell px: 0.5–8; 0/off — with Noise (0.1–2) these are two free layers, not a fine/coarse split |
 | `HINGEBOARD_BAR_THEME` | `1` | top bar follows the theme's colour and dither; `0`/`off`/`plain` keeps it neutral and dither-free |
 | `HINGEBOARD_FONT_MASK` | `off` | which dither layers the label/chevron ink is protected from: `off` (default), `noise`, `erosion` or `both` (a legacy `1` reads as `both`); a named layer is clipped out of every ink box, the others still cut the font |
-| `HINGEBOARD_FILL_MASK` | `0` | `1` keeps the dither off exactly the **inset filled faces** (the chromo-filled look) and off the bar's cells entirely — they have no inset look, so they get full occlusion; outline themes' pressed faces keep the grain; `0` (default) lets Noise/Erosion cut into everything |
+| `HINGEBOARD_FILL_MASK` | `off` | which dither layers the key cells are cleaned of: `off` (default), `noise`, `erosion` or `both` (a legacy `1` reads as `both`); a named layer is clipped out of every key-like cell **minus the label/chevron ink** (the font mask owns the ink) and out of the bar entirely — the grain then lives in the gaps, the cell borders and, unless the font mask names the layer too, the glyphs |
 | `HINGEBOARD_LATCH` | off | start with mods latched, e.g. `shift,ctrl,alt,caps` (test/debug) |
 | `HINGEBOARD_WINDOWS` | off | show a row of open windows on the keyboard |
 | `HINGEBOARD_DISPLAY_TRANSFORM` | `3` | rotation of the desktop screen in keyboard mode (3 = 270) |
@@ -204,11 +204,12 @@ environment. `chromo` is the default; `chromo-ice` is the pale-ice label variant
 `chromo-vibrant-raised` inverts the filled resting/pressed states; `chromo-raised` (incomplete) keeps the vibrant
 letters, lowers the non-letter red, and pops the modifiers out until they latch.
 `HINGEBOARD_NOISE` is the sane fine grain
-(0.1–2, default 0.6 for chromo themes and 0 otherwise, the random cells stay irregular); `HINGEBOARD_EROSION` is the coarse novelty (>1–8); 0 is off.
+(0.1–2, default 0.6 for chromo themes and 0 otherwise, the random cells stay irregular); `HINGEBOARD_EROSION` is the second dither layer (0.5–8); 0 is off.
 The two are independent knobs: both may be active at once and their black cells union into one texture. `HINGEBOARD_FONT_MASK`
 and `HINGEBOARD_FILL_MASK` are 4-state words (`off`/`noise`/`erosion`/`both`, a legacy `1` reads as `both`): the font mask clips
-its layers out of every label/chevron ink box, the fill mask clips its layers out of every key-like cell and the bar entirely —
-the grain then lives only in the gaps and the background. The one-word files
+its layers out of every label/chevron ink box; the fill mask clips its layers out of every key-like cell **minus the ink** and out
+of the bar entirely — the regions are orthogonal, so a fill-masked layer still cuts the glyphs unless the font mask names it too.
+The one-word files
 `noise`/`erosion`/`font-mask`/`fill-mask` are the dock-pin equivalents. `HINGEBOARD_LATCH` latches
 mods at startup for a visual test (`caps,shift,ctrl,alt,super`); tap a mod key to clear it.
 

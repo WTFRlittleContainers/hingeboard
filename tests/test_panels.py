@@ -272,14 +272,14 @@ class AppearancePaneTests(unittest.TestCase):
         self.assertEqual(self.app.st.noise, 0.7)
         # erosion takes over nothing: its own file, noise untouched
         self.release("erosion+")
-        self.assertEqual(self.word("erosion"), "1.5")
+        self.assertEqual(self.word("erosion"), "0.5")     # the ladder starts at 0.5 now
         self.assertEqual(self.word("noise"), "0.7")
         self.assertEqual(self.app.st.noise, 0.7)
-        self.assertEqual(self.app.st.erosion, 1.5)
-        # a second + steps the erosion ladder, not to the old 2
+        self.assertEqual(self.app.st.erosion, 0.5)
+        # a second + steps the erosion ladder
         self.release("erosion+")
-        self.assertEqual(self.word("erosion"), "2")
-        self.assertEqual(self.app.st.erosion, 2.0)
+        self.assertEqual(self.word("erosion"), "1")
+        self.assertEqual(self.app.st.erosion, 1.0)
         # erosion off removes only its file; noise survives
         self.release("erosion-")
         self.release("erosion-")
@@ -295,8 +295,8 @@ class AppearancePaneTests(unittest.TestCase):
                 break
         self.assertEqual(self.word("noise"), "off")
         self.assertEqual(self.app.st.noise, 0)
-        self.assertEqual(self.word("erosion"), "1.5")
-        self.assertEqual(self.app.st.erosion, 1.5)
+        self.assertEqual(self.word("erosion"), "0.5")
+        self.assertEqual(self.app.st.erosion, 0.5)
 
     def test_stepper_ladders_clamp(self):
         self.app.open_panel("appearance")

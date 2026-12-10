@@ -228,6 +228,20 @@ assert fmodes["both"] == 0, fmodes
 assert fmodes["off"] > len(pos) // 4, fmodes                    # both layers cut the glyph
 assert 0 < fmodes["noise"] < fmodes["off"], fmodes              # erosion still cuts
 assert 0 < fmodes["erosion"] < fmodes["off"], fmodes             # noise still cuts
+
+# ---- the fill mask carves the ink back out (request 2026-12-10) -----------
+# The operator saw noise vanish from the glyphs even with the font mask off -
+# their fill mask was 'noise' and the fill clip owned the whole cell.  Now the
+# fill clip is the cell MINUS the ink: fill=noise + font=off leaves the noise
+# layer cutting the glyphs; font=noise closes them.
+st.erosion = 0                                    # isolate the noise layer
+carve = {}
+for tmode in ("off", "noise"):
+    data, _ = render_surface("noise", tmode)
+    carve[tmode] = sum(1 for x, y in pos if strict_black(data, stride, x, y))
+print("fill mask ink carve (fill=noise):", carve)
+assert carve["off"] > 5, carve                     # noise reaches the glyphs through the fill mask
+assert carve["noise"] == 0, carve                  # the font mask closes them
 app.touch = {"glow": key}
 
 # Style.apply() rules, sandboxed away from this host's config files: env wins,
@@ -264,9 +278,12 @@ try:
     os.environ.pop("HINGEBOARD_NOISE")
     st.apply()
     assert st.noise == 0.0 and st.erosion == 3.0, (st.noise, st.erosion)
-    os.environ["HINGEBOARD_EROSION"] = "1"        # below the coarse range: clamps to 1.5
+    os.environ["HINGEBOARD_EROSION"] = "1"        # in range now: the second layer reaches 0.5
     st.apply()
-    assert st.erosion == 1.5, st.erosion
+    assert st.erosion == 1.0, st.erosion
+    os.environ["HINGEBOARD_EROSION"] = "0.1"       # below the range: clamps to 0.5
+    st.apply()
+    assert st.erosion == 0.5, st.erosion
     os.environ["HINGEBOARD_NOISE"] = "off"
     st.apply()
     assert st.noise == 0, st.noise
