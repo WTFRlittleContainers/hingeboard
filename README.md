@@ -192,6 +192,7 @@ Environment variables for `hingeboard` (defaults are the Surface Duo's):
 | `HINGEBOARD_GRAD_ORIGIN` | `0,0` | the origin joystick's offset of the gradient's centre, face-relative `x,y` fractions clamped to ±0.5 |
 | `HINGEBOARD_GRAD_BLEND` | `normal` | how the gradient composites over the flat base fill: `normal` (replaces), `multiply`, `overlay`, `screen`, `hue`, `hsl` (the HSL luminosity transfer), `hardmix`, `pinlight` (the last two per-pixel — cairo has no operator for them) |
 | `HINGEBOARD_GRAD_FLIP` | off | mirror every gradient unit: the ramp's polarity reverses ("dark to light" ↔ "light to dark"); not a blend mode |
+| `HINGEBOARD_GRAD_INVERT` | off | invert the gradient's own colours: every stop becomes its per-channel complement (the blue tide turns amber/yellow); the base fill and blend modes untouched — not a blend mode |
 | `HINGEBOARD_NOISE` | `0.6*` | fine Noise cell px: 0.1–2; 0/off; *default 0.6 on chromo themes, 0 on every other theme |
 | `HINGEBOARD_EROSION` | `0` | the second dither layer's cell px: 0.5–8; 0/off — with Noise (0.1–2) these are two free layers, not a fine/coarse split |
 | `HINGEBOARD_BAR_THEME` | `1` | top bar follows the theme's colour and dither; `0`/`off`/`plain` keeps it neutral and dither-free |
@@ -231,10 +232,12 @@ gradient composites *over* the flat base (`grad-blend`): multiply keeps only the
 deepened, screen lifts the darks, overlay is driven by the backdrop so the dark chromo base takes its
 multiply side, hue flattens to the base's luminosity, **hsl is the HSL luminosity transfer — the
 gradient's lightness painted in the theme's own colour**, hardmix posterizes (over this base it
-collapses to pure blue), pinlight clamps on the base's side (`min(src, 2·base)`). hardmix and pinlight
+collapse to pure blue), pinlight clamps on the base's side (`min(src, 2·base)`). hardmix and pinlight
 have no cairo operator — they run per-pixel on a scratch pair. Beside Blend, **Flip** mirrors every
-unit (the ramp's polarity reverses, Kitaoka's "dark to light" ↔ "light to dark"; `grad-flip`) — a
-polarity toggle, not a blend mode. Revert cancels all five.
+unit (the ramp's polarity reverses, Kitaoka's "dark to light" ↔ "light to dark"; `grad-flip`) and
+**Invert** complements the gradient's own colours (every stop flipped per channel — the blue tide
+turns amber/yellow, the base fill untouched; `grad-invert`) — polarity and colour toggles, not blend
+modes. Revert cancels all six.
 `HINGEBOARD_NOISE` is the sane fine grain
 (0.1–2, default 0.6 for chromo themes and 0 otherwise, the random cells stay irregular); `HINGEBOARD_EROSION` is the second dither layer (0.5–8); 0 is off.
 The two are independent knobs: both may be active at once and their black cells union into one texture. `HINGEBOARD_FONT_MASK`

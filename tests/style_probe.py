@@ -55,8 +55,9 @@ def render(label, chromo, red_labels, filled, glow_noise, rgb, noise):
     st.fill_mask = "off"               # ...and the fill mask
     st.font_mask = "off"               # ...and the font mask
     st.wave = 0                        # ...and the wave flag
-    st.grad_blend = "normal"           # ...and the blend/flip (new Style fields must be owned here)
+    st.grad_blend = "normal"           # ...and the blend/flip/invert (new Style fields must be owned here)
     st.grad_flip = False
+    st.grad_invert = False
     app.latched = {K.KEY_LEFTSHIFT, K.KEY_LEFTCTRL, K.KEY_LEFTALT} if filled else set()
     app.caps = filled
     app.touch = {"glow": key}
@@ -303,6 +304,7 @@ st.font_mask, st.fill_mask = "off", "off"
 st.grad_orient, st.grad_angle = "tide", 0.0   # the Gradient pane's defaults: byte-identical to the landed theme
 st.grad_ox, st.grad_oy = 0.0, 0.0
 st.grad_blend, st.grad_flip = "normal", False  # owned, not the host's live blend file
+st.grad_invert = False
 app.latched, app.caps, app.touch = set(), False, {}
 tdata, tstride = render_surface("off", "off")
 
@@ -519,6 +521,19 @@ fprof = [lum(fdata, fstride, _x0 + 4 + int((_w - 8) * t), _row) for t in (0.18, 
 print("flip profile (was light, was dark):", ["%.0f" % v for v in fprof])
 assert fprof[0] < 50 and fprof[1] > 140, "the mirror: dark-to-light swapped"
 st.grad_flip = False
+
+# the invert toggle: the gradient's own colours complement (also not a
+# blend mode; the base fill untouched).  Exact arithmetic: light
+# (158,162,255) -> (97,93,0) amber, dark (0,15,255) -> (255,240,0) yellow,
+# so the RAMP inverts in place - the blue channel vanishes everywhere.
+st.grad_invert = True
+idata, istride = render_surface("off", "off")
+ipx = [_px_at(idata, istride, t) for t in (0.18, 0.8)]
+print("invert (light rgb, dark rgb):", ipx)
+assert ipx[0][2] < 20 and ipx[1][2] < 20, "no blue anywhere: the complement of a blue tide"
+assert 60 < 0.299 * ipx[0][0] + 0.587 * ipx[0][1] < 110, "the light stop's complement: dark amber"
+assert 0.299 * ipx[1][0] + 0.587 * ipx[1][1] > 200, "the dark stop's complement: bright yellow"
+st.grad_invert = False
 st.grad_blend = "normal"
 st.grad_orient, st.grad_angle = "tide", 0.0
 st.wave = "flow"

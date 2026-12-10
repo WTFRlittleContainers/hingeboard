@@ -467,7 +467,7 @@ class GradientPaneTests(unittest.TestCase):
         self.app.panel = None
         self.app.panel_timer = None
         self.cfg = os.path.join(self.home, ".config", "hingeboard")
-        for f in ("grad-orient", "grad-angle", "grad-origin", "grad-blend", "grad-flip"):
+        for f in ("grad-orient", "grad-angle", "grad-origin", "grad-blend", "grad-flip", "grad-invert"):
             try:
                 os.unlink(os.path.join(self.cfg, f))
             except OSError:
@@ -475,6 +475,7 @@ class GradientPaneTests(unittest.TestCase):
         self.app.st.grad_orient, self.app.st.grad_angle = "tide", 0.0
         self.app.st.grad_ox, self.app.st.grad_oy = 0.0, 0.0
         self.app.st.grad_blend, self.app.st.grad_flip = "normal", False
+        self.app.st.grad_invert = False
 
     def word(self, name):
         try:
@@ -497,8 +498,8 @@ class GradientPaneTests(unittest.TestCase):
         self.app.open_panel("gradient")
         got = self.app.panel_items(654.0, 245.0)
         ids = [it[1][1] for it in got]
-        self.assertEqual(ids, ["title", "back", "revert", "done", "theme",
-                               "orient", "blend", "flip", "rotate", "origin", "readout"])
+        self.assertEqual(ids, ["title", "back", "revert", "done", "theme", "orient",
+                               "blend", "flip", "invert", "rotate", "origin", "readout"])
         self.assertLess(got[4][4], got[5][4])          # the preview row is above the knobs
         for cid in ("rotate", "origin"):
             stick = next(it for it in got if it[1][1] == cid)
@@ -585,6 +586,23 @@ class GradientPaneTests(unittest.TestCase):
         self.assertEqual(self.word("grad-flip"), "0")
         self.assertFalse(st.grad_flip)
         self.assertAlmostEqual(st.flow_phase(100, 60), 40.0)
+
+    def test_invert_complements_colours(self):
+        """Invert flips the gradient's own colours (every stop its
+        per-channel complement) without touching blend, flip, or the
+        axis."""
+        st = self.app.st
+        st.grad_orient, st.grad_angle = "tide", 0.0
+        self.app.open_panel("gradient")
+        self.release("invert")
+        self.assertEqual(self.word("grad-invert"), "1")
+        self.assertTrue(st.grad_invert)
+        self.assertAlmostEqual(st.flow_phase(100, 60), 40.0)   # the axis is untouched
+        self.assertEqual(self.word("grad-blend"), None)          # not a blend mode
+        self.assertEqual(self.word("grad-flip"), None)           # nor the flip
+        self.release("invert")
+        self.assertEqual(self.word("grad-invert"), "0")
+        self.assertFalse(st.grad_invert)
 
     def test_flow_phase_modes(self):
         """tide steps diagonally with position; horizontal/vertical hold

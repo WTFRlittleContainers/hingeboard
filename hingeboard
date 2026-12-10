@@ -346,6 +346,24 @@ def grad_flip_choice():
     return word in ("1", "on", "yes", "true")
 
 
+def grad_invert_choice():
+    """HINGEBOARD_GRAD_INVERT, then ~/.config/hingeboard/grad-invert, then
+    OFF: invert the gradient's own colours - every stop becomes its
+    per-channel complement (the blue tide turns amber/yellow), the base fill
+    and the blend modes untouched.  Three independent switches now: flip
+    mirrors the geometry, invert mirrors the colours, blend composites."""
+    word = os.environ.get("HINGEBOARD_GRAD_INVERT", "").strip().lower()
+    if not word:
+        try:
+            with open(os.path.expanduser("~/.config/hingeboard/grad-invert"), encoding="utf-8") as f:
+                word = f.read().strip().lower()
+        except OSError:
+            word = ""
+    if not word:
+        return False
+    return word in ("1", "on", "yes", "true")
+
+
 GLOW_KINDS = ("key", "pkey", "pbtn", "pad", "dir", "bar", "rect", "win")
 _GLOW_NOISE = None
 
@@ -499,7 +517,8 @@ class Style:
     read once at import, so every look change required a process restart."""
     __slots__ = ("style", "rgb", "glow_noise", "chromo", "red_labels",
                  "filled", "raised", "wave", "noise", "erosion", "bar_theme", "font_mask", "fill_mask",
-                 "grad_orient", "grad_angle", "grad_ox", "grad_oy", "grad_blend", "grad_flip")
+                 "grad_orient", "grad_angle", "grad_ox", "grad_oy", "grad_blend", "grad_flip",
+                 "grad_invert")
 
     def apply(self):
         """Re-read every choice with the same env-then-file order as startup."""
@@ -518,6 +537,7 @@ class Style:
         self.grad_ox, self.grad_oy = grad_origin_choice()
         self.grad_blend = grad_blend_choice()
         self.grad_flip = grad_flip_choice()
+        self.grad_invert = grad_invert_choice()
 
     def flow_phase(self, x, y):
         """The gradient axis angle (degrees) for a face whose cell sits at
@@ -622,7 +642,8 @@ ENV_FOR = {"glow": ("HINGEBOARD_GLOW",),
            "gradangle": ("HINGEBOARD_GRAD_ANGLE",),
            "gradorigin": ("HINGEBOARD_GRAD_ORIGIN",),
            "gradblend": ("HINGEBOARD_GRAD_BLEND",),
-           "gradflip": ("HINGEBOARD_GRAD_FLIP",)}
+           "gradflip": ("HINGEBOARD_GRAD_FLIP",),
+           "gradinvert": ("HINGEBOARD_GRAD_INVERT",)}
 
 
 def env_override(key):
@@ -814,7 +835,7 @@ PANELS = {
     # then 'horizontal' and 'vertical' as independent clean starts (exactly
     # horizontal / vertical: the angle and origin are zeroed on entry).
     "gradient": {
-        "undo": ("grad-orient", "grad-angle", "grad-origin", "grad-blend", "grad-flip"),
+        "undo": ("grad-orient", "grad-angle", "grad-origin", "grad-blend", "grad-flip", "grad-invert"),
         "rows": [
             {"h": 0.15, "controls": [
                 {"kind": "label", "id": "title", "w": 0.26, "dyn": "gtitle"},
@@ -826,9 +847,10 @@ PANELS = {
                 {"kind": "preview", "id": "theme", "w": 1.00, "dyn": "theme"},
             ]},
             {"h": 0.15, "controls": [
-                {"kind": "toggle", "id": "orient", "w": 0.40, "dyn": "orient"},
-                {"kind": "toggle", "id": "blend", "w": 0.30, "dyn": "blend"},
-                {"kind": "toggle", "id": "flip", "w": 0.30, "dyn": "flip"},
+                {"kind": "toggle", "id": "orient", "w": 0.28, "dyn": "orient"},
+                {"kind": "toggle", "id": "blend", "w": 0.24, "dyn": "blend"},
+                {"kind": "toggle", "id": "flip", "w": 0.24, "dyn": "flip"},
+                {"kind": "toggle", "id": "invert", "w": 0.24, "dyn": "invert"},
             ]},
             {"h": 0.29, "controls": [
                 {"kind": "joy", "id": "rotate", "w": 0.27, "label": ""},
@@ -1646,7 +1668,8 @@ class App(Gtk.ApplicationWindow):
                    or (cid.startswith("fill-") and mask_has(self.st.fill_mask, cid[5:]))
                    or (cid == "orient" and self.st.grad_orient != "tide")
                    or (cid == "blend" and self.st.grad_blend != "normal")
-                   or (cid == "flip" and self.st.grad_flip)))
+                   or (cid == "flip" and self.st.grad_flip)
+                   or (cid == "invert" and self.st.grad_invert)))
             rrect(cr, x, y, iw, ih, 10)
             if down: cr.set_source_rgb(0.25, 0.55, 0.95); cr.fill_preserve()
             cr.set_source_rgb(*((0.95, 0.55, 0.10) if (on or c.get("accent")) else (0.55, 0.57, 0.65)))
@@ -1754,7 +1777,7 @@ class App(Gtk.ApplicationWindow):
             cr.rectangle(x + i * bw, y, bw + 0.5, h)
             cr.set_source_rgb(*col); cr.fill()
 
-    def paint_flow(self, cr, x, y, w, h, base, phase_deg, ox=0.0, oy=0.0):
+    def paint_flow(self, cr, x, y, w, h, base, phase_deg, ox=0.0, oy=0.0, inv=False):
         """One Type IV biphasic-gradient unit across a face (the gradient
         effect, measured off Kitaoka's chart 2026-12-10): flat light
         plateau, smooth dip to a below-dark trough at the midline cusp,
@@ -1762,14 +1785,19 @@ class App(Gtk.ApplicationWindow):
         key - the Rice wave's phase step - so the ensemble of local drift
         vectors travels as a wave instead of sliding one way.  (ox, oy) is
         the origin joystick's offset of the gradient's centre in
-        face-relative fractions (the trough rides with it).  The caller
-        clips to the face."""
+        face-relative fractions (the trough rides with it).  inv inverts
+        the gradient's own colours - every stop its per-channel complement,
+        the base fill untouched (request 2026-12-10: color inversion
+        outside of blend mode).  The caller clips to the face."""
         rad = math.radians(phase_deg % 360.0)
         cx, cy = x + w / 2 + ox * w, y + h / 2 + oy * h
         r = (abs(w * math.cos(rad)) + abs(h * math.sin(rad))) / 2
         g = cairo.LinearGradient(cx - math.cos(rad) * r, cy - math.sin(rad) * r,
                                  cx + math.cos(rad) * r, cy + math.sin(rad) * r)
-        for pos, col in wave_flow_stops(base):
+        stops = wave_flow_stops(base)
+        if inv:
+            stops = [(p, tuple(1.0 - v for v in col)) for p, col in stops]
+        for pos, col in stops:
             g.add_color_stop_rgb(pos, *col)
         cr.set_source(g)
         cr.paint()
@@ -1788,7 +1816,7 @@ class App(Gtk.ApplicationWindow):
             return
         if mode != "normal":
             cr.set_operator(_BLEND_OPS[mode])
-        self.paint_flow(cr, x, y, w, h, base, phase, ox, oy)
+        self.paint_flow(cr, x, y, w, h, base, phase, ox, oy, self.st.grad_invert)
         if mode != "normal":
             cr.set_operator(cairo.OPERATOR_OVER)
 
@@ -1808,7 +1836,7 @@ class App(Gtk.ApplicationWindow):
         dc.set_source_rgb(*base)
         dc.paint()
         srcs = cairo.ImageSurface(cairo.FORMAT_ARGB32, ws, hs)
-        self.paint_flow(cairo.Context(srcs), 0, 0, ws, hs, base, phase, ox, oy)
+        self.paint_flow(cairo.Context(srcs), 0, 0, ws, hs, base, phase, ox, oy, self.st.grad_invert)
         dsts.flush()
         srcs.flush()
         d, s = dsts.get_data(), srcs.get_data()
@@ -2439,6 +2467,9 @@ class App(Gtk.ApplicationWindow):
         if key == "flip":
             base = "Flip: on" if st.grad_flip else "Flip: off"
             return base + "  [env]" if env_override("gradflip") else base
+        if key == "invert":
+            base = "Invert: on" if st.grad_invert else "Invert: off"
+            return base + "  [env]" if env_override("gradinvert") else base
         if key == "readout":
             a = "(env)" if env_override("gradangle") else "%d\u00b0" % int(st.grad_angle)
             o = "(env)" if env_override("gradorigin") else "%+.2f,%+.2f" % (st.grad_ox, st.grad_oy)
@@ -2557,6 +2588,13 @@ class App(Gtk.ApplicationWindow):
             # mirror every gradient unit: the ramp's polarity reverses (not
             # a blend mode - request 2026-12-10)
             write_word("grad-flip", "0" if st.grad_flip else "1")
+            st.apply(); self.area.queue_draw()
+        elif cid == "invert":
+            if env_override("gradinvert"):
+                return
+            # invert the gradient's own colours: every stop its complement
+            # (also not a blend mode; the base fill is untouched)
+            write_word("grad-invert", "0" if st.grad_invert else "1")
             st.apply(); self.area.queue_draw()
 
     def drag(self, it, fx, fy):
