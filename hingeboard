@@ -116,10 +116,11 @@ LATCH_CODES = {"shift": K.KEY_LEFTSHIFT, "ctrl": K.KEY_LEFTCTRL,
                "alt": K.KEY_LEFTALT, "super": K.KEY_LEFTMETA}
 # (rgb, glow_noise, chromo, red_labels, filled, raised)
 # (rgb, glow_noise, chromo, red_labels, filled, raised, wave) - the tuple grew a
-# 7th field 2026-12-10: `wave` paints the resting filled faces as one cycle of a
-# Type IV sawtooth (Kitaoka's optimized Fraser-Wilcox classification, the
-# rotating-snakes mechanism - see docs/settings.md and the README's chromo-wave
-# line).  Grep every unpack site when growing this tuple.
+# 7th field 2026-12-10: `wave` paints the resting filled faces with a Type IV
+# illusion unit (Kitaoka's optimized Fraser-Wilcox classification, referenced
+# from his waving-illusion page): True = the stepped cycle (chromo-wave), or
+# "flow" = the biphasic gradient form measured off the classification chart
+# (chromo-tide).  Grep every unpack site when growing this tuple.
 GLOW_PRESETS = {
     "chromo":            ((1.0, 0.02, 0.0), True, True, True, False, False, False),   # red labels, outline faces
     "chromo-ice":        ((1.0, 0.02, 0.0), True, True, False, False, False, False),  # pale labels, outline faces
@@ -127,7 +128,8 @@ GLOW_PRESETS = {
     "chromo-filled-ice": ((1.0, 0.02, 0.0), True, True, False, True, False, False),   # pale labels, blue-filled faces
     "chromo-vibrant-raised": ((1.0, 0.02, 0.0), True, True, True, True, "vibrant", False),  # all keys: idle = pressed, press = inactive
     "chromo-raised":         ((1.0, 0.02, 0.0), True, True, True, True, "chromo", False),   # corrected raised variant (incomplete; still tuning)
-    "chromo-wave":       ((1.0, 0.02, 0.0), True, True, True, True, False, True),    # Type IV luminance steps on every face: the keys appear to wave (novelty)
+    "chromo-wave":       ((1.0, 0.02, 0.0), True, True, True, True, False, True),    # Type IV steps on every face: the keys appear to wave (novelty)
+    "chromo-tide":       ((1.0, 0.02, 0.0), True, True, True, True, False, "flow"),  # Type IV's gradient form: a biphasic Cornsweet edge per face, phase-stepped like Rice wave (novelty)
     "cool-white":        ((0.80, 0.90, 1.0), False, False, False, False, False, False),  # the liked smooth version
     "cool-white-noise":  ((0.80, 0.90, 1.0), True, False, False, False, False, False),   # the same light with a fine grain
     "white":             ((1.0, 1.0, 1.0), False, False, False, False, False, False),
@@ -318,6 +320,31 @@ def wave_band_colors(base):
             (base[0] + (1.0 - base[0]) * 0.55,
              base[1] + (1.0 - base[1]) * 0.55,
              base[2] + (1.0 - base[2]) * 0.55))
+
+
+def _mixc(a, b, t):
+    return tuple(a[i] + (b[i] - a[i]) * t for i in range(3))
+
+
+def wave_flow_stops(base):
+    """Type IV as actually measured on Kitaoka's classification chart
+    (2026-12-10, two vision models agreeing): a flat LIGHT plateau, a smooth
+    accelerating dip to a trough BELOW the dark plateau at the midline
+    cusp, then a smooth decelerating rise onto the flat DARK plateau - the
+    Craik-O'Brien-Cornsweet-like biphasic edge, smooth continuous curves
+    (Type IIa is the staircase).  The light step maps the chart's L=176
+    (lerp toward white 0.62 on the face's base colour lands at ~L172);
+    the dark plateau is the base itself; the trough dips 45% below it."""
+    light = _mixc(base, (1.0, 1.0, 1.0), 0.62)
+    dark = base
+    trough = tuple(base[i] * 0.55 for i in range(3))
+    return ((0.00, light), (0.37, light),
+            (0.42, _mixc(light, trough, 0.25)),
+            (0.47, _mixc(light, trough, 0.75)),
+            (0.50, trough),
+            (0.53, _mixc(trough, dark, 0.75)),
+            (0.58, _mixc(trough, dark, 0.93)),
+            (0.63, dark), (1.00, dark))
 
 
 class Style:
@@ -1117,7 +1144,19 @@ class App(Gtk.ApplicationWindow):
                     rrect(cr, x + 4.0, y + 4.0, max(2.0, iw - 8), max(2.0, ih - 8),
                           max(2, min(8, iw / 4, ih / 4) - 2.5))
             if fill:
-                if st.wave and st.filled and kind in ("key", "pkey", "pbtn", "dir", "win") and not down:
+                if st.wave == "flow" and st.filled and kind in ("key", "pkey", "pbtn", "dir", "win") and not down:
+                    # Type IV's gradient form: one biphasic Cornsweet-like unit
+                    # per face, its axis phase-stepped with the key's position
+                    # (the Rice wave's 30-degrees-per-cell diagonal step,
+                    # approximated from pixel position) so the drift travels
+                    cr.save()
+                    rrect(cr, x + 4.0, y + 4.0, max(2.0, iw - 8), max(2.0, ih - 8),
+                          max(2, min(8, iw / 4, ih / 4) - 2.5))
+                    cr.clip()
+                    self.paint_flow(cr, x + 4.0, y + 4.0, max(2.0, iw - 8), max(2.0, ih - 8),
+                                   fill, (x + y) * 0.25)
+                    cr.restore()
+                elif st.wave and st.filled and kind in ("key", "pkey", "pbtn", "dir", "win") and not down:
                     # Type IV: the resting face is one sawtooth cycle; pressed
                     # keys stay flat for unambiguous feedback
                     cr.save()
@@ -1360,7 +1399,13 @@ class App(Gtk.ApplicationWindow):
                     lc = CHROMO_RED if st.red_labels else CHROMO_ICE
             elif down:
                 fill = (0.25, 0.55, 0.95)
-            if st.wave and cls == "letter":      # the preview shows one sawtooth cycle
+            if st.wave == "flow" and cls == "letter":    # the gradient form preview
+                cr.save()
+                rrect(cr, kx + 2, y + 1, max(2.0, kw - 4), max(2.0, kh - 4), min(5, kw / 5))
+                cr.clip()
+                self.paint_flow(cr, kx + 2, y + 1, max(2.0, kw - 4), max(2.0, kh - 4), fill, 0.0)
+                cr.restore()
+            elif st.wave and cls == "letter":      # the preview shows one sawtooth cycle
                 cr.save()
                 rrect(cr, kx + 2, y + 1, max(2.0, kw - 4), max(2.0, kh - 4), min(5, kw / 5))
                 cr.clip()
@@ -1389,6 +1434,24 @@ class App(Gtk.ApplicationWindow):
         for i, col in enumerate(wave_band_colors(base)):
             cr.rectangle(x + i * bw, y, bw + 0.5, h)
             cr.set_source_rgb(*col); cr.fill()
+
+    def paint_flow(self, cr, x, y, w, h, base, phase_deg):
+        """One Type IV biphasic-gradient unit across a face (the gradient
+        effect, measured off Kitaoka's chart 2026-12-10): flat light
+        plateau, smooth dip to a below-dark trough at the midline cusp,
+        smooth rise onto the dark plateau.  phase_deg rotates the axis per
+        key - the Rice wave's phase step - so the ensemble of local drift
+        vectors travels as a wave instead of sliding one way.  The caller
+        clips to the face."""
+        rad = math.radians(phase_deg % 360.0)
+        cx, cy = x + w / 2, y + h / 2
+        r = (abs(w * math.cos(rad)) + abs(h * math.sin(rad))) / 2
+        g = cairo.LinearGradient(cx - math.cos(rad) * r, cy - math.sin(rad) * r,
+                                 cx + math.cos(rad) * r, cy + math.sin(rad) * r)
+        for pos, col in wave_flow_stops(base):
+            g.add_color_stop_rgb(pos, *col)
+        cr.set_source(g)
+        cr.paint()
 
     def draw_glow(self, cr, x, y, iw, ih, kind):
         """A soft cool-white backlight bleed behind a pressed key/button. The

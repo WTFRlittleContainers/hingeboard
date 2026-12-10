@@ -284,6 +284,49 @@ print("wave pressed face:", r, g, b)
 assert r > 200 and b < 80 and g < 80, (r, g, b)
 app.touch = {"glow": key}
 
+# ---- chromo-tide: Type IV's gradient form, as measured on the chart ------
+# Two vision models read Kitaoka's classification chart (2026-12-10) and
+# agreed on the geometry: Type IV is NOT the staircase (that is Type IIa)
+# but two flat plateaus joined by a smooth biphasic edge that dips BELOW
+# the dark plateau at the midline cusp - the Craik-O'Brien-Cornsweet
+# profile.  chromo-tide paints one such unit per face, its axis
+# phase-stepped by key position (the Rice wave's mechanism).  Pin the
+# profile directly on a scratch surface, then prove the branch fires
+# end-to-end against the same board with flat fills.
+st.wave = "flow"
+st.style, st.chromo, st.red_labels, st.filled = "chromo-tide", True, True, True
+st.raised, st.glow_noise, st.rgb = False, True, (1.0, 0.02, 0.0)
+st.noise, st.erosion, st.bar_theme = 0, 0, True
+st.font_mask, st.fill_mask = "off", "off"
+app.latched, app.caps, app.touch = set(), False, {}
+tdata, tstride = render_surface("off", "off")
+
+_sfc = cairo.ImageSurface(cairo.FORMAT_ARGB32, 100, 100)
+_scr = cairo.Context(_sfc)
+app.paint_flow(_scr, 0, 0, 100, 100, (0.0, 0.06, 1.0), 0.0)
+_sfc.flush()
+_sdat = _sfc.get_data()
+_prof = [lum(_sdat, 400, int(t * 100), 50) for t in (0.18, 0.5, 0.8)]
+print("tide profile luminance (light, trough, dark):", ["%.0f" % v for v in _prof])
+assert _prof[0] > 140, _prof             # the light plateau (~L171; chart L176)
+assert _prof[2] > _prof[1] + 10, _prof  # the trough dips below the dark plateau
+assert _prof[0] > _prof[2] + 60, _prof   # light >> dark plateaus
+assert _prof[1] < 45, _prof              # the overshoot below the dark plateau (~L21)
+
+st.wave = 0                             # the identical board, flat fills
+fdata, fstride = render_surface("off", "off")
+_x0, _y0, _w, _h = int(qk[3]), int(qk[4]), int(qk[5]), int(qk[6])
+_diff = 0
+for _yy in range(_y0 + 4, _y0 + _h - 4, 2):
+    for _xx in range(_x0 + 4, _x0 + _w - 4, 2):
+        _i = _yy * tstride + _xx * 4
+        if (abs(tdata[_i] - fdata[_i]) > 20
+                or abs(tdata[_i + 1] - fdata[_i + 1]) > 20):
+            _diff += 1
+print("tide vs flat q-face pixels differing:", _diff)
+assert _diff > (_w - 8) * (_h - 8) / 4 * 0.10, _diff    # the gradient landed
+st.wave = "flow"
+
 # Style.apply() rules, sandboxed away from this host's config files: env wins,
 # a chromo theme defaults to Noise 0.6, a non-chromo theme to 0, explicit wins,
 # and Noise/Erosion are independent - both may be active at once.
