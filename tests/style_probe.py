@@ -53,6 +53,7 @@ def render(label, chromo, red_labels, filled, glow_noise, rgb, noise):
     st.glow_noise, st.rgb, st.noise = glow_noise, rgb, noise
     st.erosion = 0                     # the probe owns both dither fields
     st.fill_mask = "off"               # ...and the fill mask
+    st.font_mask = "off"               # ...and the font mask
     app.latched = {K.KEY_LEFTSHIFT, K.KEY_LEFTCTRL, K.KEY_LEFTALT} if filled else set()
     app.caps = filled
     app.touch = {"glow": key}
@@ -145,8 +146,9 @@ st.noise, st.erosion, st.bar_theme, st.font_mask = 1, 0, True, 0
 app.latched, app.caps, app.touch = set(), False, {}       # nothing pressed
 
 
-def render_surface(fill_mask):
+def render_surface(fill_mask, font_mask="off"):
     st.fill_mask = fill_mask
+    st.font_mask = font_mask
     surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 720, 474)
     app.draw(app.area, cairo.Context(surf), 720, 474)
     surf.flush()
@@ -205,18 +207,42 @@ assert counts["off"] > counts["noise"] and counts["off"] > counts["erosion"], co
 assert abs(counts["noise"] - counts["erosion"]) < 150, counts   # same density, different placement
 app.touch = {"glow": key}
 
+# ---- the font mask: per-layer ink protection (parity with the fill mask) ----
+# A resting letter key's interior is black plus its red glyph; the masked
+# render defines the ink positions, each mode counts how many got holed.
+qk = next(it for it in items if it[0] == "key" and len(it[2]) == 1 and it[2].isalpha() and it[2].islower())
+st.fill_mask = "off"                      # isolate the font mask
+app.touch = {}
+st.noise, st.erosion = 1, 3
+ink_data, stride = render_surface("off", "both")
+pos = [(x, y) for y in range(int(qk[4]) + 2, int(qk[4] + qk[6]) - 2)
+             for x in range(int(qk[3]) + 2, int(qk[3] + qk[5]) - 2)
+             if not strict_black(ink_data, stride, x, y)]
+fmodes = {}
+for m in ("off", "noise", "erosion", "both"):
+    data, _ = render_surface("off", m)
+    fmodes[m] = sum(1 for x, y in pos if strict_black(data, stride, x, y))
+print("font mask: label ink holes per mode (of %d ink px)" % len(pos), fmodes)
+assert len(pos) > 40, len(pos)
+assert fmodes["both"] == 0, fmodes
+assert fmodes["off"] > len(pos) // 4, fmodes                    # both layers cut the glyph
+assert 0 < fmodes["noise"] < fmodes["off"], fmodes              # erosion still cuts
+assert 0 < fmodes["erosion"] < fmodes["off"], fmodes             # noise still cuts
+app.touch = {"glow": key}
+
 # Style.apply() rules, sandboxed away from this host's config files: env wins,
 # a chromo theme defaults to Noise 0.6, a non-chromo theme to 0, explicit wins,
 # and Noise/Erosion are independent - both may be active at once.
 import tempfile
 Style = ns["Style"]
-old_home, old_glow, old_noise, old_erosion = (os.environ.get("HOME"),
-                                              os.environ.get("HINGEBOARD_GLOW"),
-                                              os.environ.get("HINGEBOARD_NOISE"),
-                                              os.environ.get("HINGEBOARD_EROSION"))
+old_home, old_glow, old_noise, old_erosion, old_fill, old_font = (
+    os.environ.get("HOME"), os.environ.get("HINGEBOARD_GLOW"),
+    os.environ.get("HINGEBOARD_NOISE"), os.environ.get("HINGEBOARD_EROSION"),
+    os.environ.get("HINGEBOARD_FILL_MASK"), os.environ.get("HINGEBOARD_FONT_MASK"))
 try:
     os.environ["HOME"] = tempfile.mkdtemp(prefix="hb-style-")
-    for k in ("HINGEBOARD_GLOW", "HINGEBOARD_NOISE", "HINGEBOARD_EROSION"):
+    for k in ("HINGEBOARD_GLOW", "HINGEBOARD_NOISE", "HINGEBOARD_EROSION",
+              "HINGEBOARD_FILL_MASK", "HINGEBOARD_FONT_MASK"):
         os.environ.pop(k, None)
     os.environ["HINGEBOARD_GLOW"] = "chromo-filled"
     st = Style()
@@ -245,16 +271,23 @@ try:
     st.apply()
     assert st.noise == 0, st.noise
     assert st.fill_mask == "off", st.fill_mask       # the fill mask defaults off
+    assert st.font_mask == "off", st.font_mask       # ...and the font mask
     os.environ["HINGEBOARD_FILL_MASK"] = "1"        # legacy on-words read as both
     st.apply()
     assert st.fill_mask == "both", st.fill_mask
     os.environ["HINGEBOARD_FILL_MASK"] = "noise"    # the mode words pass through
     st.apply()
     assert st.fill_mask == "noise", st.fill_mask
+    os.environ["HINGEBOARD_FONT_MASK"] = "1"        # the font mask reads the same words
+    st.apply()
+    assert st.font_mask == "both", st.font_mask
+    os.environ["HINGEBOARD_FONT_MASK"] = "erosion"
+    st.apply()
+    assert st.font_mask == "erosion", st.font_mask
 finally:
     for k, v in (("HOME", old_home), ("HINGEBOARD_GLOW", old_glow),
                  ("HINGEBOARD_NOISE", old_noise), ("HINGEBOARD_EROSION", old_erosion),
-                 ("HINGEBOARD_FILL_MASK", os.environ.pop("HINGEBOARD_FILL_MASK", None))):
+                 ("HINGEBOARD_FILL_MASK", old_fill), ("HINGEBOARD_FONT_MASK", old_font)):
         if v is None:
             os.environ.pop(k, None)
         else:

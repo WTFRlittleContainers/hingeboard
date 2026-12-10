@@ -154,7 +154,10 @@ def bar_theme_choice():
 
 
 def font_mask_choice():
-    """HINGEBOARD_FONT_MASK, then ~/.config/hingeboard/font-mask, then 0 (font un-masked)."""
+    """HINGEBOARD_FONT_MASK, then ~/.config/hingeboard/font-mask, then 'off':
+    which dither layers the label/chevron ink is protected from - 'off',
+    'noise', 'erosion' or 'both' (a legacy '1'/'on' reads as 'both').  A named
+    layer is clipped out of every ink box; the others still cut the font."""
     word = os.environ.get("HINGEBOARD_FONT_MASK", "").strip().lower()
     if not word:
         try:
@@ -162,7 +165,11 @@ def font_mask_choice():
                 word = f.read().strip().lower()
         except OSError:
             word = ""
-    return word in ("1", "on", "yes", "true")
+    if word in ("1", "on", "yes", "true"):
+        return "both"
+    if word in ("noise", "erosion", "both"):
+        return word
+    return "off"
 
 
 def fill_mask_choice():
@@ -976,7 +983,8 @@ class App(Gtk.ApplicationWindow):
                 fills.append((x, y, iw, ih))   # the fill mask occludes whole key cells, every theme
             if it[:3] in pressed and kind in GLOW_KINDS:
                 self.draw_glow(cr, x, y, iw, ih, kind)
-        overlays = []                      # labels/icons drawn after the dither, so the font stays clean
+        overlays = []                      # labels/icons drawn under the dither; the font mask clips its layers out of their ink
+        font_rects = []                    # the ink boxes the font mask protects (labels, chevrons)
         for it in items:
             kind, code, lab, x, y, iw, ih = it
             down = it[:3] in pressed
@@ -1130,6 +1138,8 @@ class App(Gtk.ApplicationWindow):
                 else:
                     lc = CHROMO_RED if st.red_labels else CHROMO_ICE
             if kind == "key" and code in (K.KEY_LEFT, K.KEY_UP, K.KEY_DOWN, K.KEY_RIGHT):
+                cs = min(iw, ih) * 0.62          # the chevron ink box the font mask protects
+                font_rects.append((x + (iw - cs) / 2, y + (ih - cs) / 2, cs, cs))
                 overlays.append(("icon", {K.KEY_LEFT: "left", K.KEY_UP: "up",
                                           K.KEY_DOWN: "down", K.KEY_RIGHT: "right"}[code],
                                  x, y, iw, ih, lc))
@@ -1146,6 +1156,8 @@ class App(Gtk.ApplicationWindow):
             tx = x + (iw - ext.width) / 2 - ext.x_bearing
             ty = y + (ih - ext.height) / 2 - ext.y_bearing
             halo = st.filled and kind in ("key", "pkey", "pbtn", "dir", "win")
+            font_rects.append((tx + ext.x_bearing - 4, ty + ext.y_bearing - 4,
+                               ext.width + 8, ext.height + 8))   # ink box + the halo stroke
             overlays.append(("text", text, tx, ty, size, lc, halo))
         def draw_overlays():
             for over in overlays:
@@ -1159,15 +1171,17 @@ class App(Gtk.ApplicationWindow):
                         cr.new_path(); cr.move_to(tx, ty); cr.text_path(text)
                         cr.set_source_rgb(0, 0, 0); cr.set_line_width(3.5); cr.stroke()
                     cr.move_to(tx, ty); cr.set_source_rgb(*lc); cr.show_text(text)
-        def dither_paint(scale, masked):
+        def dither_paint(scale, masked, font_masked):
             """One tiled black-cell pass.  When this layer is masked (the fill
             mask's mode: off / noise / erosion / both) the pass is clipped out
             of every key-like cell and - since its cells have no inset fill
             look - out of the bar entirely.  The bar's own opt-out (bar-theme
-            plain) clips it for both layers regardless.  Noise and Erosion
-            each paint once - their black cells union."""
+            plain) clips it for both layers regardless.  When the font mask
+            names this layer, the pass is clipped out of the label/chevron ink
+            boxes instead of redrawing them on top.  Noise and Erosion each
+            paint once - their black cells union."""
             clip_bar = not st.bar_theme or masked
-            if not clip_bar and not masked:
+            if not clip_bar and not masked and not font_masked:
                 cr.set_source(key_noise_pattern(scale))
                 cr.paint()
             else:                           # even-odd: paint everywhere except the clean rects
@@ -1181,21 +1195,21 @@ class App(Gtk.ApplicationWindow):
                 if masked:
                     for cx, cy, cw, ch in fills:
                         cr.rectangle(cx, cy, cw, ch)
+                if font_masked:
+                    for fx, fy, fw, fh in font_rects:
+                        cr.rectangle(fx, fy, fw, fh)
                 cr.clip()
                 cr.set_source(key_noise_pattern(scale))
                 cr.paint()
                 cr.restore()
 
         active = st.noise or st.erosion
-        if not st.font_mask or not active:
-            draw_overlays()                # no mask, or no dither: draw labels immediately
+        draw_overlays()                # labels/chevrons under the dither; the font mask clips its layers out of their ink
         if active:
             if st.noise:
-                dither_paint(st.noise, st.fill_mask in ("noise", "both"))
+                dither_paint(st.noise, st.fill_mask in ("noise", "both"), st.font_mask in ("noise", "both"))
             if st.erosion:
-                dither_paint(st.erosion, st.fill_mask in ("erosion", "both"))
-            if st.font_mask:
-                draw_overlays()            # labels on top: clean font
+                dither_paint(st.erosion, st.fill_mask in ("erosion", "both"), st.font_mask in ("erosion", "both"))
         cr.restore()
 
     def draw_panel_rows(self, cr, spec):
@@ -1241,7 +1255,7 @@ class App(Gtk.ApplicationWindow):
                 cr.show_text(lab)
                 continue
             on = (kind == "toggle" and
-                  ((cid == "bar" and self.st.bar_theme) or (cid == "font" and self.st.font_mask)
+                  ((cid == "bar" and self.st.bar_theme) or (cid == "font" and self.st.font_mask != "off")
                    or (cid == "fill" and self.st.fill_mask != "off")))
             rrect(cr, x, y, iw, ih, 10)
             if down: cr.set_source_rgb(0.25, 0.55, 0.95); cr.fill_preserve()
@@ -1898,7 +1912,7 @@ class App(Gtk.ApplicationWindow):
             base = "Bar theme: follow" if st.bar_theme else "Bar theme: plain"
             return base + "  [env]" if env_override("bar") else base
         if key == "font":
-            base = "Font mask: on" if st.font_mask else "Font mask: off"
+            base = "Font mask: " + st.font_mask
             return base + "  [env]" if env_override("font") else base
         if key == "fill":
             base = "Fill mask: " + st.fill_mask
@@ -1948,7 +1962,10 @@ class App(Gtk.ApplicationWindow):
         elif cid == "font":
             if env_override("font"):
                 return
-            write_word("font-mask", "0" if st.font_mask else "1")
+            # off -> noise -> both -> erosion -> off: parity with the fill mask
+            order = ("off", "noise", "both", "erosion")
+            w = order[(order.index(st.font_mask) + 1) % len(order)] if st.font_mask in order else "noise"
+            write_word("font-mask", w)
             st.apply(); self.area.queue_draw()
         elif cid == "fill":
             if env_override("fill"):
