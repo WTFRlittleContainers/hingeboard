@@ -298,6 +298,7 @@ st.style, st.chromo, st.red_labels, st.filled = "chromo-tide", True, True, True
 st.raised, st.glow_noise, st.rgb = False, True, (1.0, 0.02, 0.0)
 st.noise, st.erosion, st.bar_theme = 0, 0, True
 st.font_mask, st.fill_mask = "off", "off"
+st.grad_orient, st.grad_angle = "wave", 0.0   # the Gradient pane's defaults: byte-identical to the landed theme
 app.latched, app.caps, app.touch = set(), False, {}
 tdata, tstride = render_surface("off", "off")
 
@@ -325,6 +326,45 @@ for _yy in range(_y0 + 4, _y0 + _h - 4, 2):
             _diff += 1
 print("tide vs flat q-face pixels differing:", _diff)
 assert _diff > (_w - 8) * (_h - 8) / 4 * 0.10, _diff    # the gradient landed
+
+# ---- gradient knobs: the Gradient pane's joystick + orientation -----------
+# Defaults (wave, 0) are what the tide section above pinned - the landed
+# theme is unchanged.  Here the knobs act: 'horizontal'/'vertical' hold
+# every face uniform (light plateau -> below-dark trough at the face
+# centre -> dark plateau along the axis), and the joystick angle moves
+# real pixels in wave mode too (it rotates the phase origin).
+st.wave = "flow"                                 # back from the flat-fill comparison render
+st.grad_orient, st.grad_angle = "horizontal", 0.0
+hdata, hstride = render_surface("off", "off")
+_row = _y0 + 6                                  # near the top edge, clear of the label ink
+prof_h = [lum(hdata, hstride, _x0 + 4 + int((_w - 8) * t), _row) for t in (0.18, 0.5, 0.8)]
+print("tide horizontal profile (light, trough, dark):", ["%.0f" % v for v in prof_h])
+assert prof_h[0] > 140, prof_h                  # the light plateau
+assert prof_h[1] < 45, prof_h                   # the trough at the face centre
+assert prof_h[2] > prof_h[1] + 5, prof_h        # the dark plateau sits above the trough
+
+st.grad_orient = "vertical"
+vdata, vstride = render_surface("off", "off")
+_col = _x0 + 6                                  # near the left edge, clear of the ink
+prof_v = [lum(vdata, vstride, _col, _y0 + 4 + int((_h - 8) * t)) for t in (0.18, 0.5, 0.8)]
+print("tide vertical profile (light, dip, dark):", ["%.0f" % v for v in prof_v])
+assert prof_v[0] > 140, prof_v                  # the light plateau at the top
+assert prof_v[1] < 60, prof_v                   # the dip: the trough zone is ~1.6 px wide
+assert prof_v[2] < 50, prof_v                   # the dark plateau at the bottom
+assert prof_v[0] > prof_v[2] + 60, prof_v       # light >> dark, top to bottom
+
+st.grad_orient, st.grad_angle = "wave", 90.0     # the joystick rotates the wave's phase origin
+w2data, w2stride = render_surface("off", "off")
+_diff2 = 0
+for _yy in range(_y0, _y0 + _h, 2):
+    for _xx in range(_x0, _x0 + _w, 2):
+        _i = _yy * tstride + _xx * 4
+        _j = _yy * w2stride + _xx * 4
+        if abs(tdata[_i] - w2data[_j]) > 20:
+            _diff2 += 1
+print("wave-mode angle 90 moved q-face pixels:", _diff2)
+assert _diff2 > 100, _diff2
+st.grad_orient, st.grad_angle = "wave", 0.0
 st.wave = "flow"
 
 # Style.apply() rules, sandboxed away from this host's config files: env wins,

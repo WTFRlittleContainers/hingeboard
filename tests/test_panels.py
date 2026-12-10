@@ -52,7 +52,7 @@ class PanelFrameworkTests(unittest.TestCase):
             ids = [c["id"] for c in controls]
             self.assertEqual(len(ids), len(set(ids)), pid)
             for c in controls:
-                self.assertIn(c["kind"], ("button", "toggle", "step", "label", "preview", "stepper", "tile"), (pid, c))
+                self.assertIn(c["kind"], ("button", "toggle", "step", "label", "preview", "stepper", "tile", "joy"), (pid, c))
             if "timeout_s" in spec:
                 self.assertGreater(spec["timeout_s"], 0, pid)
 
@@ -175,10 +175,6 @@ class PanelFrameworkTests(unittest.TestCase):
         finally:
             self.ns["ROT"] = old_rot
             self.app.area.w, self.app.area.h = old_size
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class AppearancePaneTests(unittest.TestCase):
@@ -414,4 +410,160 @@ class AppearancePaneTests(unittest.TestCase):
         finally:
             self.ns["ROT"] = old_rot
             self.app.area.w, self.app.area.h = old_size
+
+
+class GradientPaneTests(unittest.TestCase):
+    """The Gradient pane (request 2026-12-10: "nesting the gradient knobs
+    specifically inside the settings menu under 'gradient'"): nested from
+    the Appearance pane, the theme-elements preview on top, the joystick
+    and the orient toggle under it.  HOME is sandboxed for the class so
+    the pane's writes land in a throwaway dir, never this host's config."""
+    @classmethod
+    def setUpClass(cls):
+        import hb_app_smoke as s
+        cls.s, cls.app, cls.ns = s, s.app, s.ns
+        cls.old = {k: os.environ.get(k) for k in
+                   ("HOME", "HINGEBOARD_GRAD_ORIENT", "HINGEBOARD_GRAD_ANGLE")}
+        import tempfile
+        cls.home = tempfile.mkdtemp(prefix="hb-grad-")
+        os.environ["HOME"] = cls.home
+        for k in cls.old:
+            if k != "HOME":
+                os.environ.pop(k, None)
+        cls.app.st.apply()
+
+    @classmethod
+    def tearDownClass(cls):
+        for k, v in cls.old.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        cls.app.panel = None
+        cls.app.st.apply()
+
+    def setUp(self):
+        self.app.panel = None
+        self.app.panel_timer = None
+        self.cfg = os.path.join(self.home, ".config", "hingeboard")
+        for f in ("grad-orient", "grad-angle"):
+            try:
+                os.unlink(os.path.join(self.cfg, f))
+            except OSError:
+                pass
+        self.app.st.grad_orient, self.app.st.grad_angle = "wave", 0.0
+
+    def word(self, name):
+        try:
+            with open(os.path.join(self.cfg, name)) as f:
+                return f.read().strip()
+        except OSError:
+            return None
+
+    def release(self, cid):
+        self.app.release(("panel", ("gradient", cid), "", 0, 0, 10, 10))
+
+    def test_appearance_nests_gradient(self):
+        self.app.open_panel("appearance")
+        self.app.release(("panel", ("appearance", "gradient"), "", 0, 0, 10, 10))
+        self.assertEqual(self.app.panel, "gradient")
+
+    def test_pane_layout_preview_on_top(self):
+        """The theme preview sits above every gradient knob; the joystick
+        cell is a real finger target in the half-height landscape surface."""
+        self.app.open_panel("gradient")
+        got = self.app.panel_items(654.0, 245.0)
+        ids = [it[1][1] for it in got]
+        self.assertEqual(ids, ["title", "done", "theme", "orient", "stick", "angle-l"])
+        self.assertLess(got[2][4], got[3][4])          # the preview row is above the knobs
+        stick = next(it for it in got if it[1][1] == "stick")
+        self.assertGreater(min(stick[5], stick[6]), 40.0)
+
+    def test_orient_cycle_writes_and_applies(self):
+        self.assertEqual(self.app.st.grad_orient, "wave")   # chromo-tide as landed
+        self.app.open_panel("gradient")
+        self.release("orient")
+        self.assertEqual(self.word("grad-orient"), "horizontal")
+        self.assertEqual(self.app.st.grad_orient, "horizontal")
+        self.release("orient")
+        self.assertEqual(self.word("grad-orient"), "vertical")
+        self.assertEqual(self.app.st.grad_orient, "vertical")
+        self.release("orient")
+        self.assertEqual(self.word("grad-orient"), "wave")   # wraps to the landed default
+        self.assertEqual(self.app.st.grad_orient, "wave")
+
+    def test_flow_phase_modes(self):
+        """wave steps diagonally with position; horizontal/vertical hold
+        every face uniform; the joystick angle rotates around the origin
+        in every mode."""
+        st = self.app.st
+        st.grad_orient, st.grad_angle = "wave", 0.0
+        self.assertAlmostEqual(st.flow_phase(100, 60), 40.0)
+        st.grad_angle = 45.0
+        self.assertAlmostEqual(st.flow_phase(100, 60), 85.0)
+        st.grad_orient = "horizontal"
+        self.assertAlmostEqual(st.flow_phase(100, 60), 45.0)
+        st.grad_orient = "vertical"
+        self.assertAlmostEqual(st.flow_phase(100, 60), 135.0)
+
+    def test_joystick_drag_sets_angle_and_release_writes(self):
+        """A deliberate push rotates the axis to the stick's angle (live in
+        st, so the preview follows the finger); release writes the file."""
+        self.app.open_panel("gradient")
+        stick = next(it for it in self.app.items() if it[1] == ("gradient", "stick"))
+        _, _, _, x, y, w, h = stick
+        cx, cy, R = x + w / 2, y + h / 2, min(w, h) * 0.5
+        self.app.drag(stick, cx + 0.7 * R, cy)            # push right
+        self.assertAlmostEqual(self.app.st.grad_angle, 0.0)
+        self.assertIsNone(self.word("grad-angle"))        # live only until release
+        self.app.drag(stick, cx, cy - 0.7 * R)             # push up
+        self.assertAlmostEqual(self.app.st.grad_angle, 90.0)
+        self.app.drag(stick, cx - 0.7 * R, cy - 0.7 * R)   # up-left diagonal
+        self.assertAlmostEqual(self.app.st.grad_angle, 135.0)
+        self.app.release(stick)
+        self.assertEqual(self.word("grad-angle"), "135")
+        self.app.st.apply()
+        self.assertAlmostEqual(self.app.st.grad_angle, 135.0)
+
+    def test_joystick_dead_centre_keeps_angle(self):
+        """A resting tap near the origin must not spin the axis."""
+        self.app.open_panel("gradient")
+        stick = next(it for it in self.app.items() if it[1] == ("gradient", "stick"))
+        _, _, _, x, y, w, h = stick
+        cx, cy, R = x + w / 2, y + h / 2, min(w, h) * 0.5
+        self.app.st.grad_angle = 90.0
+        self.app.drag(stick, cx + 0.1 * R, cy + 0.1 * R)   # inside the dead zone
+        self.assertAlmostEqual(self.app.st.grad_angle, 90.0)
+        self.app.release(stick)
+        self.assertEqual(self.word("grad-angle"), "90")
+
+    def test_env_override_badges_and_blocks(self):
+        os.environ["HINGEBOARD_GRAD_ANGLE"] = "45"
+        try:
+            self.app.st.apply()
+            self.assertAlmostEqual(self.app.st.grad_angle, 45.0)
+            self.app.open_panel("gradient")
+            stick = next(it for it in self.app.items() if it[1] == ("gradient", "stick"))
+            _, _, _, x, y, w, h = stick
+            cx, cy, R = x + w / 2, y + h / 2, min(w, h) * 0.5
+            self.app.drag(stick, cx, cy - 0.7 * R)        # the drag is inert under env
+            self.assertAlmostEqual(self.app.st.grad_angle, 45.0)
+            self.app.release(stick)
+            self.assertIsNone(self.word("grad-angle"))     # no losing file written
+            alabel = next(it for it in self.app.items() if it[1] == ("gradient", "angle-l"))[2]
+            self.assertIn("env", alabel)
+            self.release("orient")                         # orient is NOT blocked by the angle env
+            self.assertEqual(self.word("grad-orient"), "horizontal")
+        finally:
+            os.environ.pop("HINGEBOARD_GRAD_ANGLE")
+            self.app.st.apply()
+
+    def test_done_closes(self):
+        self.app.open_panel("gradient")
+        self.release("done")
+        self.assertIsNone(self.app.panel)
+
+
+if __name__ == "__main__":
+    unittest.main()
 

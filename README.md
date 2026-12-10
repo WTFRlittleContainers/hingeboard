@@ -187,6 +187,8 @@ Environment variables for `hingeboard` (defaults are the Surface Duo's):
 | `HINGEBOARD_NO_RAW` | off | never grab a touchscreen directly |
 | `HINGEBOARD_GAP` | `3.5` | space around each key (logical px) |
 | `HINGEBOARD_GLOW` | `chromo` | keyboard style: `chromo`, `chromo-ice`, `chromo-filled`, `chromo-filled-ice`, `chromo-vibrant-raised`, `chromo-raised`, `chromo-wave`, `chromo-tide`, `cool-white-noise`, `cool-white`, `white`, `amber` |
+| `HINGEBOARD_GRAD_ORIENT` | `wave` | gradient faces' starting orientation: `wave` (phase-steps diagonally per key, chromo-tide as landed), `horizontal`, `vertical` |
+| `HINGEBOARD_GRAD_ANGLE` | `0` | the gradient joystick's rotation around the origin, whole degrees 0–359 |
 | `HINGEBOARD_NOISE` | `0.6*` | fine Noise cell px: 0.1–2; 0/off; *default 0.6 on chromo themes, 0 on every other theme |
 | `HINGEBOARD_EROSION` | `0` | the second dither layer's cell px: 0.5–8; 0/off — with Noise (0.1–2) these are two free layers, not a fine/coarse split |
 | `HINGEBOARD_BAR_THEME` | `1` | top bar follows the theme's colour and dither; `0`/`off`/`plain` keeps it neutral and dither-free |
@@ -212,6 +214,11 @@ classification chart: each face is two flat plateaus — bright and base — joi
 *below* the dark plateau at the midline cusp (the Craik–O'Brien–Cornsweet profile the chart draws as continuous
 curves; the staircase is Type IIa). The unit's axis rotates with key position, the Rice wave's phase step, so the
 local drift vectors travel as a wave instead of sliding one way. Pressed keys stay flat red.
+**Settings → Appearance → Gradient** is the gradient engine's pane: the theme preview on top, then
+a **joystick** that rotates the gradient axis around its origin (drag live, written on release;
+0° right, 90° up) and an **Orient** toggle cycling the starting orientation — `wave` (the
+phase-stepping above), `horizontal`, `vertical` (uniform faces at the stick angle / plus 90°).
+Both knobs persist as `grad-orient` / `grad-angle`; `wave` + `0°` reproduces the landed theme exactly.
 `HINGEBOARD_NOISE` is the sane fine grain
 (0.1–2, default 0.6 for chromo themes and 0 otherwise, the random cells stay irregular); `HINGEBOARD_EROSION` is the second dither layer (0.5–8); 0 is off.
 The two are independent knobs: both may be active at once and their black cells union into one texture. `HINGEBOARD_FONT_MASK`

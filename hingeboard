@@ -202,6 +202,39 @@ def fill_mask_choice():
     return "off"
 
 
+def grad_orient_choice():
+    """HINGEBOARD_GRAD_ORIENT, then ~/.config/hingeboard/grad-orient, then
+    'wave': the starting orientation of the gradient faces - 'wave' is
+    chromo-tide as landed (the axis phase-steps diagonally with key
+    position, after the Rice wave), 'horizontal' and 'vertical' hold
+    every face at the joystick angle / that angle plus 90."""
+    word = os.environ.get("HINGEBOARD_GRAD_ORIENT", "").strip().lower()
+    if not word:
+        try:
+            with open(os.path.expanduser("~/.config/hingeboard/grad-orient"), encoding="utf-8") as f:
+                word = f.read().strip().lower()
+        except OSError:
+            word = ""
+    return word if word in ("wave", "horizontal", "vertical") else "wave"
+
+
+def grad_angle_choice():
+    """HINGEBOARD_GRAD_ANGLE, then ~/.config/hingeboard/grad-angle, then 0:
+    the joystick's rotation around the gradient origin, whole degrees
+    0-359 (a fractional file is accepted and floored)."""
+    word = os.environ.get("HINGEBOARD_GRAD_ANGLE", "").strip()
+    if not word:
+        try:
+            with open(os.path.expanduser("~/.config/hingeboard/grad-angle"), encoding="utf-8") as f:
+                word = f.read().strip()
+        except OSError:
+            word = ""
+    try:
+        return float(int(float(word))) % 360.0
+    except ValueError:
+        return 0.0
+
+
 GLOW_KINDS = ("key", "pkey", "pbtn", "pad", "dir", "bar", "rect", "win")
 _GLOW_NOISE = None
 
@@ -354,7 +387,8 @@ class Style:
     assign fields directly.  Before this existed the values were module globals
     read once at import, so every look change required a process restart."""
     __slots__ = ("style", "rgb", "glow_noise", "chromo", "red_labels",
-                 "filled", "raised", "wave", "noise", "erosion", "bar_theme", "font_mask", "fill_mask")
+                 "filled", "raised", "wave", "noise", "erosion", "bar_theme", "font_mask", "fill_mask",
+                 "grad_orient", "grad_angle")
 
     def apply(self):
         """Re-read every choice with the same env-then-file order as startup."""
@@ -368,6 +402,21 @@ class Style:
         self.bar_theme = bar_theme_choice()
         self.font_mask = font_mask_choice()
         self.fill_mask = fill_mask_choice()
+        self.grad_orient = grad_orient_choice()
+        self.grad_angle = grad_angle_choice()
+
+    def flow_phase(self, x, y):
+        """The gradient axis angle (degrees) for a face whose cell sits at
+        (x, y): the joystick's rotation around the gradient origin plus the
+        orientation mode's step.  'wave' phase-steps diagonally with position
+        (chromo-tide's default, the Rice wave); 'horizontal'/'vertical' hold
+        every face at the stick angle / that angle plus 90.  Defaults
+        (wave, 0) reproduce the landed theme exactly."""
+        if self.grad_orient == "horizontal":
+            return self.grad_angle
+        if self.grad_orient == "vertical":
+            return self.grad_angle + 90.0
+        return self.grad_angle + (x + y) * 0.25
 
     def __init__(self):
         self.apply()
@@ -437,7 +486,9 @@ ENV_FOR = {"glow": ("HINGEBOARD_GLOW",),
            "erosion": ("HINGEBOARD_EROSION",),
            "bar": ("HINGEBOARD_BAR_THEME",),
            "font": ("HINGEBOARD_FONT_MASK",),
-           "fill": ("HINGEBOARD_FILL_MASK",)}
+           "fill": ("HINGEBOARD_FILL_MASK",),
+           "gradorient": ("HINGEBOARD_GRAD_ORIENT",),
+           "gradangle": ("HINGEBOARD_GRAD_ANGLE",)}
 
 
 def env_override(key):
@@ -576,7 +627,8 @@ PANELS = {
     "appearance": {
         "rows": [
             {"h": 0.15, "controls": [
-                {"kind": "label", "id": "title", "w": 0.60, "dyn": "title"},
+                {"kind": "label", "id": "title", "w": 0.30, "dyn": "title"},
+                {"kind": "button", "id": "gradient", "w": 0.30, "label": "Gradient"},
                 {"kind": "button", "id": "done", "w": 0.40, "label": "Done", "accent": True},
             ]},
             {"h": 0.30, "controls": [
@@ -600,6 +652,33 @@ PANELS = {
                 {"kind": "toggle", "id": "bar", "w": 0.34, "dyn": "bar"},
                 {"kind": "toggle", "id": "font", "w": 0.33, "dyn": "font"},
                 {"kind": "toggle", "id": "fill", "w": 0.33, "dyn": "fill"},
+            ]},
+        ],
+    },
+    # The Gradient pane (request 2026-12-10: "nesting the gradient knobs
+    # specifically inside the settings menu under 'gradient'"; opened from
+    # the Appearance pane's Gradient button).  The root pane's theme-elements
+    # preview sits on top, every gradient knob under it.  Rotation arrives
+    # first: the joystick drags the gradient axis around its origin (live
+    # during the drag, written on release), and the orient toggle cycles the
+    # starting orientation - 'wave' (chromo-tide's diagonal phase step, as
+    # landed), then 'horizontal' and 'vertical' (uniform at the stick
+    # angle / plus 90).
+    "gradient": {
+        "rows": [
+            {"h": 0.15, "controls": [
+                {"kind": "label", "id": "title", "w": 0.60, "dyn": "gtitle"},
+                {"kind": "button", "id": "done", "w": 0.40, "label": "Done", "accent": True},
+            ]},
+            {"h": 0.28, "controls": [
+                {"kind": "preview", "id": "theme", "w": 1.00, "dyn": "theme"},
+            ]},
+            {"h": 0.15, "controls": [
+                {"kind": "toggle", "id": "orient", "w": 1.00, "dyn": "orient"},
+            ]},
+            {"h": 0.29, "controls": [
+                {"kind": "joy", "id": "stick", "w": 0.58, "label": ""},
+                {"kind": "label", "id": "angle-l", "w": 0.42, "dyn": "angle"},
             ]},
         ],
     },
@@ -1146,15 +1225,17 @@ class App(Gtk.ApplicationWindow):
             if fill:
                 if st.wave == "flow" and st.filled and kind in ("key", "pkey", "pbtn", "dir", "win") and not down:
                     # Type IV's gradient form: one biphasic Cornsweet-like unit
-                    # per face, its axis phase-stepped with the key's position
-                    # (the Rice wave's 30-degrees-per-cell diagonal step,
-                    # approximated from pixel position) so the drift travels
+                    # per face, its axis angle from st.flow_phase() - the
+                    # Gradient pane's joystick plus the orient mode's step
+                    # ('wave' phase-steps diagonally with the key's position,
+                    # the Rice wave's 30-degrees-per-cell approximation, so the
+                    # drift travels)
                     cr.save()
                     rrect(cr, x + 4.0, y + 4.0, max(2.0, iw - 8), max(2.0, ih - 8),
                           max(2, min(8, iw / 4, ih / 4) - 2.5))
                     cr.clip()
                     self.paint_flow(cr, x + 4.0, y + 4.0, max(2.0, iw - 8), max(2.0, ih - 8),
-                                   fill, (x + y) * 0.25)
+                                   fill, st.flow_phase(x, y))
                     cr.restore()
                 elif st.wave and st.filled and kind in ("key", "pkey", "pbtn", "dir", "win") and not down:
                     # Type IV: the resting face is one sawtooth cycle; pressed
@@ -1330,9 +1411,27 @@ class App(Gtk.ApplicationWindow):
                            y + ih - 6 - (ext.height + ext.y_bearing))
                 cr.show_text(lab)
                 continue
+            if kind == "joy":
+                # The gradient joystick: a ring with the nub AT the live
+                # angle (st.grad_angle - the drag moves it, the preview
+                # follows); 0 deg points right, 90 up.  Orange ring = env
+                # override owns the angle (the drag is inert then).
+                R = max(6.0, min(iw, ih) * 0.5 - 6)
+                cx, cy = x + iw / 2, y + ih / 2
+                ring = (0.95, 0.55, 0.10) if env_override("gradangle") else (0.55, 0.57, 0.65)
+                cr.set_source_rgb(*ring); cr.set_line_width(2)
+                cr.new_path(); cr.arc(cx, cy, R, 0, 2 * math.pi); cr.stroke()
+                cr.set_source_rgb(0.25, 0.28, 0.33); cr.set_line_width(1)
+                cr.new_path(); cr.arc(cx, cy, R * 0.28, 0, 2 * math.pi); cr.stroke()   # the origin
+                rad = math.radians(self.st.grad_angle)
+                nx, ny = cx + math.cos(rad) * R * 0.72, cy - math.sin(rad) * R * 0.72
+                cr.set_source_rgb(*( (0.25, 0.55, 0.95) if down else (0.92, 0.93, 0.95) ))
+                cr.new_path(); cr.arc(nx, ny, max(5.0, R * 0.22), 0, 2 * math.pi); cr.fill()
+                continue
             on = (kind == "toggle" and
                   ((cid == "bar" and self.st.bar_theme) or (cid == "font" and self.st.font_mask != "off")
-                   or (cid == "fill" and self.st.fill_mask != "off")))
+                   or (cid == "fill" and self.st.fill_mask != "off")
+                   or (cid == "orient" and self.st.grad_orient != "wave")))
             rrect(cr, x, y, iw, ih, 10)
             if down: cr.set_source_rgb(0.25, 0.55, 0.95); cr.fill_preserve()
             cr.set_source_rgb(*((0.95, 0.55, 0.10) if (on or c.get("accent")) else (0.55, 0.57, 0.65)))
@@ -1403,7 +1502,7 @@ class App(Gtk.ApplicationWindow):
                 cr.save()
                 rrect(cr, kx + 2, y + 1, max(2.0, kw - 4), max(2.0, kh - 4), min(5, kw / 5))
                 cr.clip()
-                self.paint_flow(cr, kx + 2, y + 1, max(2.0, kw - 4), max(2.0, kh - 4), fill, 0.0)
+                self.paint_flow(cr, kx + 2, y + 1, max(2.0, kw - 4), max(2.0, kh - 4), fill, st.flow_phase(kx, y))
                 cr.restore()
             elif st.wave and cls == "letter":      # the preview shows one sawtooth cycle
                 cr.save()
@@ -1754,11 +1853,13 @@ class App(Gtk.ApplicationWindow):
                 self.stick_origin[it[1]] = (fx, fy, r)
             self.touch[seq] = it; self.press(it)
             if it[0] in ("stickzone", "dpad", "pstick", "pzone"): self.drag(it, *self.to_frame(px, py))
+            elif it[0] == "panel" and it[1] == ("gradient", "stick"): self.drag(it, *self.to_frame(px, py))
         self.area.queue_draw()
     def t_move(self, seq, px, py):
         it = self.touch.get(seq)                  # the finger that grabbed the stick / D-pad keeps it
         if not it or it[0] not in ("stickzone", "dpad", "pstick", "pzone"):
-            return False
+            if not (it and it[0] == "panel" and it[1] == ("gradient", "stick")):
+                return False
         self.drag(it, *self.to_frame(px, py)); return True
     def t_end(self, seq):
         it = self.touch.pop(seq, None)
@@ -2000,6 +2101,8 @@ class App(Gtk.ApplicationWindow):
                 self.quit(switch=True)
         elif pid == "appearance":
             self.appearance_release(cid)
+        elif pid == "gradient":
+            self.gradient_release(cid)
 
     def panel_text(self, key):
         """Dynamic control text for the Appearance pane (the registry's
@@ -2031,6 +2134,15 @@ class App(Gtk.ApplicationWindow):
         if key == "fill":
             base = "Fill mask: " + st.fill_mask
             return base + "  [env]" if env_override("fill") else base
+        if key == "gtitle":
+            return "Gradient"
+        if key == "orient":
+            base = "Orient: " + st.grad_orient
+            return base + "  [env]" if env_override("gradorient") else base
+        if key == "angle":
+            if env_override("gradangle"):
+                return "(env override)"
+            return "Angle: %d\u00b0" % int(st.grad_angle)
         return ""
 
     def appearance_release(self, cid):
@@ -2045,6 +2157,8 @@ class App(Gtk.ApplicationWindow):
         st = self.st
         if cid == "done":
             self.close_panel()
+        elif cid == "gradient":
+            self.open_panel("gradient")      # the nested Gradient pane (docs/settings.md)
         elif cid in ("theme-prev", "theme", "theme-next"):
             if env_override("glow"):
                 return
@@ -2091,10 +2205,49 @@ class App(Gtk.ApplicationWindow):
             write_word("fill-mask", w)
             st.apply(); self.area.queue_draw()
 
+    def gradient_release(self, cid):
+        """The Gradient pane (the settings face of the gradient engine,
+        docs/settings.md).  The joystick's angle already moved live during the
+        drag (App.drag drives st.grad_angle so the preview follows the
+        finger); release writes it, exactly like the Appearance pane's
+        tap-applies.  The orient toggle cycles wave -> horizontal ->
+        vertical -> wave.  An env override badges the knob and blocks its
+        write; the theme preview cell is not a stepper here, so its tap is
+        a no-op."""
+        st = self.st
+        if cid == "done":
+            self.close_panel()
+        elif cid == "stick":
+            if env_override("gradangle"):
+                return
+            write_word("grad-angle", "%d" % int(st.grad_angle))
+            st.apply(); self.area.queue_draw()
+        elif cid == "orient":
+            if env_override("gradorient"):
+                return
+            order = ("wave", "horizontal", "vertical")
+            w = order[(order.index(st.grad_orient) + 1) % len(order)] if st.grad_orient in order else "wave"
+            write_word("grad-orient", w)
+            st.apply(); self.area.queue_draw()
+
     def drag(self, it, fx, fy):
         """thumbstick: deflection from the ring's centre -> ABS_X/ABS_Y (full range at the ring edge, clamped);
         D-pad: direction from the cross's centre -> hat, 8 ways (a component counts when it is >= 40 % of the larger)"""
         kind, _, _, x, y, w, h = it
+        if kind == "panel" and it[1] == ("gradient", "stick"):
+            # The Gradient pane's joystick: the stick vector's angle rotates
+            # the gradient axis around its origin.  Live during the drag (the
+            # preview follows the finger); release writes the file.  A dead
+            # centre keeps the current angle - a resting tap must not spin it.
+            if env_override("gradangle"):
+                return
+            R = min(w, h) * 0.5
+            cx, cy = x + w / 2, y + h / 2
+            dx, dy = (fx - cx) / R, (fy - cy) / R
+            if math.hypot(dx, dy) > 0.25:
+                self.st.grad_angle = math.degrees(math.atan2(-dy, dx)) % 360.0
+                self.area.queue_draw()
+            return
         if kind == "pzone":                      # floating stick: origin = where the thumb landed
             ox, oy, R = self.stick_origin[it[1]]
             ax = max(-1.0, min(1.0, (fx - ox) / R)); ay = max(-1.0, min(1.0, (fy - oy) / R))
