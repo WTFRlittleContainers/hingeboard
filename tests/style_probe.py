@@ -55,6 +55,8 @@ def render(label, chromo, red_labels, filled, glow_noise, rgb, noise):
     st.fill_mask = "off"               # ...and the fill mask
     st.font_mask = "off"               # ...and the font mask
     st.wave = 0                        # ...and the wave flag
+    st.grad_blend = "normal"           # ...and the blend/flip (new Style fields must be owned here)
+    st.grad_flip = False
     app.latched = {K.KEY_LEFTSHIFT, K.KEY_LEFTCTRL, K.KEY_LEFTALT} if filled else set()
     app.caps = filled
     app.touch = {"glow": key}
@@ -300,6 +302,7 @@ st.noise, st.erosion, st.bar_theme = 0, 0, True
 st.font_mask, st.fill_mask = "off", "off"
 st.grad_orient, st.grad_angle = "tide", 0.0   # the Gradient pane's defaults: byte-identical to the landed theme
 st.grad_ox, st.grad_oy = 0.0, 0.0
+st.grad_blend, st.grad_flip = "normal", False  # owned, not the host's live blend file
 app.latched, app.caps, app.touch = set(), False, {}
 tdata, tstride = render_surface("off", "off")
 
@@ -470,6 +473,52 @@ print("blend overlay G (light, dark):", _g_at(odata, ostride, 0.18), _g_at(odata
 # base is dark, so the whole face takes the multiply side - 2*base*light
 assert 10 <= _g_at(odata, ostride, 0.18) <= 30, "2x base-scaled lights"
 assert _g_at(odata, ostride, 0.8) < 5, "deepened darks"
+
+
+def _px_at(data, stride, t):
+    i = _row * stride + (_x0 + 4 + int((_w - 8) * t)) * 4
+    return data[i + 2], data[i + 1], data[i]      # r, g, b
+
+
+st.grad_blend = "hue"
+hdata, hstride = render_surface("off", "off")
+print("blend hue (light rgb, dark rgb):", _px_at(hdata, hstride, 0.18), _px_at(hdata, hstride, 0.8))
+# HSL_HUE keeps only hue+sat from the gradient, luminosity from the base:
+# over the flat chromo base the whole face sits at the base's luminosity
+assert abs(_px_at(hdata, hstride, 0.18)[1] - _px_at(hdata, hstride, 0.8)[1]) <= 3
+assert 10 <= _px_at(hdata, hstride, 0.18)[1] <= 20, "the base's luminosity everywhere"
+
+st.grad_blend = "hsl"
+s2data, s2stride = render_surface("off", "off")
+print("blend hsl (light rgb, dark rgb):", _px_at(s2data, s2stride, 0.18), _px_at(s2data, s2stride, 0.8))
+# HSL_LUMINOSITY: the gradient's luminance in the theme's hue - the
+# illusion-relevant transfer, the structure survives in the base's colour
+assert _px_at(s2data, s2stride, 0.18)[1] > 150, "the lights stay light"
+assert _px_at(s2data, s2stride, 0.8)[1] < 20, "the darks stay the base"
+
+st.grad_blend = "hardmix"
+h2data, h2stride = render_surface("off", "off")
+print("blend hardmix (light rgb, dark rgb):", _px_at(h2data, h2stride, 0.18), _px_at(h2data, h2stride, 0.8))
+# the posterize: 255 iff src+dst >= 255 - over the dark chromo base the
+# whole face collapses to pure blue, the honest behaviour of the mode
+assert _px_at(h2data, h2stride, 0.18) == (0, 0, 255)
+assert _px_at(h2data, h2stride, 0.8) == (0, 0, 255)
+
+st.grad_blend = "pinlight"
+p2data, p2stride = render_surface("off", "off")
+print("blend pinlight (light rgb, dark rgb):", _px_at(p2data, p2stride, 0.18), _px_at(p2data, p2stride, 0.8))
+# the destination picks the side per channel: the dark base multiplies -
+# min(src, 2*dst): light G 30 (min(162, 30)), dark G 15 (min(15, 30))
+assert 24 <= _px_at(p2data, p2stride, 0.18)[1] <= 36, "min(src, 2*base) at the lights"
+assert 10 <= _px_at(p2data, p2stride, 0.8)[1] <= 20, "the darks clamp to the base"
+
+# the flip toggle: the ramp's polarity mirrors (not a blend mode)
+st.grad_blend, st.grad_flip = "normal", True
+fdata, fstride = render_surface("off", "off")
+fprof = [lum(fdata, fstride, _x0 + 4 + int((_w - 8) * t), _row) for t in (0.18, 0.8)]
+print("flip profile (was light, was dark):", ["%.0f" % v for v in fprof])
+assert fprof[0] < 50 and fprof[1] > 140, "the mirror: dark-to-light swapped"
+st.grad_flip = False
 st.grad_blend = "normal"
 st.grad_orient, st.grad_angle = "tide", 0.0
 st.wave = "flow"

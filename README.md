@@ -190,7 +190,8 @@ Environment variables for `hingeboard` (defaults are the Surface Duo's):
 | `HINGEBOARD_GRAD_ORIENT` | `tide` | gradient faces' starting orientation: `tide` (chromo-tide's own diagonal phase step; a legacy `wave` reads as `tide`), or clean-start `horizontal` / `vertical` — entering either zeroes the angle and origin |
 | `HINGEBOARD_GRAD_ANGLE` | `0` | the rotation joystick's angle around the gradient origin, whole degrees 0–359 |
 | `HINGEBOARD_GRAD_ORIGIN` | `0,0` | the origin joystick's offset of the gradient's centre, face-relative `x,y` fractions clamped to ±0.5 |
-| `HINGEBOARD_GRAD_BLEND` | `normal` | how the gradient composites over the flat base fill: `normal` (replaces), `multiply`, `overlay`, `screen` |
+| `HINGEBOARD_GRAD_BLEND` | `normal` | how the gradient composites over the flat base fill: `normal` (replaces), `multiply`, `overlay`, `screen`, `hue`, `hsl` (the HSL luminosity transfer), `hardmix`, `pinlight` (the last two per-pixel — cairo has no operator for them) |
+| `HINGEBOARD_GRAD_FLIP` | off | mirror every gradient unit: the ramp's polarity reverses ("dark to light" ↔ "light to dark"); not a blend mode |
 | `HINGEBOARD_NOISE` | `0.6*` | fine Noise cell px: 0.1–2; 0/off; *default 0.6 on chromo themes, 0 on every other theme |
 | `HINGEBOARD_EROSION` | `0` | the second dither layer's cell px: 0.5–8; 0/off — with Noise (0.1–2) these are two free layers, not a fine/coarse split |
 | `HINGEBOARD_BAR_THEME` | `1` | top bar follows the theme's colour and dither; `0`/`off`/`plain` keeps it neutral and dither-free |
@@ -225,9 +226,15 @@ name) → `horizontal` → `vertical`, and the latter two are **clean starts**: 
 angle and origin, so they begin exactly horizontal / vertical regardless of the tide's state. All three
 knobs persist (`grad-orient` / `grad-angle` / `grad-origin`); the defaults reproduce the landed theme exactly.
 A fourth knob sits beside Orient: **Blend** cycles `normal` (the gradient replaces the base fill, the
-landed look) → `multiply` → `overlay` → `screen` — how the gradient composites *over* the flat base
-(`grad-blend`): multiply keeps only the base's own hues deepened, screen lifts the darks, overlay is
-driven by the backdrop so the dark chromo base takes its multiply side. Revert cancels all four.
+landed look) → `multiply` → `overlay` → `screen` → `hue` → `hsl` → `hardmix` → `pinlight` — how the
+gradient composites *over* the flat base (`grad-blend`): multiply keeps only the base's own hues
+deepened, screen lifts the darks, overlay is driven by the backdrop so the dark chromo base takes its
+multiply side, hue flattens to the base's luminosity, **hsl is the HSL luminosity transfer — the
+gradient's lightness painted in the theme's own colour**, hardmix posterizes (over this base it
+collapses to pure blue), pinlight clamps on the base's side (`min(src, 2·base)`). hardmix and pinlight
+have no cairo operator — they run per-pixel on a scratch pair. Beside Blend, **Flip** mirrors every
+unit (the ramp's polarity reverses, Kitaoka's "dark to light" ↔ "light to dark"; `grad-flip`) — a
+polarity toggle, not a blend mode. Revert cancels all five.
 `HINGEBOARD_NOISE` is the sane fine grain
 (0.1–2, default 0.6 for chromo themes and 0 otherwise, the random cells stay irregular); `HINGEBOARD_EROSION` is the second dither layer (0.5–8); 0 is off.
 The two are independent knobs: both may be active at once and their black cells union into one texture. `HINGEBOARD_FONT_MASK`

@@ -467,13 +467,14 @@ class GradientPaneTests(unittest.TestCase):
         self.app.panel = None
         self.app.panel_timer = None
         self.cfg = os.path.join(self.home, ".config", "hingeboard")
-        for f in ("grad-orient", "grad-angle", "grad-origin"):
+        for f in ("grad-orient", "grad-angle", "grad-origin", "grad-blend", "grad-flip"):
             try:
                 os.unlink(os.path.join(self.cfg, f))
             except OSError:
                 pass
         self.app.st.grad_orient, self.app.st.grad_angle = "tide", 0.0
         self.app.st.grad_ox, self.app.st.grad_oy = 0.0, 0.0
+        self.app.st.grad_blend, self.app.st.grad_flip = "normal", False
 
     def word(self, name):
         try:
@@ -497,7 +498,7 @@ class GradientPaneTests(unittest.TestCase):
         got = self.app.panel_items(654.0, 245.0)
         ids = [it[1][1] for it in got]
         self.assertEqual(ids, ["title", "back", "revert", "done", "theme",
-                               "orient", "blend", "rotate", "origin", "readout"])
+                               "orient", "blend", "flip", "rotate", "origin", "readout"])
         self.assertLess(got[4][4], got[5][4])          # the preview row is above the knobs
         for cid in ("rotate", "origin"):
             stick = next(it for it in got if it[1][1] == cid)
@@ -554,22 +555,36 @@ class GradientPaneTests(unittest.TestCase):
         self.assertEqual(self.app.st.grad_orient, "tide")
 
     def test_blend_cycle_writes_and_revert_cancels(self):
-        """Blend cycles normal -> multiply -> overlay -> screen -> normal,
-        writes its file, and Revert cancels it back to the pane-open state
-        (the file removed again)."""
+        """Blend cycles through all eight modes and writes its file; Revert
+        cancels it back to the pane-open state (the file removed again)."""
         st = self.app.st
         st.grad_blend = "normal"
         self.app.open_panel("gradient")
-        self.release("blend")
-        self.assertEqual(self.word("grad-blend"), "multiply")
-        self.assertEqual(st.grad_blend, "multiply")
-        self.release("blend")
-        self.assertEqual(self.word("grad-blend"), "overlay")
-        self.release("blend")
-        self.assertEqual(self.word("grad-blend"), "screen")
+        for want in ("multiply", "overlay", "screen", "hue", "hsl", "hardmix", "pinlight", "normal"):
+            self.release("blend")
+            self.assertEqual(self.word("grad-blend"), want)
+            self.assertEqual(st.grad_blend, want)
         self.release("revert")                        # cancelled: back to the open-time state
         self.assertIsNone(self.word("grad-blend"))    # the file was absent at open
         self.assertEqual(st.grad_blend, "normal")
+
+    def test_flip_mirrors_the_ramp_and_toggles(self):
+        """Flip reverses every unit's ramp polarity (the +180 mirror) and
+        writes 1/0; it is not a blend mode - blend stays untouched."""
+        st = self.app.st
+        st.grad_orient, st.grad_angle = "tide", 0.0
+        st.grad_blend, st.grad_flip = "multiply", False
+        self.assertAlmostEqual(st.flow_phase(100, 60), 40.0)
+        self.app.open_panel("gradient")
+        self.release("flip")
+        self.assertEqual(self.word("grad-flip"), "1")
+        self.assertTrue(st.grad_flip)
+        self.assertAlmostEqual(st.flow_phase(100, 60), 220.0)   # the mirror
+        self.assertEqual(self.word("grad-blend"), None)          # not a blend mode
+        self.release("flip")
+        self.assertEqual(self.word("grad-flip"), "0")
+        self.assertFalse(st.grad_flip)
+        self.assertAlmostEqual(st.flow_phase(100, 60), 40.0)
 
     def test_flow_phase_modes(self):
         """tide steps diagonally with position; horizontal/vertical hold
