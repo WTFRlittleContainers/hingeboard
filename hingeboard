@@ -167,9 +167,10 @@ def font_mask_choice():
 
 def fill_mask_choice():
     """HINGEBOARD_FILL_MASK, then ~/.config/hingeboard/fill-mask, then 0
-    (fills un-masked): keep the dither off the painted key faces - the fill
-    analogue of font-mask.  The resting filled faces and the pressed fills
-    stay clean; outlines, gaps and the background keep the grain."""
+    (fills un-masked): keep the dither off exactly the inset filled faces -
+    the chromo-filled look - and off the bar's cells entirely (they have no
+    inset fill look, so they get full occlusion).  Outline themes' pressed
+    faces, outlines, gaps and the background keep the grain."""
     word = os.environ.get("HINGEBOARD_FILL_MASK", "").strip().lower()
     if not word:
         try:
@@ -1080,10 +1081,13 @@ class App(Gtk.ApplicationWindow):
             if fill:
                 if st.filled and kind in ("key", "pkey", "pbtn", "dir", "win"):
                     fill_shape()
+                    # the fill mask occludes exactly the inset fill - the chromo-filled
+                    # look (request 2026-12-09): full-rect fills (outline themes'
+                    # pressed faces, pad fills, window rows) keep the grain they
+                    # always had
                     fills.append((x + 4.0, y + 4.0, max(2.0, iw - 8), max(2.0, ih - 8)))
                 else:
                     shape()
-                    fills.append((x, y, iw, ih))
                 cr.set_source_rgb(*fill); cr.fill()
             shape(); cr.set_source_rgb(*edge); cr.set_line_width(1.5); cr.stroke()
             if mic:
@@ -1155,12 +1159,13 @@ class App(Gtk.ApplicationWindow):
                     cr.move_to(tx, ty); cr.set_source_rgb(*lc); cr.show_text(text)
         def dither_paint(scale):
             """One tiled black-cell pass.  The bar keeps its icons and state
-            fills clean when it opted out of the theme; the fill mask keeps
-            the dither off the painted key faces (the fill analogue of
-            font-mask).  Noise and Erosion each paint once - their black
-            cells union."""
+            fills clean when it opted out of the theme, and - since its cells
+            have no inset fill look - gets full occlusion under the fill mask.
+            The fill mask itself occludes exactly the inset filled faces (the
+            chromo-filled look).  Noise and Erosion each paint once - their
+            black cells union."""
             clean = []
-            if not st.bar_theme:
+            if not st.bar_theme or st.fill_mask:
                 clean += [(it[3], it[4], it[5], it[6]) for it in items if it[0] == "bar"]
             if st.fill_mask:
                 clean += fills

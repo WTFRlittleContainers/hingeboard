@@ -191,7 +191,7 @@ Environment variables for `hingeboard` (defaults are the Surface Duo's):
 | `HINGEBOARD_EROSION` | `0` | coarse Erosion cell px: >1–8 (the novelty); 0/off |
 | `HINGEBOARD_BAR_THEME` | `1` | top bar follows the theme's colour and dither; `0`/`off`/`plain` keeps it neutral and dither-free |
 | `HINGEBOARD_FONT_MASK` | `0` | `1` keeps labels/chevrons out of the dither; `0` (default) lets Noise/Erosion cut into the font |
-| `HINGEBOARD_FILL_MASK` | `0` | `1` keeps the painted key faces out of the dither — the fill analogue of the font mask; `0` (default) lets Noise/Erosion cut into the faces |
+| `HINGEBOARD_FILL_MASK` | `0` | `1` keeps the dither off exactly the **inset filled faces** (the chromo-filled look) and off the bar's cells entirely — they have no inset look, so they get full occlusion; outline themes' pressed faces keep the grain; `0` (default) lets Noise/Erosion cut into everything |
 | `HINGEBOARD_LATCH` | off | start with mods latched, e.g. `shift,ctrl,alt,caps` (test/debug) |
 | `HINGEBOARD_WINDOWS` | off | show a row of open windows on the keyboard |
 | `HINGEBOARD_DISPLAY_TRANSFORM` | `3` | rotation of the desktop screen in keyboard mode (3 = 270) |
@@ -206,7 +206,8 @@ letters, lowers the non-letter red, and pops the modifiers out until they latch.
 `HINGEBOARD_NOISE` is the sane fine grain
 (0.1–2, default 0.6 for chromo themes and 0 otherwise, the random cells stay irregular); `HINGEBOARD_EROSION` is the coarse novelty (>1–8); 0 is off.
 The two are independent knobs: both may be active at once and their black cells union into one texture. `HINGEBOARD_FONT_MASK`
-draws labels after the dither for a clean font; `HINGEBOARD_FILL_MASK` clips the dither out of the painted key faces — the fill analogue. The one-word files
+draws labels after the dither for a clean font; `HINGEBOARD_FILL_MASK` keeps the dither off exactly the inset filled faces (the
+chromo-filled look) and off the bar's cells entirely — bar buttons have no inset look, so they get full occlusion. The one-word files
 `noise`/`erosion`/`font-mask`/`fill-mask` are the dock-pin equivalents. `HINGEBOARD_LATCH` latches
 mods at startup for a visual test (`caps,shift,ctrl,alt,super`); tap a mod key to clear it.
 

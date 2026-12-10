@@ -166,6 +166,55 @@ print("fill mask: black cells in the face strip %d (off) vs %d (on)" % (dirty, c
 assert dirty > 30, dirty
 assert clean < 3, clean
 
+# ...and nothing else: outline themes' pressed faces (full-rect fills) keep the
+# grain even with the mask on, like they always had
+st.filled, st.raised = False, False
+st.fill_mask = 1
+surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 720, 474)
+app.draw(app.area, cairo.Context(surf), 720, 474)
+surf.flush()
+data, stride = bytes(surf.get_data()), surf.get_stride()
+n = 0
+for yy in range(int(key[4]) + 8, int(key[4]) + 18):       # the pressed spacebar's face strip
+    base = yy * stride
+    for xx in range(int(key[3]) + 8, int(key[3] + key[5]) - 8):
+        b, g, r, a = data[base + xx * 4: base + xx * 4 + 4]
+        if r < 8 and g < 8 and b < 8 and a:
+            n += 1
+print("fill mask: outline pressed face keeps the grain: %d black cells" % n)
+assert n > 30, n
+
+# the bar respects the fill mask: a pressed bar cell fills blue, and with the
+# bar following the theme its cell must still be fully occluded (bar buttons
+# have no inset fill look).  Count strict black in the cell's interior.
+hover = next(it for it in items if it[0] == "bar" and it[1] == "hover")
+app.touch = {"barprobe": hover}
+st.noise, st.erosion = 1, 0
+
+
+def bar_cell_black(fill_mask, bar_theme):
+    st.fill_mask, st.bar_theme = fill_mask, bar_theme
+    surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 720, 474)
+    app.draw(app.area, cairo.Context(surf), 720, 474)
+    surf.flush()
+    data, stride = bytes(surf.get_data()), surf.get_stride()
+    n = 0
+    for yy in range(int(hover[4]) + 6, int(hover[4] + hover[6]) - 6):
+        base = yy * stride
+        for xx in range(int(hover[3]) + 6, int(hover[3] + hover[5]) - 6):
+            b, g, r, a = data[base + xx * 4: base + xx * 4 + 4]
+            if r < 8 and g < 8 and b < 8 and a:
+                n += 1
+    return n
+
+
+bar_dirty = bar_cell_black(0, 1)     # bar follows, mask off: holes over the blue fill
+bar_clean = bar_cell_black(1, 1)     # bar follows, mask on: fully occluded
+print("fill mask: pressed bar cell %d black (mask off) vs %d (on)" % (bar_dirty, bar_clean))
+assert bar_dirty > 60, bar_dirty
+assert bar_clean < 5, bar_clean
+app.touch = {"glow": key}
+
 # Style.apply() rules, sandboxed away from this host's config files: env wins,
 # a chromo theme defaults to Noise 0.6, a non-chromo theme to 0, explicit wins,
 # and Noise/Erosion are independent - both may be active at once.
