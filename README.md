@@ -226,9 +226,14 @@ knobs persist (`grad-orient` / `grad-angle` / `grad-origin`); the defaults repro
 `HINGEBOARD_NOISE` is the sane fine grain
 (0.1–2, default 0.6 for chromo themes and 0 otherwise, the random cells stay irregular); `HINGEBOARD_EROSION` is the second dither layer (0.5–8); 0 is off.
 The two are independent knobs: both may be active at once and their black cells union into one texture. `HINGEBOARD_FONT_MASK`
-and `HINGEBOARD_FILL_MASK` are 4-state words (`off`/`noise`/`erosion`/`both`, a legacy `1` reads as `both`): the font mask clips
-its layers out of every label/chevron ink box; the fill mask clips its layers out of every key-like cell **minus the ink** and out
-of the bar entirely — the regions are orthogonal, so a fill-masked layer still cuts the glyphs unless the font mask names it too.
+and `HINGEBOARD_FILL_MASK` are **layer sets** — a comma list of `noise`, `erosion`, `gradient` (the old words
+`off`/`noise`/`erosion`/`both`/`1` still read as the same sets): the font mask clips its layers out of every
+label/chevron ink box — a masked **gradient** turns each ink box into a flat base-fill pad, the legibility rescue for
+the illusion themes; the fill mask clips its layers out of every key-like cell **minus the ink** and out of the bar
+entirely — the regions are orthogonal, so a fill-masked layer still cuts the glyphs unless the font mask names it too
+(a fill-masked gradient survives only under the glyphs). The Appearance pane's mask row is per-layer chips: one tap
+flips one layer in the element's set, and a fourth layer joins by adding a chip, not cycle stops. Both panes carry a
+**Revert** (restores the pane's knobs as they were on entry) and the Gradient pane's **Back** returns to Appearance.
 The one-word files
 `noise`/`erosion`/`font-mask`/`fill-mask` are the dock-pin equivalents. `HINGEBOARD_LATCH` latches
 mods at startup for a visual test (`caps,shift,ctrl,alt,super`); tap a mod key to clear it.

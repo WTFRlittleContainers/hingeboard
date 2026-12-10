@@ -387,6 +387,52 @@ for _yy in range(_y0, _y0 + _h, 2):
             _diffo += 1
 print("origin +0.4 moved q-face pixels:", _diffo)
 assert _diffo > 100, _diffo
+
+# ---- gradient under the masks: the parity rule, pinned ---------------------
+# The layer vocabulary in action (request 2026-12-10: "include gradient into
+# font mask and fill mask").  Horizontal mode + an origin shift of +0.3 so
+# the light plateau crosses the label's ink band (in the centred default the
+# band sits over the dip/dark half and shows no contrast to pin).  The two
+# masks disagree exactly on that band: font-masked -> flat pad there,
+# fill-masked -> the flow survives ONLY there, both -> fully flat face.
+st.grad_orient, st.grad_angle, st.grad_ox, st.grad_oy = "horizontal", 0.0, 0.3, 0.0
+st.font_mask, st.fill_mask = "off", "off"
+mbdata, mbstride = render_surface("off", "off")
+_band = (int((_w - 8) * 0.32), int((_w - 8) * 0.60),     # inside the ink box's measured span
+         int((_h - 8) * 0.40), int((_h - 8) * 0.65))     # (x 0.24-0.74, y 0.29-0.75)
+_bx0, _bx1, _by0, _by1 = (_x0 + 4 + _band[0], _x0 + 4 + _band[1],
+                          _y0 + 4 + _band[2], _y0 + 4 + _band[3])
+_band_light = sum(1 for _yy in range(_by0, _by1, 2) for _xx in range(_bx0, _bx1, 2)
+                  if lum(mbdata, mbstride, _xx, _yy) > 140)
+print("baseline band pixels above 140:", _band_light)
+assert _band_light > 0, _band_light              # the light plateau crosses the band
+
+st.font_mask, st.fill_mask = "gradient", "off"
+gmfdata, gmfstride = render_surface("off", "gradient")
+_pad_hot = sum(1 for _yy in range(_by0, _by1, 2) for _xx in range(_bx0, _bx1, 2)
+               if lum(gmfdata, gmfstride, _xx, _yy) > 100)
+print("font-masked band pixels above 100:", _pad_hot)
+assert _pad_hot == 0, _pad_hot                    # the ink box is a flat pad: no plateau light
+assert lum(gmfdata, gmfstride, _x0 + 4 + int((_w - 8) * 0.20), _y0 + 4 + int((_h - 8) * 0.5)) > 140
+# ^ left of the box the flow is intact
+
+st.font_mask, st.fill_mask = "off", "gradient"
+gffdata, gffstride = render_surface("gradient", "off")
+_box_light = sum(1 for _yy in range(_by0, _by1, 2) for _xx in range(_bx0, _bx1, 2)
+                 if lum(gffdata, gffstride, _xx, _yy) > 140)
+print("fill-masked band pixels above 140:", _box_light)
+assert _box_light > 0, _box_light                 # the flow survives ONLY under the glyphs
+assert lum(gffdata, gffstride, _x0 + 4 + int((_w - 8) * 0.20), _y0 + 4 + int((_h - 8) * 0.5)) < 50
+# ^ the rest of the face reverted to flat
+
+st.font_mask, st.fill_mask = "gradient", "gradient"
+gbdata, gbstride = render_surface("gradient", "gradient")
+_face_hot = sum(1 for _yy in range(_y0 + 4, _y0 + 4 + (_h - 8), 2)
+                for _xx in range(_x0 + 4, _x0 + 4 + (_w - 8), 2)
+                if lum(gbdata, gbstride, _xx, _yy) > 100)
+print("both-masks face pixels above 100:", _face_hot)
+assert _face_hot == 0, _face_hot                 # both name it: the layer is gone everywhere
+st.font_mask, st.fill_mask = "off", "off"
 st.grad_orient, st.grad_angle = "tide", 0.0
 st.grad_ox, st.grad_oy = 0.0, 0.0
 st.wave = "flow"

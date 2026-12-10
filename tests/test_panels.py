@@ -322,26 +322,47 @@ class AppearancePaneTests(unittest.TestCase):
         self.release("bar")
         self.assertEqual(self.word("bar-theme"), "1")
         self.assertTrue(self.app.st.bar_theme)
-        self.release("font")                              # the font mask cycles its modes (parity)
+        # the mask chips flip ONE layer each in the element's mask set
+        self.release("font-noise")                       # {} -> {noise}
         self.assertEqual(self.word("font-mask"), "noise")
         self.assertEqual(self.app.st.font_mask, "noise")
-        self.release("font")
-        self.assertEqual(self.word("font-mask"), "both")
-        self.release("font")
-        self.assertEqual(self.word("font-mask"), "erosion")
-        self.release("font")
-        self.assertEqual(self.word("font-mask"), "off")
-        self.assertEqual(self.app.st.font_mask, "off")
-        self.release("fill")                              # the fill mask cycles its modes
-        self.assertEqual(self.word("fill-mask"), "noise")
-        self.assertEqual(self.app.st.fill_mask, "noise")
-        self.release("fill")
-        self.assertEqual(self.word("fill-mask"), "both")
-        self.release("fill")
-        self.assertEqual(self.word("fill-mask"), "erosion")
-        self.release("fill")
+        self.release("font-erosion")                    # -> {noise, erosion}
+        self.assertEqual(self.word("font-mask"), "erosion,noise")
+        self.release("font-gradient")                   # -> all three
+        self.assertEqual(self.word("font-mask"), "erosion,gradient,noise")
+        self.release("font-noise")                      # -> {erosion, gradient}
+        self.assertEqual(self.word("font-mask"), "erosion,gradient")
+        self.release("font-erosion")
+        self.release("font-gradient")
+        self.assertEqual(self.word("font-mask"), "off")  # the empty set is explicit off
+        self.release("fill-gradient")                   # the fill chips are independent
+        self.assertEqual(self.word("fill-mask"), "gradient")
+        self.assertEqual(self.app.st.fill_mask, "gradient")
+        self.release("fill-gradient")
         self.assertEqual(self.word("fill-mask"), "off")
-        self.assertEqual(self.app.st.fill_mask, "off")
+        # a legacy 'both' file still reads as the two-layer full set
+        with open(os.path.join(self.cfg, "font-mask"), "w") as f:
+            f.write("both\n")
+        self.app.st.apply()
+        self.assertEqual(self.app.st.font_mask, "both")
+
+    def test_revert_cancels_this_pane(self):
+        """Revert restores the knob files as they were when the pane opened
+        (presence included) and stays open; Done still closes."""
+        self.app.open_panel("appearance")
+        self.release("noise+")                          # an edit: the file now exists
+        self.assertEqual(self.word("noise"), "0.7")     # chromo's default 0.6 + one grade
+        self.release("revert")
+        self.assertIsNone(self.word("noise"))            # restored to absent
+        self.assertEqual(self.app.st.noise, 0.6)         # the chromo default again
+        self.assertEqual(self.app.panel, "appearance")  # revert keeps the pane open
+        self.release("theme-next")                       # a second edit round
+        self.assertEqual(self.word("glow"), "chromo-ice")
+        self.release("revert")
+        self.assertIsNone(self.word("glow"))
+        self.assertEqual(self.app.st.style, "chromo")
+        self.release("done")                             # done still closes
+        self.assertIsNone(self.app.panel)
 
     def test_env_override_badges_and_blocks(self):
         """Each knob's env gates only that knob; the others still write."""
@@ -475,11 +496,30 @@ class GradientPaneTests(unittest.TestCase):
         self.app.open_panel("gradient")
         got = self.app.panel_items(654.0, 245.0)
         ids = [it[1][1] for it in got]
-        self.assertEqual(ids, ["title", "done", "theme", "orient", "rotate", "origin", "readout"])
-        self.assertLess(got[2][4], got[3][4])          # the preview row is above the knobs
+        self.assertEqual(ids, ["title", "back", "revert", "done", "theme",
+                               "orient", "rotate", "origin", "readout"])
+        self.assertLess(got[4][4], got[5][4])          # the preview row is above the knobs
         for cid in ("rotate", "origin"):
             stick = next(it for it in got if it[1][1] == cid)
             self.assertGreater(min(stick[5], stick[6]), 40.0)
+
+    def test_back_returns_to_appearance_and_revert_cancels(self):
+        """Back returns to the parent pane with edits kept; Revert cancels
+        the gradient pane's edits and stays open."""
+        st = self.app.st
+        self.app.open_panel("gradient")
+        self.app.drag(next(it for it in self.app.items() if it[1] == ("gradient", "rotate")),
+                      0, 0)                          # a no-op drag position (dead centre)
+        st.grad_angle = 45.0                          # ...the edit lands live
+        self.app.release(("panel", ("gradient", "rotate"), "", 0, 0, 10, 10))
+        self.assertEqual(self.word("grad-angle"), "45")
+        self.release("revert")
+        self.assertIsNone(self.word("grad-angle"))    # cancelled back to absent
+        self.assertAlmostEqual(st.grad_angle, 0.0)
+        self.assertEqual(self.app.panel, "gradient")   # still open
+        self.release("back")
+        self.assertEqual(self.app.panel, "appearance")  # the parent pane, edits kept
+        self.assertAlmostEqual(st.grad_angle, 0.0)      # reverted state applied
 
     def test_orient_cycle_and_clean_starts(self):
         """tide -> horizontal -> vertical -> tide; the horizontal and

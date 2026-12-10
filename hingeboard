@@ -161,11 +161,39 @@ def bar_theme_choice():
     return word not in ("0", "off", "no", "false", "plain")
 
 
+# ---- effect layers and element masks (docs/settings.md) ---------------------
+# Every paintable effect is a named LAYER; an element mask (font ink, fill
+# cells) is the SET of layers clipped from that element's region, stored as
+# a comma list ("noise,gradient").  The old 4-state words are legacy aliases
+# that map onto sets exactly; a 4th layer joins by adding a chip, not cycle
+# stops.  Not layers: the pressed glow (interaction feedback) and the
+# gradient's parameters (angle/origin - knobs, not paint).
+MASK_LAYERS = ("noise", "erosion", "gradient")
+
+
+def mask_layers(word):
+    """A mask word/file value -> the set of layer names it masks.  Legacy:
+    'both'/'1'/'on' reads as noise+erosion (the two-layer era's full set);
+    'off'/empty/unknown reads as nothing; anything else is a comma list."""
+    w = (word or "").strip().lower()
+    if w in ("both", "1", "on", "yes", "true"):
+        return {"noise", "erosion"}
+    if w in ("off", "", "none", "all-off"):
+        return set()
+    return {p.strip() for p in w.split(",") if p.strip() in MASK_LAYERS}
+
+
+def mask_has(word, layer):
+    return layer in mask_layers(word)
+
+
 def font_mask_choice():
     """HINGEBOARD_FONT_MASK, then ~/.config/hingeboard/font-mask, then 'off':
-    which dither layers the label/chevron ink is protected from - 'off',
-    'noise', 'erosion' or 'both' (a legacy '1'/'on' reads as 'both').  A named
-    layer is clipped out of every ink box; the others still cut the font."""
+    which layers the label/chevron ink boxes are protected from - a comma
+    list of noise/erosion/gradient (a legacy '1'/'on'/'both' reads as
+    noise,erosion).  A named layer is clipped out of every ink box: the
+    dither layers leave the glyphs clean there, and the gradient layer
+    turns each ink box into a flat base-fill pad (the legibility rescue)."""
     word = os.environ.get("HINGEBOARD_FONT_MASK", "").strip().lower()
     if not word:
         try:
@@ -173,21 +201,17 @@ def font_mask_choice():
                 word = f.read().strip().lower()
         except OSError:
             word = ""
-    if word in ("1", "on", "yes", "true"):
-        return "both"
-    if word in ("noise", "erosion", "both"):
-        return word
-    return "off"
+    return _mask_word(word)
 
 
 def fill_mask_choice():
     """HINGEBOARD_FILL_MASK, then ~/.config/hingeboard/fill-mask, then 'off':
-    which dither layers the cell occlusion applies to - 'off', 'noise',
-    'erosion' or 'both' (a legacy '1'/'on' reads as 'both').  A masked layer
-    is clipped out of every key-like cell MINUS the label/chevron ink (the
-    font mask owns the ink) and out of the bar entirely; the grain then
-    lives in the gaps, the cell borders and - unless the font mask names
-    the layer too - the glyphs."""
+    which layers the cell occlusion applies to - a comma list of
+    noise/erosion/gradient (a legacy '1'/'on'/'both' reads as
+    noise,erosion).  A masked layer is clipped out of every key-like cell
+    MINUS the label/chevron ink (the font mask owns the ink, so a
+    fill-masked layer still shows under the glyphs unless the font mask
+    names it too) and out of the bar entirely."""
     word = os.environ.get("HINGEBOARD_FILL_MASK", "").strip().lower()
     if not word:
         try:
@@ -195,11 +219,19 @@ def fill_mask_choice():
                 word = f.read().strip().lower()
         except OSError:
             word = ""
-    if word in ("1", "on", "yes", "true"):
+    return _mask_word(word)
+
+
+def _mask_word(word):
+    """Canonical file/env form of a mask: the sorted comma list, or the
+    legacy aliases kept verbatim ('both' for the two-layer full set, 'off'
+    for nothing) so the pane's writes stay short and human."""
+    if word in ("both", "1", "on", "yes", "true"):
         return "both"
-    if word in ("noise", "erosion", "both"):
-        return word
-    return "off"
+    layers = mask_layers(word)
+    if not layers:
+        return "off"
+    return ",".join(sorted(layers))
 
 
 def grad_orient_choice():
@@ -510,6 +542,15 @@ def remove_word(name):
         pass
 
 
+def read_word_file(name):
+    """(present, word) of a knob file - the snapshot Revert restores."""
+    try:
+        with open(config_word_path(name), encoding="utf-8") as f:
+            return True, f.read().strip()
+    except OSError:
+        return False, ""
+
+
 ENV_FOR = {"glow": ("HINGEBOARD_GLOW",),
            "noise": ("HINGEBOARD_NOISE",),
            "erosion": ("HINGEBOARD_EROSION",),
@@ -655,11 +696,16 @@ PANELS = {
     # the sample always shows the theme on show.  dyn keys resolve through
     # App.panel_text(); an env override badges the text and blocks the write.
     "appearance": {
+        # the pane's "undo" names every knob file it can edit: open_panel
+        # snapshots them, and Revert restores that snapshot (the flexible,
+        # lightweight cancel - Done still closes with auto-accept)
+        "undo": ("glow", "noise", "erosion", "bar-theme", "font-mask", "fill-mask"),
         "rows": [
             {"h": 0.15, "controls": [
-                {"kind": "label", "id": "title", "w": 0.30, "dyn": "title"},
-                {"kind": "button", "id": "gradient", "w": 0.30, "label": "Gradient"},
-                {"kind": "button", "id": "done", "w": 0.40, "label": "Done", "accent": True},
+                {"kind": "label", "id": "title", "w": 0.22, "dyn": "title"},
+                {"kind": "button", "id": "revert", "w": 0.22, "label": "Revert"},
+                {"kind": "button", "id": "gradient", "w": 0.28, "label": "Gradient"},
+                {"kind": "button", "id": "done", "w": 0.28, "label": "Done", "accent": True},
             ]},
             {"h": 0.30, "controls": [
                 {"kind": "step", "id": "theme-prev", "w": 0.14, "label": "<"},
@@ -678,10 +724,21 @@ PANELS = {
                 {"kind": "label", "id": "erosion-v", "w": 0.48, "dyn": "erosion"},
                 {"kind": "step", "id": "erosion+", "w": 0.14, "label": "+"},
             ]},
+            # the mask row is per-layer chips: one tap flips one layer in the
+            # element's mask set (the old 4-state cycle could not name a
+            # third layer; a fourth joins by adding a chip).  Short labels -
+            # the portrait cells are 47px wide; "Erosion"/"Gradient" do not
+            # fit at the 12px floor.
             {"h": 0.16, "controls": [
-                {"kind": "toggle", "id": "bar", "w": 0.34, "dyn": "bar"},
-                {"kind": "toggle", "id": "font", "w": 0.33, "dyn": "font"},
-                {"kind": "toggle", "id": "fill", "w": 0.33, "dyn": "fill"},
+                {"kind": "toggle", "id": "bar", "w": 0.16, "dyn": "bar"},
+                {"kind": "label", "id": "font-l", "w": 0.09, "dyn": "font-l"},
+                {"kind": "toggle", "id": "font-noise", "w": 0.11, "label": "Noise"},
+                {"kind": "toggle", "id": "font-erosion", "w": 0.11, "label": "Eros"},
+                {"kind": "toggle", "id": "font-gradient", "w": 0.11, "label": "Grad"},
+                {"kind": "label", "id": "fill-l", "w": 0.09, "dyn": "fill-l"},
+                {"kind": "toggle", "id": "fill-noise", "w": 0.11, "label": "Noise"},
+                {"kind": "toggle", "id": "fill-erosion", "w": 0.11, "label": "Eros"},
+                {"kind": "toggle", "id": "fill-gradient", "w": 0.11, "label": "Grad"},
             ]},
         ],
     },
@@ -694,10 +751,13 @@ PANELS = {
     # then 'horizontal' and 'vertical' as independent clean starts (exactly
     # horizontal / vertical: the angle and origin are zeroed on entry).
     "gradient": {
+        "undo": ("grad-orient", "grad-angle", "grad-origin"),
         "rows": [
             {"h": 0.15, "controls": [
-                {"kind": "label", "id": "title", "w": 0.60, "dyn": "gtitle"},
-                {"kind": "button", "id": "done", "w": 0.40, "label": "Done", "accent": True},
+                {"kind": "label", "id": "title", "w": 0.26, "dyn": "gtitle"},
+                {"kind": "button", "id": "back", "w": 0.24, "label": "Back"},
+                {"kind": "button", "id": "revert", "w": 0.25, "label": "Revert"},
+                {"kind": "button", "id": "done", "w": 0.25, "label": "Done", "accent": True},
             ]},
             {"h": 0.28, "controls": [
                 {"kind": "preview", "id": "theme", "w": 1.00, "dyn": "theme"},
@@ -1136,6 +1196,7 @@ class App(Gtk.ApplicationWindow):
         items = self.items()
         pressed = {v[:3] for v in self.touch.values()}
         fills = []                            # key-like cell rects: the fill mask occludes whole cells
+        flows = []                           # deferred gradient faces: a mask names the layer (parity rules below)
         for it in items:
             kind, code, lab, x, y, iw, ih = it
             if kind in ("key", "pkey", "pbtn", "dir", "win"):
@@ -1253,11 +1314,13 @@ class App(Gtk.ApplicationWindow):
                     rrect(cr, x + 4.0, y + 4.0, max(2.0, iw - 8), max(2.0, ih - 8),
                           max(2, min(8, iw / 4, ih / 4) - 2.5))
             if fill:
-                if st.wave == "flow" and st.filled and kind in ("key", "pkey", "pbtn", "dir", "win") and not down:
+                if (st.wave == "flow" and st.filled and kind in ("key", "pkey", "pbtn", "dir", "win")
+                        and not down and not (mask_has(st.fill_mask, "gradient")
+                                              or mask_has(st.font_mask, "gradient"))):
                     # Type IV's gradient form: one biphasic Cornsweet-like unit
                     # per face, its axis angle from st.flow_phase() - the
                     # Gradient pane's joystick plus the orient mode's step
-                    # ('wave' phase-steps diagonally with the key's position,
+                    # ('tide' phase-steps diagonally with the key's position,
                     # the Rice wave's 30-degrees-per-cell approximation, so the
                     # drift travels)
                     cr.save()
@@ -1267,6 +1330,17 @@ class App(Gtk.ApplicationWindow):
                     self.paint_flow(cr, x + 4.0, y + 4.0, max(2.0, iw - 8), max(2.0, ih - 8),
                                    fill, st.flow_phase(x, y), st.grad_ox, st.grad_oy)
                     cr.restore()
+                elif st.wave == "flow" and st.filled and kind in ("key", "pkey", "pbtn", "dir", "win") and not down:
+                    # a mask names the gradient layer: the face reverts to the
+                    # flat fill now, and the flow is deferred to masked_flow_paint()
+                    # (after the ink boxes are collected) - the parity rule: the
+                    # fill mask occludes cells MINUS ink (the gradient survives
+                    # only under the glyphs), the font mask owns the ink (flat
+                    # pads there), both remove it entirely
+                    flows.append((x + 4.0, y + 4.0, max(2.0, iw - 8), max(2.0, ih - 8),
+                                  fill, st.flow_phase(x, y)))
+                    fill_shape()
+                    cr.set_source_rgb(*fill); cr.fill()
                 elif st.wave and st.filled and kind in ("key", "pkey", "pbtn", "dir", "win") and not down:
                     # Type IV: the resting face is one sawtooth cycle; pressed
                     # keys stay flat for unambiguous feedback
@@ -1390,13 +1464,44 @@ class App(Gtk.ApplicationWindow):
                 cr.paint()
                 cr.restore()
 
+        def masked_flow_paint():
+            """The gradient layer under the masks' parity rule, painted after
+            the ink boxes are collected but still UNDER the labels.  The fill
+            mask occludes cells MINUS ink - the flow survives only inside the
+            ink boxes; the font mask owns the ink - flat pads there, so the
+            flow paints the face MINUS the boxes; both name it: gone."""
+            fm = mask_has(st.fill_mask, "gradient")
+            om = mask_has(st.font_mask, "gradient")
+            if fm and om:
+                return                          # every region is claimed by a mask
+            for fx, fy, fw, fh, base, phase in flows:
+                cr.save()
+                rrect(cr, fx, fy, fw, fh, max(2, min(8, fw / 4, fh / 4) - 2.5))
+                cr.clip()
+                if fm:                         # only the ink boxes keep the flow
+                    cr.new_path()
+                    for bx, by, bw, bh in font_rects:
+                        cr.rectangle(bx, by, bw, bh)
+                    cr.clip()                  # successive clips intersect: face AND ink
+                else:                          # flat pads in the ink boxes: face MINUS ink
+                    cr.set_fill_rule(cairo.FILL_RULE_EVEN_ODD)
+                    cr.new_path()
+                    cr.rectangle(fx, fy, fw, fh)
+                    for bx, by, bw, bh in font_rects:
+                        cr.rectangle(bx, by, bw, bh)
+                    cr.clip()
+                self.paint_flow(cr, fx, fy, fw, fh, base, phase, st.grad_ox, st.grad_oy)
+                cr.restore()
+
         active = st.noise or st.erosion
+        if flows:
+            masked_flow_paint()        # under the labels; the masks carved their regions above
         draw_overlays()                # labels/chevrons under the dither; the font mask clips its layers out of their ink
         if active:
             if st.noise:
-                dither_paint(st.noise, st.fill_mask in ("noise", "both"), st.font_mask in ("noise", "both"))
+                dither_paint(st.noise, mask_has(st.fill_mask, "noise"), mask_has(st.font_mask, "noise"))
             if st.erosion:
-                dither_paint(st.erosion, st.fill_mask in ("erosion", "both"), st.font_mask in ("erosion", "both"))
+                dither_paint(st.erosion, mask_has(st.fill_mask, "erosion"), mask_has(st.font_mask, "erosion"))
         cr.restore()
 
     def draw_panel_rows(self, cr, spec):
@@ -1465,8 +1570,9 @@ class App(Gtk.ApplicationWindow):
                 cr.new_path(); cr.arc(nx, ny, max(5.0, R * 0.22), 0, 2 * math.pi); cr.fill()
                 continue
             on = (kind == "toggle" and
-                  ((cid == "bar" and self.st.bar_theme) or (cid == "font" and self.st.font_mask != "off")
-                   or (cid == "fill" and self.st.fill_mask != "off")
+                  ((cid == "bar" and self.st.bar_theme)
+                   or (cid.startswith("font-") and mask_has(self.st.font_mask, cid[5:]))
+                   or (cid.startswith("fill-") and mask_has(self.st.fill_mask, cid[5:]))
                    or (cid == "orient" and self.st.grad_orient != "tide")))
             rrect(cr, x, y, iw, ih, 10)
             if down: cr.set_source_rgb(0.25, 0.55, 0.95); cr.fill_preserve()
@@ -2067,13 +2173,16 @@ class App(Gtk.ApplicationWindow):
     def open_panel(self, pid):
         """Open a modal panel; PANELS[pid] carries its controls and the optional
         auto-cancel timeout.  Re-opening or switching panels re-arms the timer
-        instead of leaking a stale one."""
+        instead of leaking a stale one.  A pane with an "undo" list gets its
+        knob files snapshotted here, so Revert can cancel the edits made in
+        it (Done still closes with auto-accept)."""
         spec = PANELS.get(pid)
         if not spec:
             return
         if self.panel_timer is not None:
             GLib.source_remove(self.panel_timer); self.panel_timer = None
         self.panel = pid
+        self.panel_undo = {n: read_word_file(n) for n in spec.get("undo", ())}
         if spec.get("timeout_s"):
             armed = pid                      # an abandoned timer must not close a later panel
             def _timeout():
@@ -2088,7 +2197,21 @@ class App(Gtk.ApplicationWindow):
         if self.panel_timer is not None:
             GLib.source_remove(self.panel_timer); self.panel_timer = None
         self.panel = None
+        self.panel_undo = {}
         self.area.queue_draw()
+
+    def panel_revert(self):
+        """Cancel the edits made in the open pane: restore its knob files as
+        they were when the pane opened (presence included) and re-apply.  The
+        pane stays open so the preview shows the reverted state; Done closes
+        with auto-accept, Back leaves toward the parent pane.  Lightweight by
+        design: six word files at most, no history stack."""
+        for name, (present, word) in (getattr(self, "panel_undo", None) or {}).items():
+            if present:
+                write_word(name, word)
+            else:
+                remove_word(name)
+        self.st.apply(); self.area.queue_draw()
 
     def panel_items(self, w, h0):
         """The open panel's controls as hit items.  Legacy single-row specs
@@ -2165,14 +2288,12 @@ class App(Gtk.ApplicationWindow):
                 return "(env override)"
             return "off" if not st.erosion else ("%g" % st.erosion)
         if key == "bar":
-            base = "Bar theme: follow" if st.bar_theme else "Bar theme: plain"
+            base = "Bar: follow" if st.bar_theme else "Bar: plain"
             return base + "  [env]" if env_override("bar") else base
-        if key == "font":
-            base = "Font mask: " + st.font_mask
-            return base + "  [env]" if env_override("font") else base
-        if key == "fill":
-            base = "Fill mask: " + st.fill_mask
-            return base + "  [env]" if env_override("fill") else base
+        if key == "font-l":
+            return "Font:" + ("  [env]" if env_override("font") else "")
+        if key == "fill-l":
+            return "Fill:" + ("  [env]" if env_override("fill") else "")
         if key == "gtitle":
             return "Gradient"
         if key == "orient":
@@ -2196,6 +2317,8 @@ class App(Gtk.ApplicationWindow):
         st = self.st
         if cid == "done":
             self.close_panel()
+        elif cid == "revert":
+            self.panel_revert()                  # cancel this pane's edits; stay open
         elif cid == "gradient":
             self.open_panel("gradient")      # the nested Gradient pane (docs/settings.md)
         elif cid in ("theme-prev", "theme", "theme-next"):
@@ -2226,22 +2349,16 @@ class App(Gtk.ApplicationWindow):
                 return
             write_word("bar-theme", "0" if st.bar_theme else "1")
             st.apply(); self.area.queue_draw()
-        elif cid == "font":
-            if env_override("font"):
+        elif cid in ("font-noise", "font-erosion", "font-gradient",
+                     "fill-noise", "fill-erosion", "fill-gradient"):
+            # a mask chip: flip ONE layer in its element's mask set.  The set
+            # is the layer vocabulary now (request 2026-12-10: gradient joins
+            # the masks); a fourth layer would add a chip, not cycle stops.
+            which, layer = cid.split("-", 1)
+            if env_override(which):
                 return
-            # off -> noise -> both -> erosion -> off: parity with the fill mask
-            order = ("off", "noise", "both", "erosion")
-            w = order[(order.index(st.font_mask) + 1) % len(order)] if st.font_mask in order else "noise"
-            write_word("font-mask", w)
-            st.apply(); self.area.queue_draw()
-        elif cid == "fill":
-            if env_override("fill"):
-                return
-            # off -> noise -> both -> erosion -> off: mask one layer, both, the
-            # other, or nothing (request 2026-12-09)
-            order = ("off", "noise", "both", "erosion")
-            w = order[(order.index(st.fill_mask) + 1) % len(order)] if st.fill_mask in order else "noise"
-            write_word("fill-mask", w)
+            layers = mask_layers(getattr(st, which + "_mask"))
+            write_word(which + "-mask", ",".join(sorted(layers ^ {layer})) or "off")
             st.apply(); self.area.queue_draw()
 
     def gradient_release(self, cid):
@@ -2258,6 +2375,10 @@ class App(Gtk.ApplicationWindow):
         st = self.st
         if cid == "done":
             self.close_panel()
+        elif cid == "back":
+            self.open_panel("appearance")    # return to the parent pane, edits kept (auto-accept)
+        elif cid == "revert":
+            self.panel_revert()               # cancel this pane's edits; stay open
         elif cid == "rotate":
             if env_override("gradangle"):
                 return
