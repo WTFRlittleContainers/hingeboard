@@ -295,6 +295,31 @@ def grad_origin_choice():
     return _grad_pair(word)
 
 
+# The gradient layer's blend with the base fill beneath it (the effect
+# blending phase, 3.7 - the gradient is the engine's first citizen; the
+# dither layers are black-cell stencils where blend modes have no meaning
+# until they become colour overlays).  'normal' replaces the flat fill, the
+# logged theme exactly; the others composite over it: multiply deepens the
+# base's own hues, screen lifts the darks, overlay does both.
+BLEND_WORDS = ("normal", "multiply", "overlay", "screen")
+_BLEND_OPS = {"multiply": cairo.OPERATOR_MULTIPLY,
+              "overlay": cairo.OPERATOR_OVERLAY,
+              "screen": cairo.OPERATOR_SCREEN}
+
+
+def grad_blend_choice():
+    """HINGEBOARD_GRAD_BLEND, then ~/.config/hingeboard/grad-blend, then
+    'normal': how the gradient layer composites over the flat base fill."""
+    word = os.environ.get("HINGEBOARD_GRAD_BLEND", "").strip().lower()
+    if not word:
+        try:
+            with open(os.path.expanduser("~/.config/hingeboard/grad-blend"), encoding="utf-8") as f:
+                word = f.read().strip().lower()
+        except OSError:
+            word = ""
+    return word if word in BLEND_WORDS else "normal"
+
+
 GLOW_KINDS = ("key", "pkey", "pbtn", "pad", "dir", "bar", "rect", "win")
 _GLOW_NOISE = None
 
@@ -448,7 +473,7 @@ class Style:
     read once at import, so every look change required a process restart."""
     __slots__ = ("style", "rgb", "glow_noise", "chromo", "red_labels",
                  "filled", "raised", "wave", "noise", "erosion", "bar_theme", "font_mask", "fill_mask",
-                 "grad_orient", "grad_angle", "grad_ox", "grad_oy")
+                 "grad_orient", "grad_angle", "grad_ox", "grad_oy", "grad_blend")
 
     def apply(self):
         """Re-read every choice with the same env-then-file order as startup."""
@@ -465,6 +490,7 @@ class Style:
         self.grad_orient = grad_orient_choice()
         self.grad_angle = grad_angle_choice()
         self.grad_ox, self.grad_oy = grad_origin_choice()
+        self.grad_blend = grad_blend_choice()
 
     def flow_phase(self, x, y):
         """The gradient axis angle (degrees) for a face whose cell sits at
@@ -559,7 +585,8 @@ ENV_FOR = {"glow": ("HINGEBOARD_GLOW",),
            "fill": ("HINGEBOARD_FILL_MASK",),
            "gradorient": ("HINGEBOARD_GRAD_ORIENT",),
            "gradangle": ("HINGEBOARD_GRAD_ANGLE",),
-           "gradorigin": ("HINGEBOARD_GRAD_ORIGIN",)}
+           "gradorigin": ("HINGEBOARD_GRAD_ORIGIN",),
+           "gradblend": ("HINGEBOARD_GRAD_BLEND",)}
 
 
 def env_override(key):
@@ -751,7 +778,7 @@ PANELS = {
     # then 'horizontal' and 'vertical' as independent clean starts (exactly
     # horizontal / vertical: the angle and origin are zeroed on entry).
     "gradient": {
-        "undo": ("grad-orient", "grad-angle", "grad-origin"),
+        "undo": ("grad-orient", "grad-angle", "grad-origin", "grad-blend"),
         "rows": [
             {"h": 0.15, "controls": [
                 {"kind": "label", "id": "title", "w": 0.26, "dyn": "gtitle"},
@@ -763,7 +790,8 @@ PANELS = {
                 {"kind": "preview", "id": "theme", "w": 1.00, "dyn": "theme"},
             ]},
             {"h": 0.15, "controls": [
-                {"kind": "toggle", "id": "orient", "w": 1.00, "dyn": "orient"},
+                {"kind": "toggle", "id": "orient", "w": 0.55, "dyn": "orient"},
+                {"kind": "toggle", "id": "blend", "w": 0.45, "dyn": "blend"},
             ]},
             {"h": 0.29, "controls": [
                 {"kind": "joy", "id": "rotate", "w": 0.27, "label": ""},
@@ -1323,10 +1351,17 @@ class App(Gtk.ApplicationWindow):
                     # ('tide' phase-steps diagonally with the key's position,
                     # the Rice wave's 30-degrees-per-cell approximation, so the
                     # drift travels)
+                    if st.grad_blend != "normal":
+                        # a blend mode composites the gradient OVER the flat
+                        # base fill (3.7): the base must be down first
+                        fill_shape()
+                        cr.set_source_rgb(*fill); cr.fill()
                     cr.save()
                     rrect(cr, x + 4.0, y + 4.0, max(2.0, iw - 8), max(2.0, ih - 8),
                           max(2, min(8, iw / 4, ih / 4) - 2.5))
                     cr.clip()
+                    if st.grad_blend != "normal":
+                        cr.set_operator(_BLEND_OPS[st.grad_blend])
                     self.paint_flow(cr, x + 4.0, y + 4.0, max(2.0, iw - 8), max(2.0, ih - 8),
                                    fill, st.flow_phase(x, y), st.grad_ox, st.grad_oy)
                     cr.restore()
@@ -1478,6 +1513,8 @@ class App(Gtk.ApplicationWindow):
                 cr.save()
                 rrect(cr, fx, fy, fw, fh, max(2, min(8, fw / 4, fh / 4) - 2.5))
                 cr.clip()
+                if st.grad_blend != "normal":
+                    cr.set_operator(_BLEND_OPS[st.grad_blend])   # the flat base is already down
                 if fm:                         # only the ink boxes keep the flow
                     cr.new_path()
                     for bx, by, bw, bh in font_rects:
@@ -1573,7 +1610,8 @@ class App(Gtk.ApplicationWindow):
                   ((cid == "bar" and self.st.bar_theme)
                    or (cid.startswith("font-") and mask_has(self.st.font_mask, cid[5:]))
                    or (cid.startswith("fill-") and mask_has(self.st.fill_mask, cid[5:]))
-                   or (cid == "orient" and self.st.grad_orient != "tide")))
+                   or (cid == "orient" and self.st.grad_orient != "tide")
+                   or (cid == "blend" and self.st.grad_blend != "normal")))
             rrect(cr, x, y, iw, ih, 10)
             if down: cr.set_source_rgb(0.25, 0.55, 0.95); cr.fill_preserve()
             cr.set_source_rgb(*((0.95, 0.55, 0.10) if (on or c.get("accent")) else (0.55, 0.57, 0.65)))
@@ -1644,6 +1682,10 @@ class App(Gtk.ApplicationWindow):
                 cr.save()
                 rrect(cr, kx + 2, y + 1, max(2.0, kw - 4), max(2.0, kh - 4), min(5, kw / 5))
                 cr.clip()
+                if st.grad_blend != "normal":             # the blend needs its base down first
+                    rrect(cr, kx + 2, y + 1, max(2.0, kw - 4), max(2.0, kh - 4), min(5, kw / 5))
+                    cr.set_source_rgb(*fill); cr.fill()
+                    cr.set_operator(_BLEND_OPS[st.grad_blend])
                 self.paint_flow(cr, kx + 2, y + 1, max(2.0, kw - 4), max(2.0, kh - 4), fill, st.flow_phase(kx, y), st.grad_ox, st.grad_oy)
                 cr.restore()
             elif st.wave and cls == "letter":      # the preview shows one sawtooth cycle
@@ -2299,6 +2341,9 @@ class App(Gtk.ApplicationWindow):
         if key == "orient":
             base = "Orient: " + st.grad_orient
             return base + "  [env]" if env_override("gradorient") else base
+        if key == "blend":
+            base = "Blend: " + st.grad_blend
+            return base + "  [env]" if env_override("gradblend") else base
         if key == "readout":
             a = "(env)" if env_override("gradangle") else "%d\u00b0" % int(st.grad_angle)
             o = "(env)" if env_override("gradorigin") else "%+.2f,%+.2f" % (st.grad_ox, st.grad_oy)
@@ -2400,6 +2445,16 @@ class App(Gtk.ApplicationWindow):
                 # tide's current angle and origin
                 write_word("grad-angle", "0")
                 write_word("grad-origin", "0,0")
+            st.apply(); self.area.queue_draw()
+        elif cid == "blend":
+            if env_override("gradblend"):
+                return
+            # the gradient layer's compositing over the flat base fill:
+            # normal -> multiply -> overlay -> screen -> normal (3.7, the
+            # blending phase; HSV/color transforms follow on this seam)
+            order = BLEND_WORDS
+            w = order[(order.index(st.grad_blend) + 1) % len(order)] if st.grad_blend in order else "multiply"
+            write_word("grad-blend", w)
             st.apply(); self.area.queue_draw()
 
     def drag(self, it, fx, fy):

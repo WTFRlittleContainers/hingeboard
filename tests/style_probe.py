@@ -437,6 +437,43 @@ st.grad_orient, st.grad_angle = "tide", 0.0
 st.grad_ox, st.grad_oy = 0.0, 0.0
 st.wave = "flow"
 
+# ---- gradient blend: how the layer composites over the base fill (3.7) ----
+# 'normal' replaces the base (pinned above, byte-identical); multiply /
+# overlay / screen composite over it.  Pinned on the G channel, where the
+# chromo base's own hue lives: multiply keeps only the base's colour (G ~9
+# at the light stop, the R of the light stop gone), screen lifts the darks
+# (G doubles), overlay deepens the darks and half-lifts the lights.
+st.grad_orient, st.grad_angle, st.grad_ox, st.grad_oy = "horizontal", 0.0, 0.0, 0.0
+
+
+def _g_at(data, stride, t):
+    i = _row * stride + (_x0 + 4 + int((_w - 8) * t)) * 4
+    return data[i + 1]
+
+
+st.grad_blend = "multiply"
+mdata, mstride = render_surface("off", "off")
+print("blend multiply G (light, dark):", _g_at(mdata, mstride, 0.18), _g_at(mdata, mstride, 0.8))
+assert 4 <= _g_at(mdata, mstride, 0.18) <= 30, "the base's own hue only"
+assert _g_at(mdata, mstride, 0.8) < 3, "the darks multiplied toward black"
+
+st.grad_blend = "screen"
+sdata, sstride = render_surface("off", "off")
+print("blend screen G (light, dark):", _g_at(sdata, sstride, 0.18), _g_at(sdata, sstride, 0.8))
+assert _g_at(sdata, sstride, 0.18) > 150, "the lights stay light"
+assert _g_at(sdata, sstride, 0.8) > 20, "the darks lifted"
+
+st.grad_blend = "overlay"
+odata, ostride = render_surface("off", "off")
+print("blend overlay G (light, dark):", _g_at(odata, ostride, 0.18), _g_at(odata, ostride, 0.8))
+# cairo's OVERLAY is driven by the DESTINATION (the base fill): the chromo
+# base is dark, so the whole face takes the multiply side - 2*base*light
+assert 10 <= _g_at(odata, ostride, 0.18) <= 30, "2x base-scaled lights"
+assert _g_at(odata, ostride, 0.8) < 5, "deepened darks"
+st.grad_blend = "normal"
+st.grad_orient, st.grad_angle = "tide", 0.0
+st.wave = "flow"
+
 # Style.apply() rules, sandboxed away from this host's config files: env wins,
 # a chromo theme defaults to Noise 0.6, a non-chromo theme to 0, explicit wins,
 # and Noise/Erosion are independent - both may be active at once.
