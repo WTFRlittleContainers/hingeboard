@@ -1506,8 +1506,8 @@ class App(Gtk.ApplicationWindow):
             tx = x + (iw - ext.width) / 2 - ext.x_bearing
             ty = y + (ih - ext.height) / 2 - ext.y_bearing
             halo = st.filled and kind in ("key", "pkey", "pbtn", "dir", "win")
-            font_rects.append((tx + ext.x_bearing - 4, ty + ext.y_bearing - 4,
-                               ext.width + 8, ext.height + 8))   # ink box + the halo stroke
+            font_rects.append((tx + ext.x_bearing - 3, ty + ext.y_bearing - 3,
+                               ext.width + 6, ext.height + 6))   # ink + halo, margin 3: the floor below which the dither would cut the halo stroke (operator pick (b) 2026-12-10)
             overlays.append(("text", text, tx, ty, size, lc, halo))
         def draw_overlays():
             for over in overlays:
@@ -1749,7 +1749,7 @@ class App(Gtk.ApplicationWindow):
                 ext = cr.text_extents(lab)
                 tx = kx + (kw - ext.width) / 2 - ext.x_bearing
                 ty = y + 1 + (kh - 2 - ext.height) / 2 - ext.y_bearing
-                ink = (tx + ext.x_bearing - 4, ty + ext.y_bearing - 4, ext.width + 8, ext.height + 8)
+                ink = (tx + ext.x_bearing - 3, ty + ext.y_bearing - 3, ext.width + 6, ext.height + 6)
             mmode = "both" if fm and om else "font" if om else "fill" if fm else "plain"
             face(kx, kw, fill, st.flow_phase(kx, y), ink, mmode)
             rrect(cr, kx, y + 1, kw, kh - 2, min(6, kw / 4))
@@ -1854,7 +1854,7 @@ class App(Gtk.ApplicationWindow):
                 cr.set_source_rgb(0, 0, 0); cr.set_line_width(2.5); cr.stroke()
             cr.move_to(tx, ty); cr.set_source_rgb(*lc); cr.show_text(lab)
             cells_r.append((kx, y + 1, kw, kh - 2))
-            inks.append((tx + ext.x_bearing - 4, ty + ext.y_bearing - 4, ext.width + 8, ext.height + 8))
+            inks.append((tx + ext.x_bearing - 3, ty + ext.y_bearing - 3, ext.width + 6, ext.height + 6))
 
         # The dither the board paints after Done, now in the preview too
         # (request 2026-12-10: 'the appearance preview does not show noise
