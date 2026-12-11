@@ -44,7 +44,8 @@ class PanelFrameworkTests(unittest.TestCase):
                         self.assertGreater(r.get("h", 0), 0, (pid, c))
                         if "w" in c:
                             self.assertGreater(c["w"], 0, (pid, c))
-                        self.assertTrue("label" in c or "dyn" in c, (pid, c))
+                        # the pin glyphs are drawn shapes: no label or dyn
+                        self.assertTrue("label" in c or "dyn" in c or c.get("kind") == "pin", (pid, c))
             else:
                 controls = spec.get("controls")
                 self.assertTrue(controls, pid)
@@ -52,7 +53,7 @@ class PanelFrameworkTests(unittest.TestCase):
             ids = [c["id"] for c in controls]
             self.assertEqual(len(ids), len(set(ids)), pid)
             for c in controls:
-                self.assertIn(c["kind"], ("button", "toggle", "step", "label", "preview", "stepper", "tile", "joy"), (pid, c))
+                self.assertIn(c["kind"], ("button", "toggle", "step", "label", "preview", "stepper", "tile", "joy", "pin"), (pid, c))
             if "timeout_s" in spec:
                 self.assertGreater(spec["timeout_s"], 0, pid)
 
@@ -214,7 +215,10 @@ class AppearancePaneTests(unittest.TestCase):
     def setUp(self):
         self.app.panel = None
         self.app.panel_timer = None
+        self.app.last_hold = 0.0
         self.cfg = os.path.join(self.home, ".config", "hingeboard")
+        import shutil
+        shutil.rmtree(os.path.join(self.cfg, "pins"), ignore_errors=True)   # pin dirs are per-test state
         for f in ("glow", "noise", "erosion", "bar-theme", "font-mask", "fill-mask",
                   "glow-power", "glow-size"):
             try:
@@ -599,6 +603,131 @@ class AppearancePaneTests(unittest.TestCase):
             self.app.area.w, self.app.area.h = old_size
             st.erosion = 0
 
+    def test_pins_hold_a_theme_out_of_the_shared_state(self):
+        """A long press pins a knob to the active theme (request 2026-12-11):
+        the live value snapshots into the theme's pin dir, later edits write
+        the pin (the shared file untouched), other themes read the shared
+        state, and a second long press unpins."""
+        st = self.app.st
+        app = self.app
+        self.app.open_panel("appearance")
+        try:
+            app.last_hold = 1.0
+            self.release("noise+")                 # the long press pins
+            pin = os.path.join(self.home, ".config", "hingeboard", "pins", st.style, "noise")
+            self.assertTrue(os.path.exists(pin), "the long press must pin the knob")
+            # a short tap now writes the pin, never the shared file
+            app.last_hold = 0.0
+            self.release("noise+")
+            self.assertFalse(os.path.exists(os.path.join(self.cfg, "noise")))
+            # the shared state moves on; the pinned theme does not follow
+            with open(os.path.join(self.cfg, "noise"), "w") as f:
+                f.write("1.6\n")
+            st.apply()
+            self.assertAlmostEqual(st.noise, 0.7)   # the pin's own ladder value
+            self.ns["write_word"]("glow", "chromo-filled")
+            st.apply()
+            self.assertAlmostEqual(st.noise, 1.6)   # the unpinned theme follows the shared state
+            self.ns["write_word"]("glow", "chromo")
+            st.apply()
+            self.assertAlmostEqual(st.noise, 0.7)  # back on the pinned theme
+            # a second long press unpins: the shared state returns
+            app.last_hold = 1.0
+            self.release("noise+")
+            self.assertFalse(os.path.exists(pin))
+            st.apply()
+            self.assertAlmostEqual(st.noise, 1.6)
+        finally:
+            app.last_hold = 0.0
+            self.app.close_panel()
+            st.apply()
+
+    def test_the_pin_legend_flips_the_whole_theme(self):
+        """A long press on the legend glyph snapshots every knob into the
+        theme's pin dir (the whole theme stops following the shared state);
+        a second long press empties it and the shared state returns."""
+        st = self.app.st
+        app = self.app
+        self.app.open_panel("appearance")
+        try:
+            app.last_hold = 1.0
+            self.release("pin")
+            d = os.path.join(self.home, ".config", "hingeboard", "pins", st.style)
+            self.assertTrue(os.path.exists(os.path.join(d, "ALL")))
+            for knob in self.ns["PINNABLE"]:
+                self.assertTrue(os.path.exists(os.path.join(d, knob)), knob)
+            # under ALL a long press refreshes the snapshot, never unpins half
+            app.last_hold = 1.0                 # (the release consumes the hold)
+            self.release("noise+")
+            self.assertTrue(os.path.exists(os.path.join(d, "noise")))
+            # the legend's second long press: back to the shared state, whole
+            app.last_hold = 1.0
+            self.release("pin")
+            self.assertFalse(os.path.exists(os.path.join(d, "ALL")))
+            for knob in self.ns["PINNABLE"]:
+                self.assertFalse(os.path.exists(os.path.join(d, knob)), knob)
+        finally:
+            app.last_hold = 0.0
+            self.app.close_panel()
+
+    def test_every_theme_can_switch_the_gradient(self):
+        """The Orient cycle's 'off' is the gradient switch (request
+        2026-12-11: 'all themes should be able to have gradients enabled and
+        disabled'): a non-flow theme starts disabled exactly as before, and
+        cycling to tide paints the flow over that theme's own base."""
+        import cairo
+        st = self.app.st
+        self.ns["write_word"]("glow", "chromo-filled")
+        st.apply()
+        self.assertEqual(st.style, "chromo-filled")
+        self.assertFalse(st.flow_on)               # starts disabled, as it always rendered
+        self.assertEqual(st.grad_orient, "off")
+        old_rot, self.ns["ROT"] = self.ns["ROT"], 0
+        old_size = (self.app.area.w, self.app.area.h)
+        old_mode = (self.app.mode, self.app.pack_id, self.app.lrt)
+        self.app.mode, self.app.pack_id, self.app.lrt = "keys", None, None
+        self.app.area.w, self.app.area.h = 654, 245
+        st.noise = st.erosion = 0
+        items = self.app.items()
+        qk = next(it for it in items if it[0] == "key" and len(it[2]) == 1
+                  and it[2].isalpha() and it[2].islower())
+        try:
+            def face_pixel():
+                surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 654, 245)
+                self.app.draw(self.app.area, cairo.Context(surf), 654, 245)
+                surf.flush()
+                data, stride = bytes(surf.get_data()), surf.get_stride()
+                i = (int(qk[4]) + 8) * stride + (int(qk[3]) + int(qk[5] * 0.2)) * 4
+                return data[i + 2], data[i + 1], data[i]      # r, g, b
+
+            r, g, b = face_pixel()
+            self.assertLess(r, 100, "the disabled default is the flat blue fill")
+            self.assertGreater(b, 200)
+
+            # the user's switch: the Orient cycle crosses tide
+            self.app.open_panel("gradient")
+            self.app.gradient_release("orient")
+            self.app.close_panel()
+            self.assertTrue(st.flow_on)
+            self.assertEqual(self.word("grad-orient"), "tide")
+            r, g, b = face_pixel()
+            self.assertGreater(r, 120, "the flow paints over chromo-filled's own base")
+            self.assertGreater(b, 200)             # the light plateau: lerp(blue -> white, 0.62)
+
+            # back to off: flat again, the theme's own look
+            for _ in range(3):                     # tide -> horizontal -> vertical -> off
+                self.app.open_panel("gradient")
+                self.app.gradient_release("orient")
+                self.app.close_panel()
+            self.assertFalse(st.flow_on)
+            r, g, b = face_pixel()
+            self.assertLess(r, 100)
+        finally:
+            self.ns["ROT"] = old_rot
+            self.app.area.w, self.app.area.h = old_size
+            self.app.mode, self.app.pack_id, self.app.lrt = old_mode
+            st.apply()
+
     def test_chromo_key_preserves_chromo_tide(self):
         """chromo-key is chromo-tide's exact copy (request 2026-12-11: 'copy
         the current active hingeboard chromo-tide to preserve its state call
@@ -741,12 +870,14 @@ class GradientPaneTests(unittest.TestCase):
 
     def test_pane_layout_preview_on_top(self):
         """The theme preview sits above every gradient knob; both joystick
-        cells are real finger targets in the half-height landscape surface."""
+        cells are real finger targets in the half-height landscape surface,
+        each with its pin glyph beside it."""
         self.app.open_panel("gradient")
         got = self.app.panel_items(654.0, 245.0)
         ids = [it[1][1] for it in got]
-        self.assertEqual(ids, ["title", "back", "revert", "done", "theme", "orient",
-                               "blend", "flip", "invert", "rotate", "origin", "readout"])
+        self.assertEqual(ids, ["pin", "title", "back", "revert", "done", "theme", "orient",
+                               "blend", "flip", "invert", "rotate", "rotate-pin",
+                               "origin", "origin-pin", "readout"])
         self.assertLess(got[4][4], got[5][4])          # the preview row is above the knobs
         for cid in ("rotate", "origin"):
             stick = next(it for it in got if it[1][1] == cid)
@@ -771,9 +902,11 @@ class GradientPaneTests(unittest.TestCase):
         self.assertAlmostEqual(st.grad_angle, 0.0)      # reverted state applied
 
     def test_orient_cycle_and_clean_starts(self):
-        """tide -> horizontal -> vertical -> tide; the horizontal and
+        """tide -> horizontal -> vertical -> off -> tide; the horizontal and
         vertical orientations are independent clean starts: landing on one
-        zeroes the angle and the origin, untouched by the tide's state."""
+        zeroes the angle and the origin, untouched by the tide's state.
+        'off' is the gradient switch (2026-12-11): nothing paints until the
+        cycle crosses a real orientation again."""
         st = self.app.st
         st.grad_orient, st.grad_angle = "tide", 0.0
         st.grad_ox, st.grad_oy = 0.25, -0.1           # the tide's current state
@@ -791,6 +924,10 @@ class GradientPaneTests(unittest.TestCase):
         self.assertEqual(self.word("grad-angle"), "0")
         self.assertEqual(self.word("grad-origin"), "0,0")
         self.assertEqual(st.grad_orient, "vertical")
+        self.release("orient")
+        self.assertEqual(self.word("grad-orient"), "off")   # the switch: gradients disabled
+        self.assertEqual(st.grad_orient, "off")
+        self.assertFalse(st.flow_on)
         self.release("orient")
         self.assertEqual(self.word("grad-orient"), "tide")  # wraps to chromo-tide's own
         self.assertEqual(st.grad_orient, "tide")
@@ -993,7 +1130,9 @@ class GradientPaneTests(unittest.TestCase):
             self.app.release(ostick)
             self.assertEqual(self.word("grad-origin"), "0.5,0")
             self.release("orient")                        # orient is not blocked either
-            self.assertEqual(self.word("grad-orient"), "horizontal")
+            # (apply() left orient on chromo's new theme default 'off'; one
+            # tap crosses into tide - the point is that it moved at all)
+            self.assertEqual(self.word("grad-orient"), "tide")
         finally:
             os.environ.pop("HINGEBOARD_GRAD_ANGLE")
             self.app.st.apply()

@@ -117,6 +117,31 @@ rules: only the touch sequence that pressed one may release it.
 Theme `chromo-raised` is marked incomplete in the README; it appears with the
 same mark in the pane.
 
+**3.10 — per-theme pins** (request 2026-12-11: "since there is statefulness across themes users
+need a way to pin settings per theme that they dont want to change with statefulness across themes"):
+the knobs live in one shared `~/.config/hingeboard/` word per name, so switching themes carried
+every prior edit along. A **long press (≥ 0.55 s)** on a settings control now snapshots that knob's
+live value into `~/.config/hingeboard/pins/<theme>/<knob>` first — the pane's own writes route
+there while the pin stands (`write_word` and every read go through `knob_word_path`), so the knob
+stops following the shared state; a second long press unpins (the file unlinks, the shared state
+returns). Thirteen knobs are pinnable (`PINNABLE`: noise, erosion, glow-power, glow-size,
+bar-theme, font-mask, fill-mask, grad-orient, grad-angle, grad-origin, grad-blend, grad-flip,
+grad-invert). **The legend glyph**: a pushpin drawn top-left of both panes, lit when at least one
+knob is pinned for the active theme — the blue stroke/label colouration every pinned control
+wears (settings UI and the nested Gradient menu only, never the keyboard itself; the blue is the
+RGB pin blue (0.30, 0.83, 1.00) on the white pane background). A long press on the legend flips
+the **whole theme** in or out of the shared state: on, it snapshots every knob (the `ALL` marker
+plus one file each); off, it removes them all at once. Under `ALL` a long press on a single control
+refreshes that knob's snapshot (it never orphans the theme into a half state). **The joysticks**
+pin by tap on their own pin glyphs beside the sticks (a hold on a drag control is ambiguous) —
+`rotate-pin` pins `grad-angle`, `origin-pin` pins `grad-origin`; the stick's ring and nub wear the
+pin blue while it stands, the env-override orange still outranks it. **The gradient switch**: the
+Orient cycle gained a fourth stop, `off` — `Style.flow_on` gates every flow paint site, and themes
+that never had the flow (`chromo`, `chromo-ice`, the filled and raised variants) start `off`,
+rendering exactly as they always did, while chromo-tide/chromo-key/chromo-red/chromo-wave keep
+their flow. Every theme can now switch gradients on and off; the probe and the byte-identity
+renderer own `flow_on` explicitly, and the chromo-tide evidence renders unchanged.
+
 Two follow-up themes landed 2026-12-11 (request: "copy the current active hingeboard chromo-tide to
 preserve its state call it chromo-key. make another copy called chromo-red where you will make all
 that is currently blue the red and all that is red make it blue. use the exact same values"):

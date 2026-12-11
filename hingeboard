@@ -165,7 +165,7 @@ def bar_theme_choice():
     word = os.environ.get("HINGEBOARD_BAR_THEME", "").strip().lower()
     if not word:
         try:
-            with open(os.path.expanduser("~/.config/hingeboard/bar-theme"), encoding="utf-8") as f:
+            with open(knob_word_path("bar-theme"), encoding="utf-8") as f:
                 word = f.read().strip().lower()
         except OSError:
             word = ""
@@ -208,7 +208,7 @@ def font_mask_choice():
     word = os.environ.get("HINGEBOARD_FONT_MASK", "").strip().lower()
     if not word:
         try:
-            with open(os.path.expanduser("~/.config/hingeboard/font-mask"), encoding="utf-8") as f:
+            with open(knob_word_path("font-mask"), encoding="utf-8") as f:
                 word = f.read().strip().lower()
         except OSError:
             word = ""
@@ -226,7 +226,7 @@ def fill_mask_choice():
     word = os.environ.get("HINGEBOARD_FILL_MASK", "").strip().lower()
     if not word:
         try:
-            with open(os.path.expanduser("~/.config/hingeboard/fill-mask"), encoding="utf-8") as f:
+            with open(knob_word_path("fill-mask"), encoding="utf-8") as f:
                 word = f.read().strip().lower()
         except OSError:
             word = ""
@@ -245,24 +245,29 @@ def _mask_word(word):
     return ",".join(sorted(layers))
 
 
-def grad_orient_choice():
-    """HINGEBOARD_GRAD_ORIENT, then ~/.config/hingeboard/grad-orient, then
-    'tide': the gradient faces' starting orientation - 'tide' is chromo-tide's
-    own (the axis phase-steps diagonally with key position, the Rice wave;
-    a legacy 'wave' word reads as 'tide'), 'horizontal' and 'vertical' are
-    independent clean starts: every face exactly horizontal / vertical, the
-    angle and origin zeroed on entry (the operator's request 2026-12-10:
-    'horizontal and vertical should start exactly horizontal and vertical')."""
+def grad_orient_choice(default="tide"):
+    """HINGEBOARD_GRAD_ORIENT, then the knob's backing file, then the THEME's
+    default: 'tide' for the flow themes (chromo-tide's own - the axis
+    phase-steps diagonally with key position, the Rice wave; a legacy 'wave'
+    word reads as 'tide'), 'off' for every other theme (request 2026-12-11:
+    'all themes should be able to have gradients enabled and disabled... the
+    themes that currently do not respect gradient settings should start
+    disabled as they were before this change. waiting for the users switch').
+    'horizontal' and 'vertical' are independent clean starts: every face
+    exactly horizontal / vertical, the angle and origin zeroed on entry (the
+    operator's request 2026-12-10: 'horizontal and vertical should start
+    exactly horizontal and vertical').  'off' is the switch: no gradient
+    paints anywhere until the user cycles the Orient toggle."""
     word = os.environ.get("HINGEBOARD_GRAD_ORIENT", "").strip().lower()
     if not word:
         try:
-            with open(os.path.expanduser("~/.config/hingeboard/grad-orient"), encoding="utf-8") as f:
+            with open(knob_word_path("grad-orient"), encoding="utf-8") as f:
                 word = f.read().strip().lower()
         except OSError:
             word = ""
     if word == "wave":
         return "tide"                     # the pre-rename word, if a file carries it
-    return word if word in ("tide", "horizontal", "vertical") else "tide"
+    return word if word in ("tide", "horizontal", "vertical", "off") else default
 
 
 def _grad_pair(word):
@@ -281,7 +286,7 @@ def grad_angle_choice():
     word = os.environ.get("HINGEBOARD_GRAD_ANGLE", "").strip()
     if not word:
         try:
-            with open(os.path.expanduser("~/.config/hingeboard/grad-angle"), encoding="utf-8") as f:
+            with open(knob_word_path("grad-angle"), encoding="utf-8") as f:
                 word = f.read().strip()
         except OSError:
             word = ""
@@ -299,7 +304,7 @@ def grad_origin_choice():
     word = os.environ.get("HINGEBOARD_GRAD_ORIGIN", "").strip()
     if not word:
         try:
-            with open(os.path.expanduser("~/.config/hingeboard/grad-origin"), encoding="utf-8") as f:
+            with open(knob_word_path("grad-origin"), encoding="utf-8") as f:
                 word = f.read().strip()
         except OSError:
             word = ""
@@ -333,7 +338,7 @@ def grad_blend_choice():
     word = os.environ.get("HINGEBOARD_GRAD_BLEND", "").strip().lower()
     if not word:
         try:
-            with open(os.path.expanduser("~/.config/hingeboard/grad-blend"), encoding="utf-8") as f:
+            with open(knob_word_path("grad-blend"), encoding="utf-8") as f:
                 word = f.read().strip().lower()
         except OSError:
             word = ""
@@ -348,7 +353,7 @@ def grad_flip_choice():
     word = os.environ.get("HINGEBOARD_GRAD_FLIP", "").strip().lower()
     if not word:
         try:
-            with open(os.path.expanduser("~/.config/hingeboard/grad-flip"), encoding="utf-8") as f:
+            with open(knob_word_path("grad-flip"), encoding="utf-8") as f:
                 word = f.read().strip().lower()
         except OSError:
             word = ""
@@ -366,7 +371,7 @@ def grad_invert_choice():
     word = os.environ.get("HINGEBOARD_GRAD_INVERT", "").strip().lower()
     if not word:
         try:
-            with open(os.path.expanduser("~/.config/hingeboard/grad-invert"), encoding="utf-8") as f:
+            with open(knob_word_path("grad-invert"), encoding="utf-8") as f:
                 word = f.read().strip().lower()
         except OSError:
             word = ""
@@ -410,7 +415,7 @@ def noise_choice(default=0.0):
     word = os.environ.get("HINGEBOARD_NOISE", "").strip()
     if not word:
         try:
-            with open(config_word_path("noise")) as f:
+            with open(knob_word_path("noise")) as f:
                 word = f.read().strip()
         except OSError:
             word = ""
@@ -433,7 +438,7 @@ def erosion_choice():
     word = os.environ.get("HINGEBOARD_EROSION", "").strip()
     if not word:
         try:
-            with open(config_word_path("erosion")) as f:
+            with open(knob_word_path("erosion")) as f:
                 word = f.read().strip()
         except OSError:
             word = ""
@@ -455,7 +460,7 @@ def glow_power_choice():
     word = os.environ.get("HINGEBOARD_GLOW_POWER", "").strip()
     if not word:
         try:
-            with open(config_word_path("glow-power")) as f:
+            with open(knob_word_path("glow-power")) as f:
                 word = f.read().strip()
         except OSError:
             word = ""
@@ -477,7 +482,7 @@ def glow_size_choice():
     word = os.environ.get("HINGEBOARD_GLOW_SIZE", "").strip()
     if not word:
         try:
-            with open(config_word_path("glow-size")) as f:
+            with open(knob_word_path("glow-size")) as f:
                 word = f.read().strip()
         except OSError:
             word = ""
@@ -573,7 +578,7 @@ class Style:
     __slots__ = ("style", "rgb", "glow_noise", "chromo", "red_labels",
                  "filled", "raised", "wave", "noise", "erosion", "bar_theme", "font_mask", "fill_mask",
                  "grad_orient", "grad_angle", "grad_ox", "grad_oy", "grad_blend", "grad_flip",
-                 "grad_invert", "glow_power", "glow_size",
+                 "grad_invert", "glow_power", "glow_size", "flow_on",
                  "c_base", "c_base_dim", "c_accent", "c_accent_dim")
 
     def apply(self):
@@ -594,12 +599,16 @@ class Style:
         self.bar_theme = bar_theme_choice()
         self.font_mask = font_mask_choice()
         self.fill_mask = fill_mask_choice()
-        self.grad_orient = grad_orient_choice()
         self.grad_angle = grad_angle_choice()
         self.grad_ox, self.grad_oy = grad_origin_choice()
         self.grad_blend = grad_blend_choice()
         self.grad_flip = grad_flip_choice()
         self.grad_invert = grad_invert_choice()
+        # the gradient engine's switch: every theme can turn the flow on
+        # (2026-12-11); the flow themes default on, every other theme starts
+        # disabled exactly as it rendered before
+        self.grad_orient = grad_orient_choice("tide" if self.wave == "flow" else "off")
+        self.flow_on = self.grad_orient != "off"
         self.glow_power = glow_power_choice()
         self.glow_size = glow_size_choice()
 
@@ -667,11 +676,95 @@ def config_word_path(name):
     return os.path.join(os.path.expanduser("~/.config/hingeboard"), name)
 
 
+# ---- per-theme pins (request 2026-12-11: "since there is statefulness across
+# themes users need a way to pin settings per theme that they dont want to
+# change with statefulness across themes").  A pinned knob keeps its value in
+# the ACTIVE THEME's pin directory instead of the shared file: other themes'
+# edits never reach it and its edits never reach them.  Every knob read and
+# write routes through knob_word_path(), so the pane steppers, Revert's
+# snapshot/restore, and startup all follow the pin with no extra wiring.
+PIN_BLUE = (0.30, 0.83, 1.00)         # the pin colouration: a blue that reads
+# on the white pane (0.80,0.90,1.0 was indistinguishable from the neutral ink)
+PIN_ALL = "ALL"                       # the theme-level marker: every knob follows the pin dir
+PINNABLE = ("noise", "erosion", "glow-power", "glow-size", "bar-theme",
+            "font-mask", "fill-mask", "grad-orient", "grad-angle", "grad-origin",
+            "grad-blend", "grad-flip", "grad-invert")
+# pane control id -> the knob a long press pins (the joysticks get their own
+# tap-toggle pin glyphs instead: a hold on a drag control is ambiguous)
+PIN_KNOBS = {
+    "noise-": "noise", "noise+": "noise",
+    "erosion-": "erosion", "erosion+": "erosion",
+    "power-": "glow-power", "power+": "glow-power",
+    "size-": "glow-size", "size+": "glow-size",
+    "bar": "bar-theme",
+    "font-noise": "font-mask", "font-erosion": "font-mask", "font-gradient": "font-mask",
+    "fill-noise": "fill-mask", "fill-erosion": "fill-mask", "fill-gradient": "fill-mask",
+    "orient": "grad-orient", "blend": "grad-blend", "flip": "grad-flip", "invert": "grad-invert",
+    "rotate-pin": "grad-angle", "origin-pin": "grad-origin",
+}
+
+
+def pin_dir(theme=None):
+    """The active theme's pin directory (the theme selector itself is never
+    pinned, so glow_choice() is safe to consult here)."""
+    return os.path.join(os.path.expanduser("~/.config/hingeboard/pins"),
+                        theme or glow_choice())
+
+
+def knob_pinned(name, theme=None):
+    """True when this knob is pinned for the active theme - individually, or
+    through the theme-level ALL marker (the whole theme off statefulness)."""
+    d = pin_dir(theme)
+    return (name in PINNABLE and
+            (os.path.exists(os.path.join(d, name)) or os.path.exists(os.path.join(d, PIN_ALL))))
+
+
+def knob_word_path(name):
+    """The file backing a knob right now: the theme's pin when pinned, the
+    shared one-word file otherwise."""
+    if knob_pinned(name):
+        return os.path.join(pin_dir(), name)
+    return config_word_path(name)
+
+
+def knob_live_word(st, name):
+    """The knob's live value as its one word - the snapshot a fresh pin holds,
+    so pinning never jumps the look."""
+    if name == "noise":
+        return "off" if not st.noise else "%g" % st.noise
+    if name == "erosion":
+        return "off" if not st.erosion else "%g" % st.erosion
+    if name == "glow-power":
+        return "off" if not st.glow_power else "%g" % st.glow_power
+    if name == "glow-size":
+        return "%g" % st.glow_size
+    if name == "bar-theme":
+        return "1" if st.bar_theme else "0"
+    if name == "font-mask":
+        return st.font_mask
+    if name == "fill-mask":
+        return st.fill_mask
+    if name == "grad-orient":
+        return st.grad_orient
+    if name == "grad-angle":
+        return "%d" % int(st.grad_angle)
+    if name == "grad-origin":
+        return "%+.2f,%+.2f" % (st.grad_ox, st.grad_oy)
+    if name == "grad-blend":
+        return st.grad_blend
+    if name == "grad-flip":
+        return "1" if st.grad_flip else "0"
+    if name == "grad-invert":
+        return "1" if st.grad_invert else "0"
+    return ""
+
+
 def write_word(name, value):
-    """Atomically write a one-word setting file."""
+    """Atomically write a one-word setting file (a pinned knob's file is its
+    theme's pin, so writes stay local)."""
     try:
-        os.makedirs(os.path.dirname(config_word_path(name)), exist_ok=True)
-        path = config_word_path(name)
+        path = knob_word_path(name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
         tmp = path + ".tmp"
         with open(tmp, "w") as f:
             f.write(str(value).strip() + "\n")
@@ -682,15 +775,16 @@ def write_word(name, value):
 
 def remove_word(name):
     try:
-        os.unlink(config_word_path(name))
+        os.unlink(knob_word_path(name))
     except OSError:
         pass
 
 
 def read_word_file(name):
-    """(present, word) of a knob file - the snapshot Revert restores."""
+    """(present, word) of a knob's backing file - the snapshot Revert restores
+    (the pin's pre-open state when the knob is pinned)."""
     try:
-        with open(config_word_path(name), encoding="utf-8") as f:
+        with open(knob_word_path(name), encoding="utf-8") as f:
             return True, f.read().strip()
     except OSError:
         return False, ""
@@ -881,10 +975,11 @@ PANELS = {
                  "glow-power", "glow-size"),
         "rows": [
             {"h": 0.15, "controls": [
-                {"kind": "label", "id": "title", "w": 0.22, "dyn": "title"},
+                {"kind": "pin", "id": "pin", "w": 0.07},
+                {"kind": "label", "id": "title", "w": 0.19, "dyn": "title"},
                 {"kind": "button", "id": "revert", "w": 0.22, "label": "Revert"},
-                {"kind": "button", "id": "gradient", "w": 0.28, "label": "Gradient"},
-                {"kind": "button", "id": "done", "w": 0.28, "label": "Done", "accent": True},
+                {"kind": "button", "id": "gradient", "w": 0.26, "label": "Gradient"},
+                {"kind": "button", "id": "done", "w": 0.26, "label": "Done", "accent": True},
             ]},
             {"h": 0.30, "controls": [
                 {"kind": "step", "id": "theme-prev", "w": 0.14, "label": "<"},
@@ -944,9 +1039,10 @@ PANELS = {
         "undo": ("grad-orient", "grad-angle", "grad-origin", "grad-blend", "grad-flip", "grad-invert"),
         "rows": [
             {"h": 0.15, "controls": [
-                {"kind": "label", "id": "title", "w": 0.26, "dyn": "gtitle"},
-                {"kind": "button", "id": "back", "w": 0.24, "label": "Back"},
-                {"kind": "button", "id": "revert", "w": 0.25, "label": "Revert"},
+                {"kind": "pin", "id": "pin", "w": 0.07},
+                {"kind": "label", "id": "title", "w": 0.21, "dyn": "gtitle"},
+                {"kind": "button", "id": "back", "w": 0.23, "label": "Back"},
+                {"kind": "button", "id": "revert", "w": 0.24, "label": "Revert"},
                 {"kind": "button", "id": "done", "w": 0.25, "label": "Done", "accent": True},
             ]},
             {"h": 0.28, "controls": [
@@ -959,9 +1055,11 @@ PANELS = {
                 {"kind": "toggle", "id": "invert", "w": 0.24, "dyn": "invert"},
             ]},
             {"h": 0.29, "controls": [
-                {"kind": "joy", "id": "rotate", "w": 0.27, "label": ""},
-                {"kind": "joy", "id": "origin", "w": 0.27, "label": ""},
-                {"kind": "label", "id": "readout", "w": 0.46, "dyn": "readout"},
+                {"kind": "joy", "id": "rotate", "w": 0.24, "label": ""},
+                {"kind": "pin", "id": "rotate-pin", "w": 0.06},
+                {"kind": "joy", "id": "origin", "w": 0.24, "label": ""},
+                {"kind": "pin", "id": "origin-pin", "w": 0.06},
+                {"kind": "label", "id": "readout", "w": 0.40, "dyn": "readout"},
             ]},
         ],
     },
@@ -982,6 +1080,7 @@ class App(Gtk.ApplicationWindow):
         self.mfrac = [0.0, 0.0]            # fractional pointer motion from a pack's look stick
         self.stick_origin = {}
         self.touch = {}                    # sequence -> pressed item
+        self.touch_t = {}                   # sequence -> press time: a long hold pins (2026-12-11)
         self.mouse_owner = {}              # stateful bar control (lclick/rclick/hover) -> touch sequence holding it
         self.hover = False                 # bar hover held: touchpad moves the pointer without buttons
         self.hover_timer = None
@@ -1521,7 +1620,7 @@ class App(Gtk.ApplicationWindow):
                     rrect(cr, x + 4.0, y + 4.0, max(2.0, iw - 8), max(2.0, ih - 8),
                           max(2, min(8, iw / 4, ih / 4) - 2.5))
             if fill:
-                if (st.wave == "flow" and st.filled and kind in ("key", "pkey", "pbtn", "dir", "win")
+                if (st.flow_on and st.filled and kind in ("key", "pkey", "pbtn", "dir", "win")
                         and not down and not (mask_has(st.fill_mask, "gradient")
                                               or mask_has(st.font_mask, "gradient"))):
                     # Type IV's gradient form: one biphasic Cornsweet-like unit
@@ -1543,7 +1642,7 @@ class App(Gtk.ApplicationWindow):
                     self.paint_grad(cr, x + 4.0, y + 4.0, max(2.0, iw - 8), max(2.0, ih - 8),
                                    fill, st.flow_phase(x, y), st.grad_ox, st.grad_oy)
                     cr.restore()
-                elif st.wave == "flow" and st.filled and kind in ("key", "pkey", "pbtn", "dir", "win") and not down:
+                elif st.flow_on and st.filled and kind in ("key", "pkey", "pbtn", "dir", "win") and not down:
                     # a mask names the gradient layer: the face reverts to the
                     # flat fill now, and the flow is deferred to masked_flow_paint()
                     # (after the ink boxes are collected) - the parity rule: the
@@ -1763,9 +1862,28 @@ class App(Gtk.ApplicationWindow):
             kind = c.get("kind", "button")
             down = any(v[:3] == it[:3] for v in self.touch.values())
             if kind == "label":
+                if cid == "readout" and "  " in lab:
+                    # two lines: the angle and the origin each get their own,
+                    # so the worst-case values never crowd the cell (the
+                    # one-line form grazed the portrait floor, 2026-12-11)
+                    l1, l2 = lab.split("  ", 1)
+                    for j, part in enumerate((l1, l2)):
+                        _, ext = fit_font(part, min(16, ih * 0.36), 12, iw - 10)
+                        cr.move_to(x + (iw - ext.width) / 2 - ext.x_bearing,
+                                   y + ih * (0.40 if j == 0 else 0.74) - (ext.height + ext.y_bearing))
+                        cr.show_text(part)
+                    continue
                 _, ext = fit_font(lab, min(19, ih * 0.52), 13, iw - 10)
+                # a stepper's value label reads the pin blue when its knob is
+                # pinned (the cluster reads as one pinned control)
+                vk = {"noise-v": "noise", "erosion-v": "erosion",
+                      "power-v": "glow-power", "size-v": "glow-size"}.get(cid)
+                if vk and knob_pinned(vk):
+                    cr.set_source_rgb(*PIN_BLUE)
                 cr.move_to(x + (iw - ext.width) / 2 - ext.x_bearing, y + (ih - ext.height) / 2 - ext.y_bearing)
                 cr.show_text(lab)
+                if vk and knob_pinned(vk):
+                    cr.set_source_rgb(0.92, 0.93, 0.95)   # restore the pane's neutral ink
                 continue
             if kind == "preview":
                 rrect(cr, x, y, iw, ih, 10)
@@ -1787,12 +1905,19 @@ class App(Gtk.ApplicationWindow):
                 # The Gradient pane's joysticks.  'rotate': the nub sits AT
                 # the live angle (0 deg right, 90 up).  'origin': the nub IS
                 # the offset vector, centre = recentred.  Orange ring = an
-                # env override owns that joystick (its drag is inert).
+                # env override owns that joystick (its drag is inert); the
+                # pin blue = the knob is pinned to this theme (2026-12-11).
                 st = self.st
                 R = max(6.0, min(iw, ih) * 0.5 - 6)
                 cx, cy = x + iw / 2, y + ih / 2
                 envk = "gradangle" if cid == "rotate" else "gradorigin"
-                ring = (0.95, 0.55, 0.10) if env_override(envk) else (0.55, 0.57, 0.65)
+                pinned = knob_pinned(PIN_KNOBS.get(cid, ""))
+                if env_override(envk):
+                    ring = (0.95, 0.55, 0.10)
+                elif pinned:
+                    ring = PIN_BLUE
+                else:
+                    ring = (0.55, 0.57, 0.65)
                 cr.set_source_rgb(*ring); cr.set_line_width(2)
                 cr.new_path(); cr.arc(cx, cy, R, 0, 2 * math.pi); cr.stroke()
                 cr.set_source_rgb(0.25, 0.28, 0.33); cr.set_line_width(1)
@@ -1803,8 +1928,29 @@ class App(Gtk.ApplicationWindow):
                 else:
                     nx = cx + (st.grad_ox / 0.5) * R * 0.72
                     ny = cy + (st.grad_oy / 0.5) * R * 0.72
-                cr.set_source_rgb(*( (0.25, 0.55, 0.95) if down else (0.92, 0.93, 0.95) ))
+                cr.set_source_rgb(*((0.25, 0.55, 0.95) if down else
+                                    (PIN_BLUE if pinned else (0.92, 0.93, 0.95))))
                 cr.new_path(); cr.arc(nx, ny, max(5.0, R * 0.22), 0, 2 * math.pi); cr.fill()
+                continue
+            if kind == "pin":
+                # The pin glyphs (request 2026-12-11).  The pane-corner legend:
+                # lit when at least one knob is pinned for this theme - the
+                # blue colouration it sits beside means 'pinned to this theme'.
+                # Beside each joystick: that knob's own pin, a tap toggles it.
+                # A long press on the legend flips the whole theme in or out
+                # of the shared state.
+                if cid == "pin":
+                    lit = any(knob_pinned(k) for k in PINNABLE)
+                else:
+                    lit = knob_pinned(PIN_KNOBS.get(cid, ""))
+                col = PIN_BLUE if lit else (0.30, 0.32, 0.38)
+                cx, cy = x + iw / 2, y + ih / 2
+                hr = min(iw, ih) * 0.17
+                cr.set_source_rgb(*col)
+                cr.new_path(); cr.arc(cx, cy - ih * 0.14, hr, 0, 2 * math.pi); cr.fill()   # the head
+                cr.set_line_width(max(1.5, hr * 0.45))
+                cr.new_path(); cr.move_to(cx, cy - ih * 0.14 + hr * 0.7)
+                cr.line_to(cx, cy + ih * 0.24); cr.stroke()                                 # the needle
                 continue
             on = (kind == "toggle" and
                   ((cid == "bar" and self.st.bar_theme)
@@ -1816,9 +1962,17 @@ class App(Gtk.ApplicationWindow):
                    or (cid == "invert" and self.st.grad_invert)))
             rrect(cr, x, y, iw, ih, 10)
             if down: cr.set_source_rgb(0.25, 0.55, 0.95); cr.fill_preserve()
-            cr.set_source_rgb(*((0.95, 0.55, 0.10) if (on or c.get("accent")) else (0.55, 0.57, 0.65)))
+            # a pinned knob's control reads the pin blue - stroke and label
+            # both (request 2026-12-11: 'make the pinned settings button
+            # stroke and font / glyph blue')
+            pk = PIN_KNOBS.get(cid)
+            pinned = knob_pinned(pk) if pk else False
+            if pinned:
+                cr.set_source_rgb(*PIN_BLUE)
+            else:
+                cr.set_source_rgb(*((0.95, 0.55, 0.10) if (on or c.get("accent")) else (0.55, 0.57, 0.65)))
             cr.set_line_width(2); cr.stroke()
-            cr.set_source_rgb(0.92, 0.93, 0.95)
+            cr.set_source_rgb(*(PIN_BLUE if pinned else (0.92, 0.93, 0.95)))
             _, ext = fit_font(lab, min(18, ih * 0.46), 12, iw - 10)
             cr.move_to(x + (iw - ext.width) / 2 - ext.x_bearing, y + (ih - ext.height) / 2 - ext.y_bearing)
             cr.show_text(lab)
@@ -1970,7 +2124,7 @@ class App(Gtk.ApplicationWindow):
                     lc = st.c_accent if st.red_labels else CHROMO_ICE
             elif down:
                 fill = (0.25, 0.55, 0.95)
-            if st.wave == "flow" and cls == "letter":    # the gradient form preview
+            if st.flow_on and cls == "letter":    # the gradient form preview
                 cr.save()
                 rrect(cr, kx + 2, y + 1, max(2.0, kw - 4), max(2.0, kh - 4), min(5, kw / 5))
                 cr.clip()
@@ -2447,6 +2601,7 @@ class App(Gtk.ApplicationWindow):
                     r = STICK_R * h0
                 self.stick_origin[it[1]] = (fx, fy, r)
             self.touch[seq] = it; self.press(it)
+            self.touch_t[seq] = time.monotonic()   # a long hold = a pane pin (2026-12-11)
             if it[0] in ("stickzone", "dpad", "pstick", "pzone"): self.drag(it, *self.to_frame(px, py))
             elif it[0] == "panel" and it[1][0] == "gradient" and it[1][1] in ("rotate", "origin"):
                 self.drag(it, *self.to_frame(px, py))
@@ -2459,7 +2614,9 @@ class App(Gtk.ApplicationWindow):
         self.drag(it, *self.to_frame(px, py)); return True
     def t_end(self, seq):
         it = self.touch.pop(seq, None)
+        hold = time.monotonic() - self.touch_t.pop(seq, time.monotonic())
         if it:
+            self.last_hold = hold           # a pane long press routes to the pin (2026-12-11)
             if it[0] == "bar" and it[1] in BAR_STATEFUL:
                 # Only the owner may release it. An ignored ghost sequence must
                 # not end the control held by the real finger.
@@ -2664,6 +2821,54 @@ class App(Gtk.ApplicationWindow):
                 remove_word(name)
         self.st.apply(); self.area.queue_draw()
 
+    def panel_pin(self, pid, cid):
+        """The long-press pin (request 2026-12-11: 'a press and hold should set
+        the pin').  On a pane control: pin that knob to the active theme - the
+        live value is snapshotted into the theme's pin dir, so the look holds
+        and later edits stay local; a second long press unpins and the knob
+        follows the shared state again.  On the pin glyph itself: flip the
+        whole theme - ALL knobs snapshotted (the theme stops following the
+        shared state), or back to following it with the pin dir emptied."""
+        st = self.st
+        d = pin_dir(st.style)
+        if cid == "pin":
+            marker = os.path.join(d, PIN_ALL)
+            if os.path.exists(marker):
+                for knob in PINNABLE:            # back to the shared state, whole
+                    try:
+                        os.unlink(os.path.join(d, knob))
+                    except OSError:
+                        pass
+                try:
+                    os.unlink(marker)
+                except OSError:
+                    pass
+            else:
+                os.makedirs(d, exist_ok=True)
+                for knob in PINNABLE:            # snapshot every knob: the look holds
+                    with open(os.path.join(d, knob), "w") as f:
+                        f.write(knob_live_word(st, knob) + "\n")
+                with open(marker, "w") as f:
+                    f.write("1\n")
+            st.apply(); self.area.queue_draw()
+            return
+        knob = PIN_KNOBS.get(cid)
+        if not knob:
+            return                              # not a pinnable control: the hold is a no-op
+        path = os.path.join(d, knob)
+        if os.path.exists(path) and not os.path.exists(os.path.join(d, PIN_ALL)):
+            try:
+                os.unlink(path)                 # unpin: follow the shared state again
+            except OSError:
+                pass
+        else:
+            # pin (hold the current look); under the ALL marker this refreshes
+            # the snapshot instead of unlinking into a half-state
+            os.makedirs(d, exist_ok=True)
+            with open(path, "w") as f:
+                f.write(knob_live_word(st, knob) + "\n")
+        st.apply(); self.area.queue_draw()
+
     def panel_items(self, w, h0):
         """The open panel's controls as hit items.  Legacy single-row specs
         (the exit confirm) keep the old layout exactly: buttons bw wide with
@@ -2702,9 +2907,17 @@ class App(Gtk.ApplicationWindow):
         return out
 
     def panel_release(self, pid, cid):
-        """A panel control was tapped.  Exit: Switch runs the same clean Exit
-        path as before, Settings opens the Appearance pane, anything else
+        """A panel control was tapped.  A LONG press (>= 0.55s) is the pin
+        gesture instead (request 2026-12-11): the knob the control edits is
+        pinned to the active theme - or, on the pin glyph, the whole theme
+        flips in or out of the shared state.  Exit: Switch runs the same clean
+        Exit path as before, Settings opens the Appearance pane, anything else
         closes.  The Appearance pane dispatches to appearance_release()."""
+        hold = getattr(self, "last_hold", 0.0)
+        self.last_hold = 0.0
+        if hold >= 0.55:
+            self.panel_pin(pid, cid)
+            return
         if pid == "exit":
             if cid == "settings":
                 self.open_panel("appearance")     # replaces the panel; its timer is dropped
@@ -2862,7 +3075,24 @@ class App(Gtk.ApplicationWindow):
         override badges the knob and blocks its write; the theme preview
         cell is not a stepper here, so its tap is a no-op."""
         st = self.st
-        if cid == "done":
+        if cid in ("rotate-pin", "origin-pin"):
+            # the joysticks' pin glyphs (request 2026-12-11: 'joysticks for
+            # angle and origin need a pin icon / glyph toggle'): a tap pins or
+            # unpins that joystick's knob for the active theme
+            knob = PIN_KNOBS[cid]
+            d = pin_dir(st.style)
+            path = os.path.join(d, knob)
+            if os.path.exists(path) and not os.path.exists(os.path.join(d, PIN_ALL)):
+                try:
+                    os.unlink(path)
+                except OSError:
+                    pass
+            else:
+                os.makedirs(d, exist_ok=True)
+                with open(path, "w") as f:
+                    f.write(knob_live_word(st, knob) + "\n")
+            st.apply(); self.area.queue_draw()
+        elif cid == "done":
             self.close_panel()
         elif cid == "back":
             self.open_panel("appearance")    # return to the parent pane, edits kept (auto-accept)
@@ -2881,7 +3111,11 @@ class App(Gtk.ApplicationWindow):
         elif cid == "orient":
             if env_override("gradorient"):
                 return
-            order = ("tide", "horizontal", "vertical")
+            # tide -> horizontal -> vertical -> off -> tide: 'off' is the
+            # gradient switch (request 2026-12-11: 'all themes should be able
+            # to have gradients enabled and disabled') - every non-flow theme
+            # starts there, so the engine waits for this tap
+            order = ("tide", "horizontal", "vertical", "off")
             w = order[(order.index(st.grad_orient) + 1) % len(order)] if st.grad_orient in order else "tide"
             write_word("grad-orient", w)
             if w in ("horizontal", "vertical"):

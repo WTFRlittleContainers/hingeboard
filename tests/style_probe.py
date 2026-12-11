@@ -56,6 +56,7 @@ def render(label, chromo, red_labels, filled, glow_noise, rgb, noise):
     st.fill_mask = "off"               # ...and the fill mask
     st.font_mask = "off"               # ...and the font mask
     st.wave = 0                        # ...and the wave flag
+    st.flow_on = False                 # ...and the gradient switch (a new Style field: owned here too)
     st.grad_blend = "normal"           # ...and the blend/flip/invert (new Style fields must be owned here)
     st.grad_flip = False
     st.grad_invert = False
@@ -304,6 +305,7 @@ lkey = next(it for it in items if it[0] == "key" and len(it[2]) == 1
             and it[2].isalpha() and it[2].islower())
 st.chromo, st.red_labels, st.filled = True, True, True
 st.raised, st.wave, st.glow_noise = False, "flow", True
+st.flow_on = True                        # the switch is on for the red tide (owned)
 st.noise = st.erosion = 0
 st.font_mask = st.fill_mask = "off"
 st.glow_power, st.glow_size = 1.0, 1.0
@@ -345,6 +347,7 @@ st.rgb = (1.0, 0.02, 0.0)
 st.c_base, st.c_base_dim = ns["CHROMO_BLUE"], ns["CHROMO_BLUE_DIM"]
 st.c_accent, st.c_accent_dim = ns["CHROMO_RED"], ns["CHROMO_RED_DIM"]
 st.wave = 0
+st.flow_on = False
 app.touch = {"glow": key}
 
 # restore the probe's convention for the sections below: the outline-theme
@@ -424,6 +427,7 @@ app.touch = {"glow": key}
 # black, dark, base, light - so the light-to-black junction repeats at
 # every key's left edge and the board appears to wave when not fixated.
 st.wave = 1
+st.flow_on = False                  # the steps are chromo-wave's own preset, not the flow
 st.style, st.chromo, st.red_labels, st.filled = "chromo-wave", True, True, True
 st.raised, st.glow_noise, st.rgb = False, True, (1.0, 0.02, 0.0)
 st.noise, st.erosion, st.bar_theme = 0, 0, True
@@ -466,6 +470,7 @@ app.touch = {"glow": key}
 # profile directly on a scratch surface, then prove the branch fires
 # end-to-end against the same board with flat fills.
 st.wave = "flow"
+st.flow_on = True                   # the switch is on (owned - the sections below inherit)
 st.style, st.chromo, st.red_labels, st.filled = "chromo-tide", True, True, True
 st.raised, st.glow_noise, st.rgb = False, True, (1.0, 0.02, 0.0)
 st.noise, st.erosion, st.bar_theme = 0, 0, True
@@ -489,7 +494,7 @@ assert _prof[2] > _prof[1] + 10, _prof  # the trough dips below the dark plateau
 assert _prof[0] > _prof[2] + 60, _prof   # light >> dark plateaus
 assert _prof[1] < 45, _prof              # the overshoot below the dark plateau (~L21)
 
-st.wave = 0                             # the identical board, flat fills
+st.flow_on = False                     # the identical board, flat fills (the switch, not the wave flag)
 fdata, fstride = render_surface("off", "off")
 _x0, _y0, _w, _h = int(qk[3]), int(qk[4]), int(qk[5]), int(qk[6])
 _diff = 0
@@ -501,6 +506,7 @@ for _yy in range(_y0 + 4, _y0 + _h - 4, 2):
             _diff += 1
 print("tide vs flat q-face pixels differing:", _diff)
 assert _diff > (_w - 8) * (_h - 8) / 4 * 0.10, _diff    # the gradient landed
+st.flow_on = True                      # the knob sections below render the flow
 
 # ---- gradient knobs: the Gradient pane's joysticks + orientation -------
 # Defaults (tide, 0, centred) are what the tide section above pinned - the
@@ -610,6 +616,7 @@ st.font_mask, st.fill_mask = "off", "off"
 st.grad_orient, st.grad_angle = "tide", 0.0
 st.grad_ox, st.grad_oy = 0.0, 0.0
 st.wave = "flow"
+st.flow_on = True                   # the switch is on (owned - the sections below inherit)
 
 # ---- gradient blend: how the layer composites over the base fill (3.7) ----
 # 'normal' replaces the base (pinned above, byte-identical); multiply /
@@ -706,6 +713,7 @@ st.grad_invert = False
 st.grad_blend = "normal"
 st.grad_orient, st.grad_angle = "tide", 0.0
 st.wave = "flow"
+st.flow_on = True                   # the switch is on (owned - the sections below inherit)
 
 # Style.apply() rules, sandboxed away from this host's config files: env wins,
 # a chromo theme defaults to Noise 0.6, a non-chromo theme to 0, explicit wins,
