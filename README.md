@@ -193,6 +193,8 @@ Environment variables for `hingeboard` (defaults are the Surface Duo's):
 | `HINGEBOARD_GRAD_BLEND` | `normal` | how the gradient composites over the flat base fill: `normal` (replaces), `multiply`, `overlay`, `screen`, `hue`, `hsl` (the HSL luminosity transfer), `hardmix`, `pinlight` (the last two per-pixel — cairo has no operator for them) |
 | `HINGEBOARD_GRAD_FLIP` | off | mirror every gradient unit: the ramp's polarity reverses ("dark to light" ↔ "light to dark"); not a blend mode |
 | `HINGEBOARD_GRAD_INVERT` | off | invert the gradient's own colours: every stop becomes its per-channel complement (the blue tide turns amber/yellow); the base fill and blend modes untouched — not a blend mode |
+| `HINGEBOARD_GLOW_POWER` | 1.0 | the pressed-key backlight's intensity, a multiplier on the glow presets' alphas: 0 (or `off`) kills the bleed entirely, 2.0 doubles it; the Appearance pane's Glow stepper |
+| `HINGEBOARD_GLOW_SIZE` | 1.0 | the pressed-key backlight's reach, a multiplier on the glow presets' spans: 0.5 hugs the key, 2.5 washes the neighbourhood; the Appearance pane's Size stepper |
 | `HINGEBOARD_NOISE` | `0.6*` | fine Noise cell px: 0.1–2; 0/off; *default 0.6 on chromo themes, 0 on every other theme |
 | `HINGEBOARD_EROSION` | `0` | the second dither layer's cell px: 0.5–8; 0/off — with Noise (0.1–2) these are two free layers, not a fine/coarse split |
 | `HINGEBOARD_BAR_THEME` | `1` | top bar follows the theme's colour and dither; `0`/`off`/`plain` keeps it neutral and dither-free |
@@ -242,7 +244,12 @@ key and a wide (space-like) face, each rendered exactly as the board renders it 
 gradient affects, and nothing it does not (no pressed cell, no dither). The Appearance pane's preview,
 in turn, renders the full theme *including* both dither layers — Noise and Erosion live through the
 steppers, with the same fill/font mask parity the board applies (request 2026-12-10: "the
-appearance preview does not show noise or erosion show both").
+appearance preview does not show noise or erosion show both") — and the pressed cell's backlight
+bleed, live through the pane's Glow and Size steppers (request 2026-12-10: "expose the backlight
+glow around pressed keys to settings. the user should be able to control intensity and size").
+Both knobs are multipliers on the glow presets' constants — `glow-power` 0–2 (0 writes the explicit
+word `off` and kills the bleed), `glow-size` 0.5–2.5 — so the defaults reproduce the landed look
+byte-identically; the Noise and Erosion steppers share their row, Glow and Size the next.
 `HINGEBOARD_NOISE` is the sane fine grain
 (0.1–2, default 0.6 for chromo themes and 0 otherwise, the random cells stay irregular); `HINGEBOARD_EROSION` is the second dither layer (0.5–8); 0 is off.
 The two are independent knobs: both may be active at once and their black cells union into one texture. `HINGEBOARD_FONT_MASK`

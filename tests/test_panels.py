@@ -191,7 +191,8 @@ class AppearancePaneTests(unittest.TestCase):
         cls.s, cls.app, cls.ns = s, s.app, s.ns
         cls.old = {k: os.environ.get(k) for k in
                    ("HOME", "HINGEBOARD_GLOW", "HINGEBOARD_NOISE", "HINGEBOARD_EROSION",
-                    "HINGEBOARD_BAR_THEME", "HINGEBOARD_FONT_MASK")}
+                    "HINGEBOARD_BAR_THEME", "HINGEBOARD_FONT_MASK",
+                    "HINGEBOARD_GLOW_POWER", "HINGEBOARD_GLOW_SIZE")}
         import tempfile
         cls.home = tempfile.mkdtemp(prefix="hb-appear-")
         os.environ["HOME"] = cls.home
@@ -214,7 +215,8 @@ class AppearancePaneTests(unittest.TestCase):
         self.app.panel = None
         self.app.panel_timer = None
         self.cfg = os.path.join(self.home, ".config", "hingeboard")
-        for f in ("glow", "noise", "erosion", "bar-theme", "font-mask", "fill-mask"):
+        for f in ("glow", "noise", "erosion", "bar-theme", "font-mask", "fill-mask",
+                  "glow-power", "glow-size"):
             try:
                 os.unlink(os.path.join(self.cfg, f))
             except OSError:
@@ -431,6 +433,126 @@ class AppearancePaneTests(unittest.TestCase):
         finally:
             self.ns["ROT"] = old_rot
             self.app.area.w, self.app.area.h = old_size
+
+    def test_appearance_preview_shows_the_dither(self):
+        """The Appearance preview renders the Noise and Erosion layers with
+        the board's fill/font parity (request 2026-12-10: 'the appearance
+        preview does not show noise or erosion show both')."""
+        import cairo
+        st = self.app.st
+        st.style, st.chromo, st.red_labels, st.filled = "chromo-filled", True, True, True
+        st.raised, st.glow_noise, st.rgb, st.wave = False, True, (1.0, 0.02, 0.0), 0
+        st.noise, st.erosion, st.bar_theme = 1.0, 0, True
+        old_rot, self.ns["ROT"] = self.ns["ROT"], 0
+        old_size = (self.app.area.w, self.app.area.h)
+        self.app.area.w, self.app.area.h = 654, 245
+        try:
+            self.app.open_panel("appearance")
+
+            def black_in_first_cell():
+                surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 654, 245)
+                self.app.draw(self.app.area, cairo.Context(surf), 654, 245)
+                surf.flush()
+                data, stride = bytes(surf.get_data()), surf.get_stride()
+                prev = next(it for it in self.app.items() if it[1] == ("appearance", "theme"))
+                px0, py0, pw, ph = int(prev[3]) + 5, int(prev[4]) + 5, int(prev[5]) - 10, int(prev[6]) - 22
+                # a label-free strip at the q cell's left edge: black there is
+                # the dither's cells (the chromo base is pure blue)
+                black = 0
+                for yy in range(py0 + 4, py0 + ph - 4):
+                    for xx in range(px0 + 4, px0 + int(pw / 4 * 0.2)):
+                        i = yy * stride + xx * 4
+                        if data[i] == 0 and data[i + 1] == 0 and data[i + 2] == 0:
+                            black += 1
+                return black
+
+            self.assertGreater(black_in_first_cell(), 10, "noise 1.0 but the preview stays clean")
+            st.noise = 0
+            self.assertEqual(black_in_first_cell(), 0, "the strip should return to pure blue")
+            st.erosion, st.fill_mask = 1.0, "erosion"    # the fill mask: cells minus the ink carve
+            self.assertEqual(black_in_first_cell(), 0, "a masked layer must not show outside the ink")
+        finally:
+            self.app.close_panel()
+            self.ns["ROT"] = old_rot
+            self.app.area.w, self.app.area.h = old_size
+            st.fill_mask = "off"
+
+    def test_glow_power_and_size_steppers(self):
+        """The pressed-key backlight's intensity and size (request
+        2026-12-10: 'expose the backlight glow around pressed keys to
+        settings. the user should be able to control intensity and size'):
+        Power walks glow-power (0 = the explicit word off), Size walks
+        glow-size, Revert restores pre-open absence, and the preview's
+        pressed cell shows the bleed live through the knobs."""
+        import cairo
+        st = self.app.st
+        st.glow_power, st.glow_size = 1.0, 1.0
+        self.app.open_panel("appearance")
+        self.release("power+")                    # 1.0 -> 1.1
+        self.assertEqual(self.word("glow-power"), "1.1")
+        self.assertAlmostEqual(st.glow_power, 1.1)
+        st.glow_power = 0.2
+        self.release("power-")                    # the ladder floor: an explicit off
+        self.assertEqual(self.word("glow-power"), "off")
+        self.assertEqual(st.glow_power, 0)
+        self.release("size+")                      # 1.0 -> 1.25
+        self.assertEqual(self.word("glow-size"), "1.25")
+        self.assertAlmostEqual(st.glow_size, 1.25)
+        self.release("size-")                      # back to 1.0
+        self.assertAlmostEqual(st.glow_size, 1.0)
+        self.release("revert")                      # pre-open absence restored
+        self.assertEqual(self.word("glow-power"), None)
+        self.assertEqual(self.word("glow-size"), None)
+        self.assertAlmostEqual(st.glow_power, 1.0)
+
+        # the preview shows the bleed around its pressed cell, live through
+        # the knobs.  No clean gap pixel exists between the sample's cells
+        # (both 1.5px edge strokes eat the 2px seam), so the pin is a
+        # render-diff: the sample box must change between power 2 and off
+        # (the smooth preset with the dither off - either would speckle).
+        old_rot, self.ns["ROT"] = self.ns["ROT"], 0
+        old_size = (self.app.area.w, self.app.area.h)
+        self.app.area.w, self.app.area.h = 654, 245
+        st.noise, st.glow_noise = 0, False
+        try:
+            def render_bytes():
+                surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 654, 245)
+                self.app.draw(self.app.area, cairo.Context(surf), 654, 245)
+                surf.flush()
+                prev = next(it for it in self.app.items() if it[1] == ("appearance", "theme"))
+                x0, y0 = int(prev[3]) + 4, int(prev[4]) + 4
+                w0, h0 = int(prev[5]) - 8, int(prev[6]) - 24
+                return bytes(surf.get_data()), surf.get_stride(), x0, y0, w0, h0
+
+            st.glow_power = 2.0
+            lit, stride, x0, y0, w0, h0 = render_bytes()
+            st.glow_power = 0
+            dark = render_bytes()[0]
+            diff = sum(1 for yy in range(y0, y0 + h0) for xx in range(x0, x0 + w0)
+                       if lit[yy * stride + xx * 4:yy * stride + xx * 4 + 3]
+                       != dark[yy * stride + xx * 4:yy * stride + xx * 4 + 3])
+            self.assertGreater(diff, 5, "the preview must show the pressed cell's bleed")
+        finally:
+            self.ns["ROT"] = old_rot
+            self.app.area.w, self.app.area.h = old_size
+            self.app.close_panel()
+
+    def test_env_owns_the_glow_knobs(self):
+        """HINGEBOARD_GLOW_POWER badges Power and blocks its write; Size
+        stays free until its own env appears."""
+        st = self.app.st
+        os.environ["HINGEBOARD_GLOW_POWER"] = "0.4"
+        try:
+            st.glow_power, st.glow_size = 1.0, 1.0
+            self.app.open_panel("appearance")
+            self.assertEqual(self.app.panel_text("power"), "(env override)")
+            self.release("power-")                 # inert: the env owns the knob
+            self.assertEqual(self.word("glow-power"), None)
+            self.release("size+")
+            self.assertEqual(self.word("glow-size"), "1.25")
+        finally:
+            del os.environ["HINGEBOARD_GLOW_POWER"]
+            self.app.close_panel()
 
 
 class GradientPaneTests(unittest.TestCase):
@@ -652,49 +774,6 @@ class GradientPaneTests(unittest.TestCase):
             self.ns["ROT"] = old_rot
             self.app.area.w, self.app.area.h = old_size
             st.font_mask, st.fill_mask = "off", "off"
-
-    def test_appearance_preview_shows_the_dither(self):
-        """The Appearance preview renders the Noise and Erosion layers with
-        the board's fill/font parity (request 2026-12-10: 'the appearance
-        preview does not show noise or erosion show both')."""
-        import cairo
-        st = self.app.st
-        st.style, st.chromo, st.red_labels, st.filled = "chromo-filled", True, True, True
-        st.raised, st.glow_noise, st.rgb, st.wave = False, True, (1.0, 0.02, 0.0), 0
-        st.noise, st.erosion, st.bar_theme = 1.0, 0, True
-        old_rot, self.ns["ROT"] = self.ns["ROT"], 0
-        old_size = (self.app.area.w, self.app.area.h)
-        self.app.area.w, self.app.area.h = 654, 245
-        try:
-            self.app.open_panel("appearance")
-
-            def black_in_first_cell():
-                surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 654, 245)
-                self.app.draw(self.app.area, cairo.Context(surf), 654, 245)
-                surf.flush()
-                data, stride = bytes(surf.get_data()), surf.get_stride()
-                prev = next(it for it in self.app.items() if it[1] == ("appearance", "theme"))
-                px0, py0, pw, ph = int(prev[3]) + 5, int(prev[4]) + 5, int(prev[5]) - 10, int(prev[6]) - 22
-                # a label-free strip at the q cell's left edge: black there is
-                # the dither's cells (the chromo base is pure blue)
-                black = 0
-                for yy in range(py0 + 4, py0 + ph - 4):
-                    for xx in range(px0 + 4, px0 + int(pw / 4 * 0.2)):
-                        i = yy * stride + xx * 4
-                        if data[i] == 0 and data[i + 1] == 0 and data[i + 2] == 0:
-                            black += 1
-                return black
-
-            self.assertGreater(black_in_first_cell(), 10, "noise 1.0 but the preview stays clean")
-            st.noise = 0
-            self.assertEqual(black_in_first_cell(), 0, "the strip should return to pure blue")
-            st.erosion, st.fill_mask = 1.0, "erosion"    # the fill mask: cells minus the ink carve
-            self.assertEqual(black_in_first_cell(), 0, "a masked layer must not show outside the ink")
-        finally:
-            self.app.close_panel()
-            self.ns["ROT"] = old_rot
-            self.app.area.w, self.app.area.h = old_size
-            st.fill_mask = "off"
 
     def test_flow_phase_modes(self):
         """tide steps diagonally with position; horizontal/vertical hold

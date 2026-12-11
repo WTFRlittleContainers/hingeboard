@@ -31,6 +31,7 @@ items = app.items()
 key = next(it for it in items if it[0] == "key" and it[1] == K.KEY_SPACE)
 row = [it for it in items if it[0] == "key" and abs(it[4] - key[4]) < 2 and it[3] > key[3] + key[5]]
 nbr = min(row, key=lambda it: it[3])
+tkey = min((it for it in items if it[0] == "key"), key=lambda it: it[4])   # the top row: dead gap above
 
 # (label, chromo, red_labels, filled, glow_noise, rgb, noise) -- the same variants
 # the glow/erosion probes rendered, now assigned through the Style object.
@@ -58,6 +59,7 @@ def render(label, chromo, red_labels, filled, glow_noise, rgb, noise):
     st.grad_blend = "normal"           # ...and the blend/flip/invert (new Style fields must be owned here)
     st.grad_flip = False
     st.grad_invert = False
+    st.glow_power, st.glow_size = 1.0, 1.0   # ...and the pressed-glow knobs (same reason)
     app.latched = {K.KEY_LEFTSHIFT, K.KEY_LEFTCTRL, K.KEY_LEFTALT} if filled else set()
     app.caps = filled
     app.touch = {"glow": key}
@@ -189,6 +191,55 @@ n_on = sum(1 for y in pys for x in xs if strict_black(pclean, stride, x, y))
 print("fill mask: pressed face holes %d (off) vs %d (both)" % (n_off, n_on))
 assert n_off > 100, n_off
 assert n_on < 3, n_on
+
+# ---- the pressed-key backlight's two knobs (request 2026-12-10: "expose
+# the backlight glow around pressed keys to settings. the user should be
+# able to control intensity and size") - multipliers on the presets'
+# constants, so 1.0/1.0 is the landed look.  The smooth preset gives
+# deterministic pins: above the top-left key lies the bar-free dead gap,
+# pure black unless the bleed reaches into it.
+app.touch = {"glow": tkey}
+st.chromo, st.red_labels, st.filled = True, True, True
+st.glow_noise, st.rgb = False, (1.0, 0.02, 0.0)
+st.raised, st.wave = False, 0
+st.noise = st.erosion = 0
+st.font_mask = st.fill_mask = "off"
+st.glow_power, st.glow_size = 1.0, 1.0
+ty = int(tkey[4]); tcx = int(tkey[3] + tkey[5] / 2)
+
+
+def glow_col(y0, y1):
+    surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 720, 474)
+    app.draw(app.area, cairo.Context(surf), 720, 474)
+    surf.flush()
+    data, stride = bytes(surf.get_data()), surf.get_stride()
+    return sum(data[yy * stride + tcx * 4 + c] for yy in range(y0, y1) for c in (0, 1, 2))
+
+
+near = glow_col(ty - 3, ty - 1)          # the gap strip hugging the pressed face
+st.glow_power = 0
+p0 = glow_col(ty - 3, ty - 1)
+st.glow_power = 2.0
+p2 = glow_col(ty - 3, ty - 1)
+st.glow_power = 1.0
+st.glow_size = 0.5
+s05 = glow_col(ty - 40, ty - 10)         # the dead gap above: outside a half-size reach
+st.glow_size = 2.0
+s2 = glow_col(ty - 40, ty - 10)
+st.glow_size = 1.0
+print("glow: near %d, power0 %d, power2 %d; dead gap size0.5 %d, size2 %d"
+      % (near, p0, p2, s05, s2))
+assert near > 80, near                    # the bleed hugs the pressed face (measured 120: 2 rows of the 3.5px seam)
+assert p0 == 0, p0                        # power off: no bleed at all
+assert p2 > near * 1.5, (near, p2)        # the intensity scales the alpha
+assert s05 == 0, s05                      # half size: the reach no longer crosses the gap
+assert s2 > 1000, s2                      # double size: the dead gap floods
+# restore the probe's convention for the sections below: the outline-theme
+# fields render_surface inherits (filled=False), the chromo grain preset,
+# and the pressed spacebar (this section borrowed all three)
+st.glow_noise = True
+st.filled = False
+app.touch = {"glow": key}
 
 # the mode matrix: a pressed bar cell, Noise 1 + Erosion 3 both active
 hover = next(it for it in items if it[0] == "bar" and it[1] == "hover")

@@ -434,6 +434,50 @@ def erosion_choice():
         return 0
 
 
+def glow_power_choice():
+    """The pressed-key backlight's intensity, a multiplier on the presets'
+    constants (request 2026-12-10: 'expose the backlight glow around
+    pressed keys to settings. the user should be able to control intensity
+    and size'): HINGEBOARD_GLOW_POWER, then ~/.config/hingeboard/glow-power,
+    then 1.0 - the landed look.  'off'/'0' is an explicit user choice that
+    beats the default (the bleed vanishes entirely)."""
+    word = os.environ.get("HINGEBOARD_GLOW_POWER", "").strip()
+    if not word:
+        try:
+            with open(config_word_path("glow-power")) as f:
+                word = f.read().strip()
+        except OSError:
+            word = ""
+    if not word:
+        return 1.0                    # no file: the landed look, not off
+    if word in ("off", "0"):
+        return 0                     # an explicit user choice
+    try:
+        return min(2.0, max(0.1, float(word)))
+    except ValueError:
+        return 1.0
+
+
+def glow_size_choice():
+    """The pressed-key backlight's reach, a multiplier on the presets'
+    spans: HINGEBOARD_GLOW_SIZE, then ~/.config/hingeboard/glow-size, then
+    1.0.  Scales both presets' geometry (the radial's radii, the bands'
+    dmax), so 0.5 hugs the key and 2.5 washes the neighbourhood."""
+    word = os.environ.get("HINGEBOARD_GLOW_SIZE", "").strip()
+    if not word:
+        try:
+            with open(config_word_path("glow-size")) as f:
+                word = f.read().strip()
+        except OSError:
+            word = ""
+    if not word:
+        return 1.0
+    try:
+        return min(2.5, max(0.5, float(word)))
+    except ValueError:
+        return 1.0
+
+
 KEY_NOISE_DENSITY = 0.32
 _KEY_NOISE = {}                 # scale -> (pattern, surface): a live change never reuses a stale grain
 
@@ -518,7 +562,7 @@ class Style:
     __slots__ = ("style", "rgb", "glow_noise", "chromo", "red_labels",
                  "filled", "raised", "wave", "noise", "erosion", "bar_theme", "font_mask", "fill_mask",
                  "grad_orient", "grad_angle", "grad_ox", "grad_oy", "grad_blend", "grad_flip",
-                 "grad_invert")
+                 "grad_invert", "glow_power", "glow_size")
 
     def apply(self):
         """Re-read every choice with the same env-then-file order as startup."""
@@ -538,6 +582,8 @@ class Style:
         self.grad_blend = grad_blend_choice()
         self.grad_flip = grad_flip_choice()
         self.grad_invert = grad_invert_choice()
+        self.glow_power = glow_power_choice()
+        self.glow_size = glow_size_choice()
 
     def flow_phase(self, x, y):
         """The gradient axis angle (degrees) for a face whose cell sits at
@@ -643,7 +689,9 @@ ENV_FOR = {"glow": ("HINGEBOARD_GLOW",),
            "gradorigin": ("HINGEBOARD_GRAD_ORIGIN",),
            "gradblend": ("HINGEBOARD_GRAD_BLEND",),
            "gradflip": ("HINGEBOARD_GRAD_FLIP",),
-           "gradinvert": ("HINGEBOARD_GRAD_INVERT",)}
+           "gradinvert": ("HINGEBOARD_GRAD_INVERT",),
+           "glowpower": ("HINGEBOARD_GLOW_POWER",),
+           "glowsize": ("HINGEBOARD_GLOW_SIZE",)}
 
 
 def env_override(key):
@@ -659,6 +707,12 @@ def env_override(key):
 # fine/coarse split).
 APPEAR_NOISE = (0,) + tuple(i / 10 for i in range(1, 21))
 APPEAR_EROSION = (0, 0.5, 1, 1.5, 2, 2.5, 3, 4, 5, 6, 8)
+# The pressed-key backlight's two steppers (request 2026-12-10): both are
+# multipliers on the presets' measured constants, so 1.0/1.0 reproduces the
+# landed look byte-identically.  Power 0 is an explicit off (the word
+# "off", like Noise); size has no off - 0.5 hugs the key, 2.5 washes wide.
+GLOW_POWER = (0,) + tuple(i / 10 for i in range(2, 21))     # 0, 0.2 .. 2.0
+GLOW_SIZE = tuple(i / 4 for i in range(2, 11))              # 0.50 .. 2.50
 
 
 def _stepped(values, current, direction):
@@ -783,7 +837,8 @@ PANELS = {
         # the pane's "undo" names every knob file it can edit: open_panel
         # snapshots them, and Revert restores that snapshot (the flexible,
         # lightweight cancel - Done still closes with auto-accept)
-        "undo": ("glow", "noise", "erosion", "bar-theme", "font-mask", "fill-mask"),
+        "undo": ("glow", "noise", "erosion", "bar-theme", "font-mask", "fill-mask",
+                 "glow-power", "glow-size"),
         "rows": [
             {"h": 0.15, "controls": [
                 {"kind": "label", "id": "title", "w": 0.22, "dyn": "title"},
@@ -796,17 +851,28 @@ PANELS = {
                 {"kind": "preview", "id": "theme", "w": 0.72, "dyn": "theme"},
                 {"kind": "step", "id": "theme-next", "w": 0.14, "label": ">"},
             ]},
+            # two paired stepper rows (the pressed-glow round, 2026-12-10):
+            # Noise with Erosion, then the backlight's Power with its Size -
+            # five rows total, the same height budget as before.
             {"h": 0.15, "controls": [
-                {"kind": "label", "id": "noise-l", "w": 0.24, "dyn": "noise-l"},
-                {"kind": "step", "id": "noise-", "w": 0.14, "label": "-"},
-                {"kind": "label", "id": "noise-v", "w": 0.48, "dyn": "noise"},
-                {"kind": "step", "id": "noise+", "w": 0.14, "label": "+"},
+                {"kind": "label", "id": "noise-l", "w": 0.15, "dyn": "noise-l"},
+                {"kind": "step", "id": "noise-", "w": 0.10, "label": "-"},
+                {"kind": "label", "id": "noise-v", "w": 0.15, "dyn": "noise"},
+                {"kind": "step", "id": "noise+", "w": 0.10, "label": "+"},
+                {"kind": "label", "id": "erosion-l", "w": 0.15, "dyn": "erosion-l"},
+                {"kind": "step", "id": "erosion-", "w": 0.10, "label": "-"},
+                {"kind": "label", "id": "erosion-v", "w": 0.15, "dyn": "erosion"},
+                {"kind": "step", "id": "erosion+", "w": 0.10, "label": "+"},
             ]},
             {"h": 0.15, "controls": [
-                {"kind": "label", "id": "erosion-l", "w": 0.24, "dyn": "erosion-l"},
-                {"kind": "step", "id": "erosion-", "w": 0.14, "label": "-"},
-                {"kind": "label", "id": "erosion-v", "w": 0.48, "dyn": "erosion"},
-                {"kind": "step", "id": "erosion+", "w": 0.14, "label": "+"},
+                {"kind": "label", "id": "glow-l", "w": 0.15, "dyn": "glow-l"},
+                {"kind": "step", "id": "power-", "w": 0.10, "label": "-"},
+                {"kind": "label", "id": "power-v", "w": 0.15, "dyn": "power"},
+                {"kind": "step", "id": "power+", "w": 0.10, "label": "+"},
+                {"kind": "label", "id": "size-l", "w": 0.15, "dyn": "size-l"},
+                {"kind": "step", "id": "size-", "w": 0.10, "label": "-"},
+                {"kind": "label", "id": "size-v", "w": 0.15, "dyn": "size"},
+                {"kind": "step", "id": "size+", "w": 0.10, "label": "+"},
             ]},
             # the mask row is per-layer chips: one tap flips one layer in the
             # element's mask set (the old 4-state cycle could not name a
@@ -1771,6 +1837,17 @@ class App(Gtk.ApplicationWindow):
         Pixel-pinned against the real render in tests/test_panels.py."""
         st = self.st
         kh = max(2.0, h - 2)
+        # the pressed cell's backlight bleed, before the faces (the board's
+        # order: glows first, faces over them) - the pane governs the glow's
+        # power and size now, so the preview shows both live, clipped to the
+        # sample box so the pane chrome stays clean.  Power 0 kills it here
+        # exactly as on the board.
+        if st.glow_power > 0:
+            cr.save()
+            cr.rectangle(x - 1, y - 1, w + 2, h + 2)
+            cr.clip()
+            self.draw_glow(cr, x + 3 * (w / 4) + 1.0, y + 1, w / 4 - 2.0, kh - 2, "key")
+            cr.restore()
         cells_r, inks = [], []                # for the dither pass (the board's fills/font_rects)
         for i, (lab, cls) in enumerate((("q", "letter"), ("1", "other"), ("Shift", "mode"), ("G", "down"))):
             kx = x + i * (w / 4) + 1.0
@@ -1978,8 +2055,12 @@ class App(Gtk.ApplicationWindow):
     def draw_glow(self, cr, x, y, iw, ih, kind):
         """A soft cool-white backlight bleed behind a pressed key/button. The
         smooth preset is a scaled radial; the grain preset is concentric copies
-        of the key's own shape, so a wide key gets an even halo, not an ellipse."""
+        of the key's own shape, so a wide key gets an even halo, not an ellipse.
+        glow_power scales the alphas (0 kills the bleed), glow_size scales the
+        geometry - both multipliers, so 1.0/1.0 is the landed look."""
         st = self.st
+        if st.glow_power <= 0:
+            return
         if st.glow_noise:
             self.draw_glow_bands(cr, x, y, iw, ih, kind)
             return
@@ -1991,9 +2072,9 @@ class App(Gtk.ApplicationWindow):
         sx = max(1.0, iw / ih)
         if sx > 1.0:
             cr.scale(sx, 1.0)
-        g = cairo.RadialGradient(0, 0, half * 0.75, 0, 0, half * 2.1)
-        g.add_color_stop_rgba(0.0, *st.rgb, 0.62)
-        g.add_color_stop_rgba(0.45, *st.rgb, 0.38)
+        g = cairo.RadialGradient(0, 0, half * 0.75 * st.glow_size, 0, 0, half * 2.1 * st.glow_size)
+        g.add_color_stop_rgba(0.0, *st.rgb, min(1.0, 0.62 * st.glow_power))
+        g.add_color_stop_rgba(0.45, *st.rgb, min(1.0, 0.38 * st.glow_power))
         g.add_color_stop_rgba(1.0, *st.rgb, 0.0)
         cr.set_source(g)
         cr.paint()
@@ -2001,12 +2082,13 @@ class App(Gtk.ApplicationWindow):
 
     def draw_glow_bands(self, cr, x, y, iw, ih, kind):
         """Shape-following halo: 18 expanded copies of the key with a tapered
-        alpha, masked once by the tiled noise. Even on a spacebar, no stretch."""
+        alpha, masked once by the tiled noise. Even on a spacebar, no stretch.
+        dmax and the alpha coefficient carry the two glow knobs."""
         st = self.st
         half = min(iw, ih) / 2
         if half <= 2:
             return
-        dmax = half * 1.05
+        dmax = half * 1.05 * st.glow_size
         n = 18
         cx, cy = x + iw / 2, y + ih / 2
         cr.save()
@@ -2018,7 +2100,7 @@ class App(Gtk.ApplicationWindow):
             col = (st.rgb if d < min(1.8, dmax * 0.3) else CHROMO_BLUE) if st.chromo else st.rgb
             # i == n can round d/dmax a hair above 1; a negative base ** 1.5 is complex
             fade = max(0.0, 1.0 - d / dmax)
-            cr.set_source_rgba(*col, 0.11 * fade ** 1.5)
+            cr.set_source_rgba(*col, min(1.0, 0.11 * st.glow_power) * fade ** 1.5)
             if kind in ("pad", "dir", "pbtn"):
                 cr.arc(cx, cy, half - 1 + d, 0, 2 * math.pi)
             else:
@@ -2566,6 +2648,18 @@ class App(Gtk.ApplicationWindow):
             if env_override("erosion"):
                 return "(env override)"
             return "off" if not st.erosion else ("%g" % st.erosion)
+        if key == "glow-l":
+            return "Glow"
+        if key == "size-l":
+            return "Size"
+        if key == "power":
+            if env_override("glowpower"):
+                return "(env override)"
+            return "off" if not st.glow_power else ("%g" % st.glow_power)
+        if key == "size":
+            if env_override("glowsize"):
+                return "(env override)"
+            return "%g" % st.glow_size
         if key == "bar":
             base = "Bar: follow" if st.bar_theme else "Bar: plain"
             return base + "  [env]" if env_override("bar") else base
@@ -2631,6 +2725,23 @@ class App(Gtk.ApplicationWindow):
                 write_word("erosion", "%g" % v)
             else:
                 remove_word("erosion")
+            st.apply(); self.area.queue_draw()
+        elif cid in ("power-", "power+"):
+            # the pressed-key backlight's intensity (request 2026-12-10).
+            # Power 0 is an explicit off - the word "off", like Noise - so
+            # the file records the user's choice against the 1.0 default.
+            if env_override("glowpower"):
+                return
+            v = _stepped(GLOW_POWER, st.glow_power, -1 if cid == "power-" else 1)
+            write_word("glow-power", "off" if v == 0 else "%g" % v)
+            st.apply(); self.area.queue_draw()
+        elif cid in ("size-", "size+"):
+            # the backlight's reach: 0.5 hugs the key, 2.5 washes wide; no
+            # off state (a zero-size bleed is power's business)
+            if env_override("glowsize"):
+                return
+            v = _stepped(GLOW_SIZE, st.glow_size, -1 if cid == "size-" else 1)
+            write_word("glow-size", "%g" % v)
             st.apply(); self.area.queue_draw()
         elif cid == "bar":
             if env_override("bar"):
