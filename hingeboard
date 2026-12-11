@@ -1771,6 +1771,7 @@ class App(Gtk.ApplicationWindow):
         Pixel-pinned against the real render in tests/test_panels.py."""
         st = self.st
         kh = max(2.0, h - 2)
+        cells_r, inks = [], []                # for the dither pass (the board's fills/font_rects)
         for i, (lab, cls) in enumerate((("q", "letter"), ("1", "other"), ("Shift", "mode"), ("G", "down"))):
             kx = x + i * (w / 4) + 1.0
             kw = w / 4 - 2.0
@@ -1852,6 +1853,38 @@ class App(Gtk.ApplicationWindow):
                 cr.new_path(); cr.move_to(tx, ty); cr.text_path(lab)
                 cr.set_source_rgb(0, 0, 0); cr.set_line_width(2.5); cr.stroke()
             cr.move_to(tx, ty); cr.set_source_rgb(*lc); cr.show_text(lab)
+            cells_r.append((kx, y + 1, kw, kh - 2))
+            inks.append((tx + ext.x_bearing - 4, ty + ext.y_bearing - 4, ext.width + 8, ext.height + 8))
+
+        # The dither the board paints after Done, now in the preview too
+        # (request 2026-12-10: 'the appearance preview does not show noise
+        # or erosion show both') - both layers live through the steppers,
+        # with the same fill/font parity the board applies: the fill mask
+        # occludes cells minus the ink carve, the font mask closes the ink,
+        # both name it and the layer is gone.  The preview has no bar.
+        for scale, layer in ((st.noise, "noise"), (st.erosion, "erosion")):
+            if not scale:
+                continue
+            masked = mask_has(st.fill_mask, layer)
+            font_masked = mask_has(st.font_mask, layer)
+            cr.save()
+            if not masked and not font_masked:
+                cr.rectangle(x, y, w, h); cr.clip()
+            else:
+                cr.set_fill_rule(cairo.FILL_RULE_EVEN_ODD)
+                cr.rectangle(x, y, w, h)
+                if masked:
+                    for cx, cy, cw, ch in cells_r:
+                        cr.rectangle(cx, cy, cw, ch)
+                    for fx, fy, fw, fh in inks:
+                        cr.rectangle(fx, fy, fw, fh)   # carve the ink back out
+                if font_masked:
+                    for fx, fy, fw, fh in inks:
+                        cr.rectangle(fx, fy, fw, fh)
+                cr.clip()
+            cr.set_source(key_noise_pattern(scale))
+            cr.paint()
+            cr.restore()
 
     def paint_wave(self, cr, x, y, w, h, base):
         """One Type IV cycle as four vertical bands across a face: black,

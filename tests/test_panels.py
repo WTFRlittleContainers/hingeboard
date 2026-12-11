@@ -653,6 +653,49 @@ class GradientPaneTests(unittest.TestCase):
             self.app.area.w, self.app.area.h = old_size
             st.font_mask, st.fill_mask = "off", "off"
 
+    def test_appearance_preview_shows_the_dither(self):
+        """The Appearance preview renders the Noise and Erosion layers with
+        the board's fill/font parity (request 2026-12-10: 'the appearance
+        preview does not show noise or erosion show both')."""
+        import cairo
+        st = self.app.st
+        st.style, st.chromo, st.red_labels, st.filled = "chromo-filled", True, True, True
+        st.raised, st.glow_noise, st.rgb, st.wave = False, True, (1.0, 0.02, 0.0), 0
+        st.noise, st.erosion, st.bar_theme = 1.0, 0, True
+        old_rot, self.ns["ROT"] = self.ns["ROT"], 0
+        old_size = (self.app.area.w, self.app.area.h)
+        self.app.area.w, self.app.area.h = 654, 245
+        try:
+            self.app.open_panel("appearance")
+
+            def black_in_first_cell():
+                surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 654, 245)
+                self.app.draw(self.app.area, cairo.Context(surf), 654, 245)
+                surf.flush()
+                data, stride = bytes(surf.get_data()), surf.get_stride()
+                prev = next(it for it in self.app.items() if it[1] == ("appearance", "theme"))
+                px0, py0, pw, ph = int(prev[3]) + 5, int(prev[4]) + 5, int(prev[5]) - 10, int(prev[6]) - 22
+                # a label-free strip at the q cell's left edge: black there is
+                # the dither's cells (the chromo base is pure blue)
+                black = 0
+                for yy in range(py0 + 4, py0 + ph - 4):
+                    for xx in range(px0 + 4, px0 + int(pw / 4 * 0.2)):
+                        i = yy * stride + xx * 4
+                        if data[i] == 0 and data[i + 1] == 0 and data[i + 2] == 0:
+                            black += 1
+                return black
+
+            self.assertGreater(black_in_first_cell(), 10, "noise 1.0 but the preview stays clean")
+            st.noise = 0
+            self.assertEqual(black_in_first_cell(), 0, "the strip should return to pure blue")
+            st.erosion, st.fill_mask = 1.0, "erosion"    # the fill mask: cells minus the ink carve
+            self.assertEqual(black_in_first_cell(), 0, "a masked layer must not show outside the ink")
+        finally:
+            self.app.close_panel()
+            self.ns["ROT"] = old_rot
+            self.app.area.w, self.app.area.h = old_size
+            st.fill_mask = "off"
+
     def test_flow_phase_modes(self):
         """tide steps diagonally with position; horizontal/vertical hold
         every face uniform; the rotation joystick's angle turns the axis

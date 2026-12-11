@@ -239,7 +239,10 @@ unit (the ramp's polarity reverses, Kitaoka's "dark to light" ↔ "light to dark
 turns amber/yellow, the base fill untouched; `grad-invert`) — polarity and colour toggles, not blend
 modes. Revert cancels all six. The pane's preview is the engine's own: a letter, a dim key, a mode
 key and a wide (space-like) face, each rendered exactly as the board renders it — every element the
-gradient affects, and nothing it does not (no pressed cell, no dither).
+gradient affects, and nothing it does not (no pressed cell, no dither). The Appearance pane's preview,
+in turn, renders the full theme *including* both dither layers — Noise and Erosion live through the
+steppers, with the same fill/font mask parity the board applies (request 2026-12-10: "the
+appearance preview does not show noise or erosion show both").
 `HINGEBOARD_NOISE` is the sane fine grain
 (0.1–2, default 0.6 for chromo themes and 0 otherwise, the random cells stay irregular); `HINGEBOARD_EROSION` is the second dither layer (0.5–8); 0 is off.
 The two are independent knobs: both may be active at once and their black cells union into one texture. `HINGEBOARD_FONT_MASK`
