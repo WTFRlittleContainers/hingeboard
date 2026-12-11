@@ -142,6 +142,24 @@ rendering exactly as they always did, while chromo-tide/chromo-key/chromo-red/ch
 their flow. Every theme can now switch gradients on and off; the probe and the byte-identity
 renderer own `flow_on` explicitly, and the chromo-tide evidence renders unchanged.
 
+**3.10a — the §85 polarity flip** (request 2026-12-11: "i think the default should be pinned for all
+existing themes. a user must unpin to change the theme seperately"): pinned is now the DEFAULT.
+Every theme holds its own values — an edit on one theme writes that theme's pin and never propagates;
+the shared one-word files become a pool a knob only follows after the user opts it out. A long press
+on a control **opts the knob out** (the `pins/<theme>/shared/<knob>` marker; a second press re-pins
+with a live snapshot, so the look never jumps); the legend's long press opts the **whole theme** out
+(the `SHARED` marker — per-knob pin files still pull single knobs back out from under it). The
+**migration** (`pin_migrate`, idempotent, runs at apply): every existing theme's missing pin files
+were materialised with the value it showed on flip day — its existing pin, else the shared word,
+else the theme's own default (only noise 0.6-on-chromo and grad-orient tide-on-flow are
+theme-dependent) — so the flip changed nothing on screen and froze everything per theme. Revert's
+"restore to absent" became "restore to the pre-open word" (the migration materialises defaults the
+moment a stepper removes its file); env overrides still outrank every file; the legacy §84 `ALL`
+marker is ignored on read and cleared on the next legend hold. One latent §84 bug surfaced on the
+way: the joystick rings' pinned colouring looked up `PIN_KNOBS["rotate"]` (which does not exist — the
+map keys on the pin-glyph cids), so the rings were never blue; the draw now maps the stick cids to
+their knobs directly.
+
 Two follow-up themes landed 2026-12-11 (request: "copy the current active hingeboard chromo-tide to
 preserve its state call it chromo-key. make another copy called chromo-red where you will make all
 that is currently blue the red and all that is red make it blue. use the exact same values"):

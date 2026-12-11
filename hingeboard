@@ -611,6 +611,10 @@ class Style:
         self.flow_on = self.grad_orient != "off"
         self.glow_power = glow_power_choice()
         self.glow_size = glow_size_choice()
+        # the §85 flip's migration: every theme starts fully pinned, each
+        # knob holding the value it shows today (idempotent - a no-op once
+        # every pin file exists)
+        pin_migrate()
 
     def flow_phase(self, x, y):
         """The gradient axis angle (degrees) for a face whose cell sits at
@@ -685,7 +689,10 @@ def config_word_path(name):
 # snapshot/restore, and startup all follow the pin with no extra wiring.
 PIN_BLUE = (0.30, 0.83, 1.00)         # the pin colouration: a blue that reads
 # on the white pane (0.80,0.90,1.0 was indistinguishable from the neutral ink)
-PIN_ALL = "ALL"                       # the theme-level marker: every knob follows the pin dir
+PIN_ALL = "ALL"                       # legacy §84 marker (pinned was opt-in then); redundant now -
+# pinned IS the default, so it is ignored on read and cleared on the next legend hold
+PIN_SHARED = "SHARED"                 # the theme-level opt-OUT: this theme follows the shared state
+PIN_KNOB_SHARED = "shared"            # the per-knob opt-out subdir under the theme's pin dir
 PINNABLE = ("noise", "erosion", "glow-power", "glow-size", "bar-theme",
             "font-mask", "fill-mask", "grad-orient", "grad-angle", "grad-origin",
             "grad-blend", "grad-flip", "grad-invert")
@@ -712,18 +719,31 @@ def pin_dir(theme=None):
 
 
 def knob_pinned(name, theme=None):
-    """True when this knob is pinned for the active theme - individually, or
-    through the theme-level ALL marker (the whole theme off statefulness)."""
+    """True when this knob reads and writes the theme's own pin - the DEFAULT
+    since the §85 flip ('the default should be pinned for all existing
+    themes'): every theme holds its own values, and a user opts a knob (or
+    the whole theme, via the legend hold) back into the shared state by
+    hand.  Under a theme-level SHARED marker only a knob's own pin file
+    pulls it back out."""
+    if name not in PINNABLE:
+        return False
     d = pin_dir(theme)
-    return (name in PINNABLE and
-            (os.path.exists(os.path.join(d, name)) or os.path.exists(os.path.join(d, PIN_ALL))))
+    if os.path.exists(os.path.join(d, PIN_SHARED)):
+        return os.path.exists(os.path.join(d, name))
+    return not os.path.exists(os.path.join(d, PIN_KNOB_SHARED, name))
 
 
-def knob_word_path(name):
-    """The file backing a knob right now: the theme's pin when pinned, the
-    shared one-word file otherwise."""
+def knob_word_path(name, write=False):
+    """The file backing a knob right now: the theme's pin when pinned (a READ
+    falls through to the shared word until the theme's own file exists - the
+    migration usually materialises it at the next apply), the shared
+    one-word file when the knob is opted out.  WRITES resolve to the file
+    the routing owns, so a pinned knob's edit can never land in the shared
+    pool."""
     if knob_pinned(name):
-        return os.path.join(pin_dir(), name)
+        p = os.path.join(pin_dir(), name)
+        if write or os.path.exists(p):
+            return p
     return config_word_path(name)
 
 
@@ -761,9 +781,10 @@ def knob_live_word(st, name):
 
 def write_word(name, value):
     """Atomically write a one-word setting file (a pinned knob's file is its
-    theme's pin, so writes stay local)."""
+    theme's pin, so writes stay local; the shared pool is only written by an
+    opted-out knob)."""
     try:
-        path = knob_word_path(name)
+        path = knob_word_path(name, write=True)
         os.makedirs(os.path.dirname(path), exist_ok=True)
         tmp = path + ".tmp"
         with open(tmp, "w") as f:
@@ -774,8 +795,10 @@ def write_word(name, value):
 
 
 def remove_word(name):
+    """Remove the knob's backing file under its current routing (a pinned
+    knob never reaches into the shared pool)."""
     try:
-        os.unlink(knob_word_path(name))
+        os.unlink(knob_word_path(name, write=True))
     except OSError:
         pass
 
@@ -788,6 +811,58 @@ def read_word_file(name):
             return True, f.read().strip()
     except OSError:
         return False, ""
+
+
+def knob_default_word(theme, knob):
+    """The word a fresh theme-T apply shows for this knob - the migration's
+    snapshot when no shared file exists.  Only noise (0.6 on chromo themes)
+    and the gradient's orientation (tide on the flow themes) are
+    theme-dependent; every other knob's default is global."""
+    chromo, wave = GLOW_PRESETS[theme][2], GLOW_PRESETS[theme][6]
+    if knob == "noise":
+        return "0.6" if chromo else "off"
+    if knob == "grad-orient":
+        return "tide" if wave == "flow" else "off"
+    return {"erosion": "off", "glow-power": "1", "glow-size": "1",
+            "bar-theme": "1", "font-mask": "off", "fill-mask": "off",
+            "grad-angle": "0", "grad-origin": "+0.00,+0.00",
+            "grad-blend": "normal", "grad-flip": "0",
+            "grad-invert": "0"}[knob]
+
+
+def pin_migrate():
+    """The §85 flip's migration: every existing theme starts fully pinned.
+    Fill each theme's missing pin files with the value it shows today - the
+    shared word if the shared file exists, else the theme's own default -
+    so the flip changes nothing on screen and every knob freezes per theme
+    from here on.  Idempotent (all files present after the first apply, so
+    the per-apply cost is one stat per theme-knob); knobs opted out by hand
+    (the per-knob shared marker) and whole themes opted out (the SHARED
+    marker) are left alone."""
+    for theme in GLOW_PRESETS:
+        d = pin_dir(theme)
+        if os.path.exists(os.path.join(d, PIN_SHARED)):
+            continue          # the operator opted this theme into the shared state
+        for knob in PINNABLE:
+            if (os.path.exists(os.path.join(d, knob))
+                    or os.path.exists(os.path.join(d, PIN_KNOB_SHARED, knob))):
+                continue
+            word = ""
+            try:
+                with open(config_word_path(knob), encoding="utf-8") as f:
+                    word = f.read().strip()
+            except OSError:
+                pass
+            if not word:
+                word = knob_default_word(theme, knob)
+            try:
+                os.makedirs(d, exist_ok=True)
+                tmp = os.path.join(d, knob) + ".tmp"
+                with open(tmp, "w") as f:
+                    f.write(word + "\n")
+                os.replace(tmp, os.path.join(d, knob))
+            except OSError:
+                pass
 
 
 ENV_FOR = {"glow": ("HINGEBOARD_GLOW",),
@@ -1911,7 +1986,10 @@ class App(Gtk.ApplicationWindow):
                 R = max(6.0, min(iw, ih) * 0.5 - 6)
                 cx, cy = x + iw / 2, y + ih / 2
                 envk = "gradangle" if cid == "rotate" else "gradorigin"
-                pinned = knob_pinned(PIN_KNOBS.get(cid, ""))
+                # the sticks' own knobs (PIN_KNOBS keys on the pin-glyph cids;
+                # a hold on the stick itself stays a drag, never a pin toggle)
+                pinned = knob_pinned({"rotate": "grad-angle",
+                                      "origin": "grad-origin"}.get(cid, ""))
                 if env_override(envk):
                     ring = (0.95, 0.55, 0.10)
                 elif pinned:
@@ -2822,51 +2900,92 @@ class App(Gtk.ApplicationWindow):
         self.st.apply(); self.area.queue_draw()
 
     def panel_pin(self, pid, cid):
-        """The long-press pin (request 2026-12-11: 'a press and hold should set
-        the pin').  On a pane control: pin that knob to the active theme - the
-        live value is snapshotted into the theme's pin dir, so the look holds
-        and later edits stay local; a second long press unpins and the knob
-        follows the shared state again.  On the pin glyph itself: flip the
-        whole theme - ALL knobs snapshotted (the theme stops following the
-        shared state), or back to following it with the pin dir emptied."""
+        """The long-press pin toggle (§84's gesture, §85's polarity: pinned is
+        the DEFAULT - 'the default should be pinned for all existing
+        themes. a user must unpin to change the theme seperately').  On a
+        pane control: flip that knob between its theme's own pin and the
+        shared state - a knob entering the pin keeps the value it shows
+        (the snapshot), so the look never jumps.  On the legend glyph: flip
+        the WHOLE theme - every knob opts into the shared state, or back
+        out with a full snapshot."""
         st = self.st
         d = pin_dir(st.style)
+        shared_marker = os.path.join(d, PIN_SHARED)
         if cid == "pin":
-            marker = os.path.join(d, PIN_ALL)
-            if os.path.exists(marker):
-                for knob in PINNABLE:            # back to the shared state, whole
-                    try:
-                        os.unlink(os.path.join(d, knob))
-                    except OSError:
-                        pass
+            if os.path.exists(shared_marker):
+                # back to pinned (the default): every knob snapshots at the
+                # value it shows right now
                 try:
-                    os.unlink(marker)
+                    os.unlink(shared_marker)
                 except OSError:
                     pass
+                for knob in PINNABLE:
+                    write_word(knob, knob_live_word(st, knob))
             else:
-                os.makedirs(d, exist_ok=True)
-                for knob in PINNABLE:            # snapshot every knob: the look holds
-                    with open(os.path.join(d, knob), "w") as f:
-                        f.write(knob_live_word(st, knob) + "\n")
-                with open(marker, "w") as f:
-                    f.write("1\n")
+                # into the shared state: every pin and per-knob opt-out goes,
+                # the knobs read and write the shared pool from here on
+                for knob in PINNABLE:
+                    for p in (os.path.join(d, knob),
+                              os.path.join(d, PIN_KNOB_SHARED, knob)):
+                        try:
+                            os.unlink(p)
+                        except OSError:
+                            pass
+                try:
+                    os.makedirs(d, exist_ok=True)
+                    with open(shared_marker, "w") as f:
+                        f.write("1\n")
+                    legacy = os.path.join(d, PIN_ALL)
+                    if os.path.exists(legacy):
+                        os.unlink(legacy)
+                except OSError:
+                    pass
             st.apply(); self.area.queue_draw()
             return
         knob = PIN_KNOBS.get(cid)
         if not knob:
             return                              # not a pinnable control: the hold is a no-op
-        path = os.path.join(d, knob)
-        if os.path.exists(path) and not os.path.exists(os.path.join(d, PIN_ALL)):
+        marker = os.path.join(d, PIN_KNOB_SHARED, knob)
+        pin_file = os.path.join(d, knob)
+        if os.path.exists(shared_marker):
+            # the theme is in the shared state: the knob's own pin file is
+            # the pin, its absence the shared state
+            if os.path.exists(pin_file):
+                try:
+                    os.unlink(pin_file)         # unpin: back to the shared theme
+                except OSError:
+                    pass
+            else:
+                # pin just this knob back out: write the pin file DIRECTLY -
+                # write_word would route to the shared pool while the knob is
+                # still theme-shared (the pin file's own existence is the pin)
+                try:
+                    os.makedirs(d, exist_ok=True)
+                    tmp = pin_file + ".tmp"
+                    with open(tmp, "w") as f:
+                        f.write(knob_live_word(st, knob) + "\n")
+                    os.replace(tmp, pin_file)
+                except OSError:
+                    pass
+        elif os.path.exists(marker):
+            # re-pin (from an explicit opt-out): keep the value it shows
             try:
-                os.unlink(path)                 # unpin: follow the shared state again
+                os.unlink(marker)
             except OSError:
                 pass
+            write_word(knob, knob_live_word(st, knob))
         else:
-            # pin (hold the current look); under the ALL marker this refreshes
-            # the snapshot instead of unlinking into a half-state
-            os.makedirs(d, exist_ok=True)
-            with open(path, "w") as f:
-                f.write(knob_live_word(st, knob) + "\n")
+            # pinned by default: unpin into the shared state
+            try:
+                os.unlink(pin_file)
+            except OSError:
+                pass
+            try:
+                os.makedirs(os.path.dirname(marker), exist_ok=True)
+                with open(marker, "w") as f:
+                    f.write("1\n")
+            except OSError:
+                pass
         st.apply(); self.area.queue_draw()
 
     def panel_items(self, w, h0):
@@ -3077,21 +3196,10 @@ class App(Gtk.ApplicationWindow):
         st = self.st
         if cid in ("rotate-pin", "origin-pin"):
             # the joysticks' pin glyphs (request 2026-12-11: 'joysticks for
-            # angle and origin need a pin icon / glyph toggle'): a tap pins or
-            # unpins that joystick's knob for the active theme
-            knob = PIN_KNOBS[cid]
-            d = pin_dir(st.style)
-            path = os.path.join(d, knob)
-            if os.path.exists(path) and not os.path.exists(os.path.join(d, PIN_ALL)):
-                try:
-                    os.unlink(path)
-                except OSError:
-                    pass
-            else:
-                os.makedirs(d, exist_ok=True)
-                with open(path, "w") as f:
-                    f.write(knob_live_word(st, knob) + "\n")
-            st.apply(); self.area.queue_draw()
+            # angle and origin need a pin icon / glyph toggle'): a tap flips
+            # that joystick's knob - the same state machine as the pane
+            # controls' long press (panel_pin owns the §85 polarity)
+            self.panel_pin("gradient", cid)
         elif cid == "done":
             self.close_panel()
         elif cid == "back":
