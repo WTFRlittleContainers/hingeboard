@@ -130,10 +130,21 @@ GLOW_PRESETS = {
     "chromo-raised":         ((1.0, 0.02, 0.0), True, True, True, True, "chromo", False),   # corrected raised variant (incomplete; still tuning)
     "chromo-wave":       ((1.0, 0.02, 0.0), True, True, True, True, False, True),    # Type IV steps on every face: the keys appear to wave (novelty)
     "chromo-tide":       ((1.0, 0.02, 0.0), True, True, True, True, False, "flow"),  # Type IV's gradient form: a biphasic Cornsweet edge per face, phase-stepped like Rice wave (novelty)
+    "chromo-key":        ((1.0, 0.02, 0.0), True, True, True, True, False, "flow"),  # chromo-tide preserved verbatim (request 2026-12-11: 'copy the current active hingeboard chromo-tide to preserve its state') - further tide edits leave this copy untouched
+    "chromo-red":        ((0.0, 0.06, 1.0), True, True, True, True, False, "flow"),   # chromo-tide with red and blue exchanged (request 2026-12-11: 'make all that is currently blue the red and all that is red make it blue. use the exact same values') - the palette below carries the swap
     "cool-white":        ((0.80, 0.90, 1.0), False, False, False, False, False, False),  # the liked smooth version
     "cool-white-noise":  ((0.80, 0.90, 1.0), True, False, False, False, False, False),   # the same light with a fine grain
     "white":             ((1.0, 1.0, 1.0), False, False, False, False, False, False),
     "amber":             ((0.98, 0.66, 0.30), False, False, False, False, False, False),
+}
+
+# A theme's chromo palette: (base, base_dim, accent, accent_dim) - the receding
+# and the advancing chroma every chromo draw site reads through Style fields
+# (c_base/c_base_dim/c_accent/c_accent_dim), so a theme can exchange them
+# without touching the paint sites.  The default is the classic pair;
+# chromo-red is chromo-tide's exact values with the two exchanged.
+CHROMO_PALETTES = {
+    "chromo-red": (CHROMO_RED, CHROMO_RED_DIM, CHROMO_BLUE, CHROMO_BLUE_DIM),
 }
 
 
@@ -562,13 +573,20 @@ class Style:
     __slots__ = ("style", "rgb", "glow_noise", "chromo", "red_labels",
                  "filled", "raised", "wave", "noise", "erosion", "bar_theme", "font_mask", "fill_mask",
                  "grad_orient", "grad_angle", "grad_ox", "grad_oy", "grad_blend", "grad_flip",
-                 "grad_invert", "glow_power", "glow_size")
+                 "grad_invert", "glow_power", "glow_size",
+                 "c_base", "c_base_dim", "c_accent", "c_accent_dim")
 
     def apply(self):
         """Re-read every choice with the same env-then-file order as startup."""
         self.style = glow_choice()
         (self.rgb, self.glow_noise, self.chromo, self.red_labels,
          self.filled, self.raised, self.wave) = GLOW_PRESETS[self.style]
+        # the theme's chromo palette: the receding base and the advancing
+        # accent every chromo draw site reads (chromo-red exchanges them;
+        # the default pair keeps every other theme byte-identical)
+        self.c_base, self.c_base_dim, self.c_accent, self.c_accent_dim = \
+            CHROMO_PALETTES.get(self.style,
+                                (CHROMO_BLUE, CHROMO_BLUE_DIM, CHROMO_RED, CHROMO_RED_DIM))
         # Noise defaults to the theme rule: 0.6 on chromo, 0 elsewhere; explicit wins.
         # Erosion is a separate knob: both may be active and the black cells union.
         self.noise = noise_choice(0.6 if self.chromo else 0.0)
@@ -1333,7 +1351,7 @@ class App(Gtk.ApplicationWindow):
         if active:
             return CHROMO_ICE if st.chromo else (0.92, 0.93, 0.95)
         if st.chromo:
-            return CHROMO_RED if st.red_labels else CHROMO_ICE
+            return st.c_accent if st.red_labels else CHROMO_ICE
         return st.rgb
 
     def draw(self, area, cr, W, H):
@@ -1404,17 +1422,17 @@ class App(Gtk.ApplicationWindow):
                     self.draw_stick(cr, o[0] - o[2], o[1] - o[2], 2 * o[2], True, self.sticks.get(code))
                 else:
                     r = 0.42 * min(iw, ih)
-                    cr.save(); cr.set_source_rgb(*(CHROMO_BLUE_DIM if st.chromo else (0.24, 0.25, 0.30))); cr.set_line_width(2)
+                    cr.save(); cr.set_source_rgb(*(st.c_base_dim if st.chromo else (0.24, 0.25, 0.30))); cr.set_line_width(2)
                     cr.new_path(); cr.arc(x + iw / 2, y + ih / 2, r, 0, 2 * math.pi); cr.stroke()
                     if st.chromo:                      # the idle knob still reads as the red foreground layer
                         cr.new_path(); cr.arc(x + iw / 2, y + ih / 2, max(3.0, r * 0.42), 0, 2 * math.pi)
-                        cr.set_source_rgb(*CHROMO_RED_DIM); cr.fill()
+                        cr.set_source_rgb(*st.c_accent_dim); cr.fill()
                     cr.restore()
                 continue
             if kind in ("stickzone", "pstick"):          # drawn only while a thumb holds it, centred under the thumb
                 cr.save(); cr.rectangle(x, y, iw, ih); cr.set_source_rgb(0, 0, 0); cr.fill(); cr.restore()
                 if code == "ls":                         # a small dashed line in the middle: where the halves meet
-                    cr.save(); cr.set_source_rgb(*(CHROMO_BLUE_DIM if st.chromo else (0.30, 0.31, 0.36))); cr.set_line_width(1.5); cr.set_dash([6, 8])
+                    cr.save(); cr.set_source_rgb(*(st.c_base_dim if st.chromo else (0.30, 0.31, 0.36))); cr.set_line_width(1.5); cr.set_dash([6, 8])
                     cr.move_to(x + iw, y + ih * 0.15); cr.line_to(x + iw, y + ih * 0.85); cr.stroke(); cr.restore()
                 o = (getattr(self, "stick_origin", None) or {}).get(code)
                 if o: self.draw_stick(cr, o[0] - o[2], o[1] - o[2], 2 * o[2], True, self.sticks.get(code, (0.0, 0.0)))
@@ -1438,22 +1456,22 @@ class App(Gtk.ApplicationWindow):
             raised_chromo = raised and st.raised == "chromo"
             mode_key = raised_chromo and kind == "key" and code in MODE_KEYS
             if st.chromo and st.filled and not down and kind in ("key", "pkey", "pbtn", "dir", "win") and not raised:
-                fill = CHROMO_BLUE_DIM if dim else CHROMO_BLUE
+                fill = st.c_base_dim if dim else st.c_base
             if st.chromo and kind != "pad":
-                edge = CHROMO_BLUE_DIM if dim else CHROMO_BLUE
-                if on: edge = CHROMO_RED
+                edge = st.c_base_dim if dim else st.c_base
+                if on: edge = st.c_accent
                 if raised_chromo:
                     if mode_key:                   # popped out when inactive; depressed in the letter-pressed look while active
-                        fill = CHROMO_BLUE if (on or down) else CHROMO_RED
-                        edge = CHROMO_BLUE
+                        fill = st.c_base if (on or down) else st.c_accent
+                        edge = st.c_base
                     elif dim:                      # other non-letters: lower-value red face
-                        fill = CHROMO_RED_DIM if not down else CHROMO_BLUE_DIM
+                        fill = st.c_accent_dim if not down else st.c_base_dim
                     else:                          # letters stay vibrant
-                        fill = CHROMO_RED if not down else CHROMO_BLUE
+                        fill = st.c_accent if not down else st.c_base
                 elif raised:
-                    fill = CHROMO_RED if not down else (CHROMO_BLUE_DIM if dim else CHROMO_BLUE)
+                    fill = st.c_accent if not down else (st.c_base_dim if dim else st.c_base)
                 elif down:
-                    fill = CHROMO_RED
+                    fill = st.c_accent
             if lab in ("&", "\u2212", "+") and self.mode == "pad":   # the gamepad's sign buttons: just the sign
                 rrect(cr, x, y, iw, ih, 8); cr.set_source_rgb(0, 0, 0); cr.fill()
                 if down:
@@ -1567,28 +1585,28 @@ class App(Gtk.ApplicationWindow):
                 if raised_chromo:
                     if mode_key:                   # bright red label while depressed/active; white when popped out
                         if on or down:
-                            lc = CHROMO_RED if st.red_labels else CHROMO_ICE
+                            lc = st.c_accent if st.red_labels else CHROMO_ICE
                         else:
                             lc = (0.97, 0.98, 1.0)
                     elif not down:
                         lc = (0.97, 0.98, 1.0)     # idle looks pressed: white label
                     elif dim and not on:
-                        lc = CHROMO_RED_DIM if st.red_labels else CHROMO_ICE_DIM
+                        lc = st.c_accent_dim if st.red_labels else CHROMO_ICE_DIM
                     else:
-                        lc = CHROMO_RED if st.red_labels else CHROMO_ICE
+                        lc = st.c_accent if st.red_labels else CHROMO_ICE
                 elif raised:
                     if not down:
                         lc = (0.97, 0.98, 1.0)          # idle looks pressed: white label on the red face
                     elif dim and not on:
-                        lc = CHROMO_RED_DIM if st.red_labels else CHROMO_ICE_DIM
+                        lc = st.c_accent_dim if st.red_labels else CHROMO_ICE_DIM
                     else:
-                        lc = CHROMO_RED if st.red_labels else CHROMO_ICE
+                        lc = st.c_accent if st.red_labels else CHROMO_ICE
                 elif down:
                     lc = (0.97, 0.98, 1.0)          # neutral label on the advancing red face
                 elif dim and not on:
-                    lc = CHROMO_RED_DIM if st.red_labels else CHROMO_ICE_DIM
+                    lc = st.c_accent_dim if st.red_labels else CHROMO_ICE_DIM
                 else:
-                    lc = CHROMO_RED if st.red_labels else CHROMO_ICE
+                    lc = st.c_accent if st.red_labels else CHROMO_ICE
             if kind == "key" and code in (K.KEY_LEFT, K.KEY_UP, K.KEY_DOWN, K.KEY_RIGHT):
                 cs = min(iw, ih) * 0.62          # the chevron ink box the font mask protects
                 font_rects.append((x + (iw - cs) / 2, y + (ih - cs) / 2, cs, cs))
@@ -1858,11 +1876,11 @@ class App(Gtk.ApplicationWindow):
                  (0.426, 0.20, "Shift", True), (0.64, 0.36, "", False))
         for cxo, cwf, lab, dim in cells:
             kx, kw = x + cxo * w, cwf * w - 2.0
-            fill = (CHROMO_BLUE_DIM if dim else CHROMO_BLUE) if st.chromo and st.filled else (0, 0, 0)
-            edge = (CHROMO_BLUE_DIM if dim else CHROMO_BLUE) if st.chromo else \
+            fill = (st.c_base_dim if dim else st.c_base) if st.chromo and st.filled else (0, 0, 0)
+            edge = (st.c_base_dim if dim else st.c_base) if st.chromo else \
                 ((0.26, 0.27, 0.31) if dim else (0.38, 0.40, 0.46))
-            lc = (CHROMO_RED_DIM if st.red_labels else CHROMO_ICE_DIM) if dim else \
-                (CHROMO_RED if st.red_labels else CHROMO_ICE)
+            lc = (st.c_accent_dim if st.red_labels else CHROMO_ICE_DIM) if dim else \
+                (st.c_accent if st.red_labels else CHROMO_ICE)
             ink = None
             if lab:
                 cr.set_font_size(min(16, kh * 0.42))
@@ -1914,42 +1932,42 @@ class App(Gtk.ApplicationWindow):
             fill, edge, lc = (0, 0, 0), (0.26, 0.27, 0.31) if dim else (0.38, 0.40, 0.46), \
                 (0.62, 0.63, 0.66) if dim else (0.92, 0.93, 0.95)
             if st.chromo:
-                edge = CHROMO_BLUE_DIM if dim else CHROMO_BLUE
+                edge = st.c_base_dim if dim else st.c_base
                 if raised_chromo:
                     if mode_key:            # popped out when inactive: vibrant red, blue edge
-                        fill = CHROMO_BLUE if down else CHROMO_RED
+                        fill = st.c_base if down else st.c_accent
                     elif dim:               # other non-letters: lower-value red face
-                        fill = CHROMO_BLUE_DIM if down else CHROMO_RED_DIM
+                        fill = st.c_base_dim if down else st.c_accent_dim
                     else:                   # letters stay vibrant
-                        fill = CHROMO_BLUE if down else CHROMO_RED
+                        fill = st.c_base if down else st.c_accent
                 elif raised:
-                    fill = CHROMO_BLUE if down else CHROMO_RED
+                    fill = st.c_base if down else st.c_accent
                 elif down:
-                    fill = CHROMO_RED
+                    fill = st.c_accent
                 elif st.filled:
-                    fill = CHROMO_BLUE_DIM if dim else CHROMO_BLUE
+                    fill = st.c_base_dim if dim else st.c_base
                 if raised_chromo:
                     if mode_key:
-                        lc = (CHROMO_RED if st.red_labels else CHROMO_ICE) if down else (0.97, 0.98, 1.0)
+                        lc = (st.c_accent if st.red_labels else CHROMO_ICE) if down else (0.97, 0.98, 1.0)
                     elif not down:
                         lc = (0.97, 0.98, 1.0)
                     elif dim:
-                        lc = CHROMO_RED_DIM if st.red_labels else CHROMO_ICE_DIM
+                        lc = st.c_accent_dim if st.red_labels else CHROMO_ICE_DIM
                     else:
-                        lc = CHROMO_RED if st.red_labels else CHROMO_ICE
+                        lc = st.c_accent if st.red_labels else CHROMO_ICE
                 elif raised:
                     if not down:
                         lc = (0.97, 0.98, 1.0)
                     elif dim:
-                        lc = CHROMO_RED_DIM if st.red_labels else CHROMO_ICE_DIM
+                        lc = st.c_accent_dim if st.red_labels else CHROMO_ICE_DIM
                     else:
-                        lc = CHROMO_RED if st.red_labels else CHROMO_ICE
+                        lc = st.c_accent if st.red_labels else CHROMO_ICE
                 elif down:
                     lc = (0.97, 0.98, 1.0)
                 elif dim:
-                    lc = CHROMO_RED_DIM if st.red_labels else CHROMO_ICE_DIM
+                    lc = st.c_accent_dim if st.red_labels else CHROMO_ICE_DIM
                 else:
-                    lc = CHROMO_RED if st.red_labels else CHROMO_ICE
+                    lc = st.c_accent if st.red_labels else CHROMO_ICE
             elif down:
                 fill = (0.25, 0.55, 0.95)
             if st.wave == "flow" and cls == "letter":    # the gradient form preview
@@ -2169,7 +2187,7 @@ class App(Gtk.ApplicationWindow):
         cr.push_group()
         for i in range(n, 0, -1):
             d = dmax * i / n
-            col = (st.rgb if d < min(1.8, dmax * 0.3) else CHROMO_BLUE) if st.chromo else st.rgb
+            col = (st.rgb if d < min(1.8, dmax * 0.3) else st.c_base) if st.chromo else st.rgb
             # i == n can round d/dmax a hair above 1; a negative base ** 1.5 is complex
             fade = max(0.0, 1.0 - d / dmax)
             cr.set_source_rgba(*col, min(1.0, 0.11 * st.glow_power) * fade ** 1.5)
@@ -2191,26 +2209,26 @@ class App(Gtk.ApplicationWindow):
         st = self.st
         R = d / 2; cx, cy = x + R, y + R      # outlines on black (AMOLED); the knob fills only while held
         cr.set_line_width(1.5)
-        ring = CHROMO_BLUE if st.chromo else (0.38, 0.40, 0.46)
-        inner = CHROMO_BLUE_DIM if st.chromo else (0.22, 0.23, 0.28)
+        ring = st.c_base if st.chromo else (0.38, 0.40, 0.46)
+        inner = st.c_base_dim if st.chromo else (0.22, 0.23, 0.28)
         cr.new_path(); cr.set_source_rgb(*ring); cr.arc(cx, cy, R - 1, 0, 2 * math.pi); cr.stroke()
         cr.new_path(); cr.set_source_rgb(*inner); cr.arc(cx, cy, R * 0.55, 0, 2 * math.pi); cr.stroke()
         sx, sy = defl if defl is not None else self.stick
         kx, ky = cx + sx * R * 0.55, cy + sy * R * 0.55
         cr.new_path(); cr.arc(kx, ky, R * 0.42, 0, 2 * math.pi)
         if active:
-            cr.set_source_rgb(*(CHROMO_RED if st.chromo else (0.25, 0.55, 0.95))); cr.fill()
+            cr.set_source_rgb(*(st.c_accent if st.chromo else (0.25, 0.55, 0.95))); cr.fill()
         else:
-            cr.set_source_rgb(*(CHROMO_RED_DIM if st.chromo else (0.55, 0.57, 0.65))); cr.stroke()
+            cr.set_source_rgb(*(st.c_accent_dim if st.chromo else (0.55, 0.57, 0.65))); cr.stroke()
 
     def draw_dpad(self, cr, x, y, d):
         """D-pad: a cross; the pressed arms light up; a small arrow in each arm"""
         st = self.st
         a = d / 3                              # the cross as an outline on black; pressed arms fill
         hx, hy = self.dpad
-        arm = CHROMO_RED if st.chromo else (0.25, 0.55, 0.95)
-        outline = CHROMO_BLUE if st.chromo else (0.38, 0.40, 0.46)
-        arrow = CHROMO_RED if st.chromo else (0.92, 0.93, 0.95)
+        arm = st.c_accent if st.chromo else (0.25, 0.55, 0.95)
+        outline = st.c_base if st.chromo else (0.38, 0.40, 0.46)
+        arrow = st.c_accent if st.chromo else (0.92, 0.93, 0.95)
         cr.set_source_rgb(*arm)
         if hx < 0: cr.rectangle(x, y + a, a, a)
         if hx > 0: cr.rectangle(x + 2 * a, y + a, a, a)

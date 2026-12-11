@@ -60,6 +60,8 @@ def render(label, chromo, red_labels, filled, glow_noise, rgb, noise):
     st.grad_flip = False
     st.grad_invert = False
     st.glow_power, st.glow_size = 1.0, 1.0   # ...and the pressed-glow knobs (same reason)
+    st.c_base, st.c_base_dim = ns["CHROMO_BLUE"], ns["CHROMO_BLUE_DIM"]   # ...and the chromo palette fields
+    st.c_accent, st.c_accent_dim = ns["CHROMO_RED"], ns["CHROMO_RED_DIM"]
     app.latched = {K.KEY_LEFTSHIFT, K.KEY_LEFTCTRL, K.KEY_LEFTALT} if filled else set()
     app.caps = filled
     app.touch = {"glow": key}
@@ -288,6 +290,62 @@ assert c3_face == 0, c3_face                 # the grabbed face ignores the coar
 assert c3_seam == 0, c3_seam                # ...and its bleed stays smooth
 assert c3_nbr > 50, c3_nbr                  # the resting neighbour keeps it
 assert c15_face > 20, c15_face              # the fine grades still cut the face
+
+# ---- chromo-red: chromo-tide's exact values with red and blue exchanged
+# (request 2026-12-11: 'make another copy called chromo-red where you will
+# make all that is currently blue the red and all that is red make it blue.
+# use the exact same values').  The palette fields carry the swap, so every
+# draw site inverts together: the resting faces read the old red base (the
+# tide's light plateau follows it), the label ink and the pressed face the
+# old blue accent.  chromo-key (the preserved chromo-tide copy) is pinned
+# byte-identical in tests/test_panels.py, where apply() can read the two
+# theme names from a sandboxed HOME.
+lkey = next(it for it in items if it[0] == "key" and len(it[2]) == 1
+            and it[2].isalpha() and it[2].islower())
+st.chromo, st.red_labels, st.filled = True, True, True
+st.raised, st.wave, st.glow_noise = False, "flow", True
+st.noise = st.erosion = 0
+st.font_mask = st.fill_mask = "off"
+st.glow_power, st.glow_size = 1.0, 1.0
+st.rgb = ns["CHROMO_BLUE"]                      # the backlight follows the pressed face's new colour
+st.c_base, st.c_base_dim = ns["CHROMO_RED"], ns["CHROMO_RED_DIM"]
+st.c_accent, st.c_accent_dim = ns["CHROMO_BLUE"], ns["CHROMO_BLUE_DIM"]
+st.grad_orient, st.grad_angle = "tide", 0.0     # own the gradient fields too: the operator's live
+st.grad_ox, st.grad_oy = 0.0, 0.0               # grad-origin file would shift the unit off the pin
+st.grad_blend, st.grad_flip, st.grad_invert = "normal", False, False
+app.latched, app.caps, app.touch = set(), False, {}
+surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 720, 474)
+app.draw(app.area, cairo.Context(surf), 720, 474)
+surf.flush()
+rdata, rs = bytes(surf.get_data()), surf.get_stride()
+# inset past the rounded corners (radius ~8-13: the +4 row grazes them)
+lx0, lx1 = int(lkey[3]) + 8, int(lkey[3] + lkey[5]) - 8
+red_face = sum(1 for xx in range(lx0, lx1)
+               if rdata[(int(lkey[4]) + 6) * rs + xx * 4 + 2] > 100
+               and rdata[(int(lkey[4]) + 6) * rs + xx * 4] < 200)
+print("chromo-red red-family face pixels:", red_face, "of", lx1 - lx0)
+assert red_face == lx1 - lx0, red_face          # every stop of the red base's tide is red-family (trough 140, base 255, plateau 255/160/158)
+blue_lab = sum(1 for yy in range(int(lkey[4]) + 10, int(lkey[4] + lkey[6]) - 10)
+               for xx in range(lx0, lx1, 2)
+               if (lambda j: rdata[j + 2] < 100 and rdata[j + 1] < 130 and rdata[j] > 150)
+               (yy * rs + xx * 4))
+print("chromo-red blue label pixels:", blue_lab)
+assert blue_lab > 5, blue_lab                  # the label ink reads the old blue accent
+app.touch = {"glow": lkey}
+surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 720, 474)
+app.draw(app.area, cairo.Context(surf), 720, 474)
+surf.flush()
+pdata = bytes(surf.get_data())
+j = (int(lkey[4]) + 10) * rs + (lx0 + 6) * 4
+print("chromo-red pressed face:", pdata[j + 2], pdata[j + 1], pdata[j])
+assert pdata[j + 2] < 100 and pdata[j] > 200, (pdata[j + 2], pdata[j])   # the old CHROMO_BLUE, verbatim
+# restore the default palette, the red backlight, the pressed spacebar and
+# the wave flag for the sections below
+st.rgb = (1.0, 0.02, 0.0)
+st.c_base, st.c_base_dim = ns["CHROMO_BLUE"], ns["CHROMO_BLUE_DIM"]
+st.c_accent, st.c_accent_dim = ns["CHROMO_RED"], ns["CHROMO_RED_DIM"]
+st.wave = 0
+app.touch = {"glow": key}
 
 # restore the probe's convention for the sections below: the outline-theme
 # fields render_surface inherits (filled=False), the chromo grain preset,

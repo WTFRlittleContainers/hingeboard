@@ -117,6 +117,17 @@ rules: only the touch sequence that pressed one may release it.
 Theme `chromo-raised` is marked incomplete in the README; it appears with the
 same mark in the pane.
 
+Two follow-up themes landed 2026-12-11 (request: "copy the current active hingeboard chromo-tide to
+preserve its state call it chromo-key. make another copy called chromo-red where you will make all
+that is currently blue the red and all that is red make it blue. use the exact same values"):
+**`chromo-key`** — chromo-tide's preset preserved verbatim as its own entry (byte-identical render,
+pinned through the real apply() path on a sandboxed HOME); **`chromo-red`** — the same preset with the
+two chroma exchanged through the new per-theme palette (`CHROMO_PALETTES` → Style fields
+`c_base`/`c_base_dim`/`c_accent`/`c_accent_dim`, threaded through every chromo draw site — faces,
+edges, labels, pressed faces, sticks, the D-pad, the glow bands, the ink pads), so the exact
+constants CHROMO_RED (1.0, 0.02, 0.0) and CHROMO_BLUE (0.0, 0.06, 1.0) merely trade places and the
+tide's light plateau follows the red base. Both appear in the theme carousel after chromo-tide.
+
 ## Rules
 
 Encoded from the session logs so the next phase does not relearn them:

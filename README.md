@@ -186,7 +186,7 @@ Environment variables for `hingeboard` (defaults are the Surface Duo's):
 | `HINGEBOARD_RAW_MIRROR_X` | off | WIP raw-touch axis mirror; only meaningful with `HINGEBOARD_RAW_TOUCH` |
 | `HINGEBOARD_NO_RAW` | off | never grab a touchscreen directly |
 | `HINGEBOARD_GAP` | `3.5` | space around each key (logical px) |
-| `HINGEBOARD_GLOW` | `chromo` | keyboard style: `chromo`, `chromo-ice`, `chromo-filled`, `chromo-filled-ice`, `chromo-vibrant-raised`, `chromo-raised`, `chromo-wave`, `chromo-tide`, `cool-white-noise`, `cool-white`, `white`, `amber` |
+| `HINGEBOARD_GLOW` | `chromo` | keyboard style: `chromo`, `chromo-ice`, `chromo-filled`, `chromo-filled-ice`, `chromo-vibrant-raised`, `chromo-raised`, `chromo-wave`, `chromo-tide`, `chromo-key`, `chromo-red`, `cool-white-noise`, `cool-white`, `white`, `amber` |
 | `HINGEBOARD_GRAD_ORIENT` | `tide` | gradient faces' starting orientation: `tide` (chromo-tide's own diagonal phase step; a legacy `wave` reads as `tide`), or clean-start `horizontal` / `vertical` — entering either zeroes the angle and origin |
 | `HINGEBOARD_GRAD_ANGLE` | `0` | the rotation joystick's angle around the gradient origin, whole degrees 0–359 |
 | `HINGEBOARD_GRAD_ORIGIN` | `0,0` | the origin joystick's offset of the gradient's centre, face-relative `x,y` fractions clamped to ±0.5 |
@@ -220,6 +220,16 @@ classification chart: each face is two flat plateaus — bright and base — joi
 *below* the dark plateau at the midline cusp (the Craik–O'Brien–Cornsweet profile the chart draws as continuous
 curves; the staircase is Type IIa). The unit's axis rotates with key position, the Rice wave's phase step, so the
 local drift vectors travel as a wave instead of sliding one way. Pressed keys stay flat red.
+`chromo-key` is chromo-tide preserved verbatim (request 2026-12-11: "copy the current active hingeboard
+chromo-tide to preserve its state") — an independent preset entry with identical values, so later tide
+edits leave the copy untouched; the two render byte-identically (pinned in tests/test_panels.py).
+`chromo-red` is chromo-tide with the two chroma exchanged, exact same values (request 2026-12-11: "make
+all that is currently blue the red and all that is red make it blue"): resting faces read the old red
+(the tide's light plateau follows the red base), labels and pressed faces the old blue, and the
+backlight follows the pressed face. Every chromo draw site reads the palette through Style fields
+(`c_base`/`c_base_dim`/`c_accent`/`c_accent_dim`), so the whole board inverts together — faces, edges,
+labels, sticks, the D-pad, the glow bands, the ink pads — while every other theme keeps the classic
+pair and renders byte-identically.
 **Settings → Appearance → Gradient** is the gradient engine's pane: the theme preview on top, then two
 **joysticks** and an **Orient** toggle. The *rotate* joystick spins the gradient axis around its origin
 (drag live, written on release; 0° right, 90° up; a dead centre keeps the angle). The *origin* joystick

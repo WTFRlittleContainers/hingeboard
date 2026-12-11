@@ -599,6 +599,86 @@ class AppearancePaneTests(unittest.TestCase):
             self.app.area.w, self.app.area.h = old_size
             st.erosion = 0
 
+    def test_chromo_key_preserves_chromo_tide(self):
+        """chromo-key is chromo-tide's exact copy (request 2026-12-11: 'copy
+        the current active hingeboard chromo-tide to preserve its state call
+        it chromo-key') - the two theme names render byte-identically
+        through the real apply() path."""
+        import cairo
+        st = self.app.st
+        old_rot, self.ns["ROT"] = self.ns["ROT"], 0
+        old_size = (self.app.area.w, self.app.area.h)
+        old_mode = (self.app.mode, self.app.pack_id, self.app.lrt)
+        self.app.mode, self.app.pack_id, self.app.lrt = "keys", None, None
+        self.app.area.w, self.app.area.h = 654, 245
+        try:
+            renders = {}
+            for name in ("chromo-tide", "chromo-key"):
+                self.ns["write_word"]("glow", name)
+                st.apply()
+                self.assertEqual(st.style, name)
+                self.assertEqual(st.c_base, (0.0, 0.06, 1.0))   # the classic pair either way
+                self.assertEqual(st.c_accent, (1.0, 0.02, 0.0))
+                surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 654, 245)
+                self.app.draw(self.app.area, cairo.Context(surf), 654, 245)
+                surf.flush()
+                renders[name] = bytes(surf.get_data())
+            self.assertEqual(renders["chromo-tide"], renders["chromo-key"])
+        finally:
+            self.ns["ROT"] = old_rot
+            self.app.area.w, self.app.area.h = old_size
+            self.app.mode, self.app.pack_id, self.app.lrt = old_mode
+            st.apply()
+
+    def test_chromo_red_exchanges_red_and_blue(self):
+        """chromo-red is chromo-tide with the two chroma exchanged, exact
+        values (request 2026-12-11: 'make all that is currently blue the red
+        and all that is red make it blue. use the exact same values'): the
+        resting faces read the old red, the labels and the pressed face the
+        old blue, and the tide's light plateau follows the red base."""
+        import cairo
+        st = self.app.st
+        self.ns["write_word"]("glow", "chromo-red")
+        st.apply()
+        self.assertEqual(st.style, "chromo-red")
+        self.assertEqual(st.c_base, (1.0, 0.02, 0.0))     # the old CHROMO_RED, verbatim
+        self.assertEqual(st.c_base_dim, (0.55, 0.02, 0.0))
+        self.assertEqual(st.c_accent, (0.0, 0.06, 1.0))    # the old CHROMO_BLUE, verbatim
+        self.assertEqual(st.c_accent_dim, (0.0, 0.03, 0.55))
+        self.assertEqual(st.rgb, (0.0, 0.06, 1.0))         # the backlight follows the pressed face
+        old_rot, self.ns["ROT"] = self.ns["ROT"], 0
+        old_size = (self.app.area.w, self.app.area.h)
+        old_mode = (self.app.mode, self.app.pack_id, self.app.lrt)
+        self.app.mode, self.app.pack_id, self.app.lrt = "keys", None, None
+        self.app.area.w, self.app.area.h = 654, 245
+        st.noise = st.erosion = 0
+        app = self.app
+        items = app.items()
+        qk = next(it for it in items if it[0] == "key" and len(it[2]) == 1
+                  and it[2].isalpha() and it[2].islower())   # the first letter key (no 'q' label in this layout)
+        try:
+            def render():
+                surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 654, 245)
+                app.draw(app.area, cairo.Context(surf), 654, 245)
+                surf.flush()
+                return bytes(surf.get_data()), surf.get_stride()
+
+            data, stride = render()                       # resting: the face is red family
+            i = (int(qk[4]) + 6) * stride + (int(qk[3]) + 8) * 4
+            self.assertGreater(data[i + 2], 150, "the resting face should read the old red")
+            self.assertLess(data[i], 200)
+            app.touch = {"t": qk}
+            data, stride = render()                        # pressed: the old blue, verbatim
+            i = (int(qk[4]) + 10) * stride + (int(qk[3]) + 10) * 4
+            self.assertLess(data[i + 2], 100, "the pressed face should read the old blue")
+            self.assertGreater(data[i], 200)
+        finally:
+            app.touch = {}
+            self.ns["ROT"] = old_rot
+            self.app.area.w, self.app.area.h = old_size
+            self.app.mode, self.app.pack_id, self.app.lrt = old_mode
+            st.apply()
+
 
 class GradientPaneTests(unittest.TestCase):
     """The Gradient pane (request 2026-12-10: "nesting the gradient knobs
