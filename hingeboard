@@ -759,6 +759,28 @@ def touchpad_mode():
         return "relative"
 IN_DESKTOP = os.environ.get("HINGEBOARD_SESSION") == "desktop"   # running inside the labwc desktop session (laptop mode)
 
+def merge_rects(rects):
+    """Pairwise-disjoint union of rects (n is the pressed set, 1-4): the
+    coarse-erosion carve composes through even-odd parity, and two
+    overlapping rects toggle their intersection back on - two held keys'
+    bleeds must merge first so nothing cancels."""
+    while True:
+        out, merged = [], False
+        for r in rects:
+            for i, o in enumerate(out):
+                if r[0] < o[0] + o[2] and o[0] < r[0] + r[2] and r[1] < o[1] + o[3] and o[1] < r[1] + r[3]:
+                    nx, ny = min(r[0], o[0]), min(r[1], o[1])
+                    out[i] = (nx, ny, max(r[0] + r[2], o[0] + o[2]) - nx,
+                              max(r[1] + r[3], o[1] + o[3]) - ny)
+                    merged = True
+                    break
+            else:
+                out.append(r)
+        if not merged:
+            return out
+        rects = out
+
+
 def rrect(cr, x0, y0, w, h, r):
     """a rounded-rectangle path"""
     cr.new_sub_path()
@@ -1350,12 +1372,30 @@ class App(Gtk.ApplicationWindow):
         pressed = {v[:3] for v in self.touch.values()}
         fills = []                            # key-like cell rects: the fill mask occludes whole cells
         flows = []                           # deferred gradient faces: a mask names the layer (parity rules below)
+        press_carve = []                      # merged per frame: the pressed cells + their bleed (the coarse-erosion carve below)
         for it in items:
             kind, code, lab, x, y, iw, ih = it
             if kind in ("key", "pkey", "pbtn", "dir", "win"):
                 fills.append((x, y, iw, ih))   # the fill mask occludes whole key cells, every theme
             if it[:3] in pressed and kind in GLOW_KINDS:
+                # ONE rect per pressed key: the bleed's bound contains the
+                # face, and two overlapping rects would toggle their overlap
+                # back on under even-odd parity.  With the glow off, the
+                # grabbed face alone.
+                if st.glow_power > 0:
+                    half = min(iw, ih) / 2
+                    if st.glow_noise:
+                        d = half * 1.05 * st.glow_size + 2
+                        press_carve.append((x - d, y - d, iw + 2 * d, ih + 2 * d))
+                    else:
+                        sx = max(1.0, iw / ih)
+                        hx = sx * 2.1 * half * st.glow_size + 2
+                        vy = 2.1 * half * st.glow_size + 2
+                        press_carve.append((x + iw / 2 - hx, y + ih / 2 - vy, 2 * hx, 2 * vy))
+                else:
+                    press_carve.append((x, y, iw, ih))
                 self.draw_glow(cr, x, y, iw, ih, kind)
+        press_carve = merge_rects(press_carve)   # disjoint: two held keys' bleeds must not cancel
         overlays = []                      # labels/icons drawn under the dither; the font mask clips its layers out of their ink
         font_rects = []                    # the ink boxes the font mask protects (labels, chevrons)
         for it in items:
@@ -1587,7 +1627,7 @@ class App(Gtk.ApplicationWindow):
                         cr.new_path(); cr.move_to(tx, ty); cr.text_path(text)
                         cr.set_source_rgb(0, 0, 0); cr.set_line_width(3.5); cr.stroke()
                     cr.move_to(tx, ty); cr.set_source_rgb(*lc); cr.show_text(text)
-        def dither_paint(scale, masked, font_masked):
+        def dither_paint(scale, masked, font_masked, carve_pressed=False):
             """One tiled black-cell pass.  When this layer is masked (the fill
             mask's mode: off / noise / erosion / both) the pass is clipped out
             of every key-like cell MINUS the label/chevron ink - the font mask
@@ -1597,9 +1637,19 @@ class App(Gtk.ApplicationWindow):
             The bar - its cells have no inset fill look - is clipped entirely,
             and its own opt-out (bar-theme plain) clips it for both layers
             regardless.  Noise and Erosion each paint once - their black cells
-            union."""
+            union.  The coarse-erosion carve (request 2026-12-10: 'backlight
+            glow and grabbed / pressed key should ignore erosion above 1.5'):
+            at grades above 1.5 the erosion pass also clips out every pressed
+            cell and the bleed it casts - the press feedback reads as a smooth
+            backlight, not as a holed stencil.  Noise and the fine erosion
+            grades (<= 1.5) still paint everywhere.  The carve is a SECOND
+            clip stage, not another set of rects in the parity path above:
+            composed in one even-odd path, a fill-masked cell and the carve
+            would toggle each other back on; successive clips intersect, and
+            the merged rects never overlap, so this stage is exact."""
+            carve = carve_pressed and scale > 1.5 and press_carve
             clip_bar = not st.bar_theme or masked
-            if not clip_bar and not masked and not font_masked:
+            if not clip_bar and not masked and not font_masked and not carve:
                 cr.set_source(key_noise_pattern(scale))
                 cr.paint()
             else:                           # even-odd: paint everywhere except the clean rects
@@ -1619,6 +1669,14 @@ class App(Gtk.ApplicationWindow):
                     for fx, fy, fw, fh in font_rects:
                         cr.rectangle(fx, fy, fw, fh)
                 cr.clip()
+                if carve:
+                    # the grabbed faces + their bleeds, as their own rule
+                    cr.set_fill_rule(cairo.FILL_RULE_EVEN_ODD)
+                    cr.new_path()
+                    cr.rectangle(-2 * W, -2 * H, 4 * W, 4 * H)
+                    for px, py, pw, ph in press_carve:
+                        cr.rectangle(px, py, pw, ph)
+                    cr.clip()
                 cr.set_source(key_noise_pattern(scale))
                 cr.paint()
                 cr.restore()
@@ -1660,7 +1718,7 @@ class App(Gtk.ApplicationWindow):
             if st.noise:
                 dither_paint(st.noise, mask_has(st.fill_mask, "noise"), mask_has(st.font_mask, "noise"))
             if st.erosion:
-                dither_paint(st.erosion, mask_has(st.fill_mask, "erosion"), mask_has(st.font_mask, "erosion"))
+                dither_paint(st.erosion, mask_has(st.fill_mask, "erosion"), mask_has(st.font_mask, "erosion"), True)
         cr.restore()
 
     def draw_panel_rows(self, cr, spec):
@@ -1938,14 +1996,34 @@ class App(Gtk.ApplicationWindow):
         # or erosion show both') - both layers live through the steppers,
         # with the same fill/font parity the board applies: the fill mask
         # occludes cells minus the ink carve, the font mask closes the ink,
-        # both name it and the layer is gone.  The preview has no bar.
+        # both name it and the layer is gone.  The coarse-erosion carve
+        # rides along (request: 'backlight glow and grabbed / pressed key
+        # should ignore erosion above 1.5') as its own SECOND clip stage -
+        # one rect for the pressed cell (the bleed's bound contains it when
+        # the glow is on), so no parity cancellation with the mask rects.
+        dcarve = None
+        if st.erosion > 1.5:
+            gkx, gkw = x + 3 * (w / 4) + 1.0, w / 4 - 2.0
+            if st.glow_power > 0:
+                ghalf = (kh - 2) / 2
+                if st.glow_noise:
+                    d = ghalf * 1.05 * st.glow_size + 2
+                    dcarve = (gkx - d, y + 1 - d, gkw + 2 * d, kh - 2 + 2 * d)
+                else:
+                    sx = max(1.0, gkw / (kh - 2))
+                    hx = sx * 2.1 * ghalf * st.glow_size + 2
+                    vy = 2.1 * ghalf * st.glow_size + 2
+                    dcarve = (gkx + gkw / 2 - hx, y + 1 + (kh - 2) / 2 - vy, 2 * hx, 2 * vy)
+            else:
+                dcarve = (gkx, y + 1, gkw, kh - 2)
         for scale, layer in ((st.noise, "noise"), (st.erosion, "erosion")):
             if not scale:
                 continue
             masked = mask_has(st.fill_mask, layer)
             font_masked = mask_has(st.font_mask, layer)
+            carve = layer == "erosion" and dcarve
             cr.save()
-            if not masked and not font_masked:
+            if not masked and not font_masked and not carve:
                 cr.rectangle(x, y, w, h); cr.clip()
             else:
                 cr.set_fill_rule(cairo.FILL_RULE_EVEN_ODD)
@@ -1959,6 +2037,12 @@ class App(Gtk.ApplicationWindow):
                     for fx, fy, fw, fh in inks:
                         cr.rectangle(fx, fy, fw, fh)
                 cr.clip()
+                if carve:
+                    cr.set_fill_rule(cairo.FILL_RULE_EVEN_ODD)
+                    cr.new_path()
+                    cr.rectangle(x, y, w, h)
+                    cr.rectangle(*dcarve)              # the pressed cell + its bleed
+                    cr.clip()
             cr.set_source(key_noise_pattern(scale))
             cr.paint()
             cr.restore()

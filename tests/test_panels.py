@@ -554,6 +554,51 @@ class AppearancePaneTests(unittest.TestCase):
             del os.environ["HINGEBOARD_GLOW_POWER"]
             self.app.close_panel()
 
+    def test_preview_carves_coarse_erosion_around_the_pressed_cell(self):
+        """Above 1.5 the pressed cell and its bleed ignore the erosion layer
+        (request 2026-12-10: 'backlight glow and grabbed / pressed key should
+        ignore erosion above 1.5') - the Appearance preview shows the carve
+        exactly as the board paints it."""
+        import cairo
+        st = self.app.st
+        st.style, st.chromo, st.red_labels, st.filled = "chromo-filled", True, True, True
+        st.raised, st.glow_noise, st.rgb, st.wave = False, True, (1.0, 0.02, 0.0), 0
+        st.noise, st.bar_theme = 0, True
+        st.font_mask, st.fill_mask = "off", "off"
+        st.glow_power, st.glow_size = 1.0, 1.0
+        old_rot, self.ns["ROT"] = self.ns["ROT"], 0
+        old_size = (self.app.area.w, self.app.area.h)
+        self.app.area.w, self.app.area.h = 654, 245
+        try:
+            self.app.open_panel("appearance")
+
+            def black_in_down_cell():
+                surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 654, 245)
+                self.app.draw(self.app.area, cairo.Context(surf), 654, 245)
+                surf.flush()
+                data, stride = bytes(surf.get_data()), surf.get_stride()
+                prev = next(it for it in self.app.items() if it[1] == ("appearance", "theme"))
+                px0, py0, pw, ph = int(prev[3]) + 5, int(prev[4]) + 5, int(prev[5]) - 10, int(prev[6]) - 22
+                # the down cell's top-left region: label-free (the 'G' and its
+                # halo sit mid-cell), black there is the dither's cells
+                black = 0
+                for yy in range(py0 + 3, py0 + 10):
+                    for xx in range(px0 + int(3 * pw / 4) + 4, px0 + int(3.25 * pw / 4) - 2):
+                        i = yy * stride + xx * 4
+                        if data[i] == 0 and data[i + 1] == 0 and data[i + 2] == 0:
+                            black += 1
+                return black
+
+            st.erosion = 3
+            self.assertEqual(black_in_down_cell(), 0, "the pressed preview cell must stay clean")
+            st.erosion = 1.5
+            self.assertGreater(black_in_down_cell(), 2, "the fine grades still cut the cell")
+        finally:
+            self.app.close_panel()
+            self.ns["ROT"] = old_rot
+            self.app.area.w, self.app.area.h = old_size
+            st.erosion = 0
+
 
 class GradientPaneTests(unittest.TestCase):
     """The Gradient pane (request 2026-12-10: "nesting the gradient knobs

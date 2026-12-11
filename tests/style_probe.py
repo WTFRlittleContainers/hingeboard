@@ -234,6 +234,61 @@ assert p0 == 0, p0                        # power off: no bleed at all
 assert p2 > near * 1.5, (near, p2)        # the intensity scales the alpha
 assert s05 == 0, s05                      # half size: the reach no longer crosses the gap
 assert s2 > 1000, s2                      # double size: the dead gap floods
+
+# the coarse-erosion carve (request 2026-12-10: 'backlight glow and grabbed
+# / pressed key should ignore erosion above 1.5'): above 1.5 the pressed
+# face and its bleed stay clean - the press feedback reads as a smooth
+# backlight, not a holed stencil - while a resting neighbour keeps the grain
+# and the fine grades (<= 1.5) still cut the face itself.
+st.noise = 0
+
+
+def ecount(x0, y0, x1, y1):
+    surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 720, 474)
+    app.draw(app.area, cairo.Context(surf), 720, 474)
+    surf.flush()
+    data, stride = bytes(surf.get_data()), surf.get_stride()
+    n = 0
+    for yy in range(y0, y1):
+        for xx in range(x0, x1):
+            i = yy * stride + xx * 4
+            if data[i] < 8 and data[i + 1] < 8 and data[i + 2] < 8:
+                n += 1
+    return n
+
+
+fx0, fx1 = int(tkey[3]) + 6, int(tkey[3] + tkey[5]) - 6
+fy0, fy1 = int(tkey[4]) + 8, int(tkey[4] + tkey[6]) - 8
+rk = min((it for it in items if it[0] == "key" and abs(it[4] - tkey[4]) < 2
+          and it[3] > tkey[3] + tkey[5]), key=lambda it: it[3])   # the resting neighbour right of it
+rx0, rx1 = int(rk[3]) + 6, int(rk[3] + rk[5]) - 6
+
+
+def edge_strips(x0, x1, y0, y1):
+    """The face's label-free frame: the glyph's halo is black regardless of
+    the dither, so the pin samples the cell's top and bottom bands instead -
+    a wide label ('Esc' spans 30 of 42px) can reach the side strips."""
+    return ((x0, y0, x1, y0 + 8), (x0, y1 - 8, x1, y1))
+
+
+def estrip(rects):
+    return sum(ecount(*r) for r in rects)
+
+
+st.erosion = 3
+c3_face = estrip(edge_strips(fx0, fx1, fy0, fy1))
+c3_seam = ecount(tcx - 20, ty - 4, tcx + 20, ty - 1)             # the glow's seam above the key
+c3_nbr = estrip(edge_strips(rx0, rx1, fy0, fy1))
+st.erosion = 1.5
+c15_face = estrip(edge_strips(fx0, fx1, fy0, fy1))
+st.erosion = 0
+print("erosion carve: face@3 %d, seam@3 %d, neighbour@3 %d, face@1.5 %d"
+      % (c3_face, c3_seam, c3_nbr, c15_face))
+assert c3_face == 0, c3_face                 # the grabbed face ignores the coarse layer
+assert c3_seam == 0, c3_seam                # ...and its bleed stays smooth
+assert c3_nbr > 50, c3_nbr                  # the resting neighbour keeps it
+assert c15_face > 20, c15_face              # the fine grades still cut the face
+
 # restore the probe's convention for the sections below: the outline-theme
 # fields render_surface inherits (filled=False), the chromo grain preset,
 # and the pressed spacebar (this section borrowed all three)
@@ -241,10 +296,15 @@ st.glow_noise = True
 st.filled = False
 app.touch = {"glow": key}
 
-# the mode matrix: a pressed bar cell, Noise 1 + Erosion 3 both active
+# the mode matrix: a pressed bar cell, Noise 1 + Erosion 1.5 both active.
+# (Erosion runs at 1.5, not 3: the coarse-erosion carve (2026-12-10, 'backlight
+# glow and grabbed / pressed key should ignore erosion above 1.5') would clip
+# the layer out of the pressed bar cell at 3 - the matrix measures both
+# layers ON it, so it sits just under the threshold.  Density is
+# scale-invariant, so the counts are the same numbers either way.)
 hover = next(it for it in items if it[0] == "bar" and it[1] == "hover")
 app.touch = {"barprobe": hover}
-st.noise, st.erosion = 1, 3
+st.noise, st.erosion = 1, 1.5
 bys = range(int(hover[4]) + 6, int(hover[4] + hover[6]) - 6)
 bxs = range(int(hover[3]) + 6, int(hover[3] + hover[5]) - 6)
 counts = {}

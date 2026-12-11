@@ -249,7 +249,12 @@ bleed, live through the pane's Glow and Size steppers (request 2026-12-10: "expo
 glow around pressed keys to settings. the user should be able to control intensity and size").
 Both knobs are multipliers on the glow presets' constants — `glow-power` 0–2 (0 writes the explicit
 word `off` and kills the bleed), `glow-size` 0.5–2.5 — so the defaults reproduce the landed look
-byte-identically; the Noise and Erosion steppers share their row, Glow and Size the next.
+byte-identically; the Noise and Erosion steppers share their row, Glow and Size the next. Above
+Erosion 1.5 the coarse layer also steps around the press itself: every grabbed key and the bleed it
+casts are carved out of the erosion pass (request 2026-12-10: "backlight glow and grabbed / pressed
+key should ignore erosion above 1.5") — the press feedback reads as a smooth backlight, not a holed
+stencil — while the fine grades (≤ 1.5) still grain the face, and resting keys keep the layer at
+every grade.
 `HINGEBOARD_NOISE` is the sane fine grain
 (0.1–2, default 0.6 for chromo themes and 0 otherwise, the random cells stay irregular); `HINGEBOARD_EROSION` is the second dither layer (0.5–8); 0 is off.
 The two are independent knobs: both may be active at once and their black cells union into one texture. `HINGEBOARD_FONT_MASK`
