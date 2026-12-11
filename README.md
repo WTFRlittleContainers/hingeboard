@@ -254,7 +254,11 @@ Erosion 1.5 the coarse layer also steps around the press itself: every grabbed k
 casts are carved out of the erosion pass (request 2026-12-10: "backlight glow and grabbed / pressed
 key should ignore erosion above 1.5") — the press feedback reads as a smooth backlight, not a holed
 stencil — while the fine grades (≤ 1.5) still grain the face, and resting keys keep the layer at
-every grade.
+every grade. The carve hugs the press: the grabbed face plus a 5 px seam ring, never the glow's full
+radius — a radius-sized carve read as a hard-edged clean rectangle reaching into the neighbours'
+faces, flickering with every press (operator 2026-12-10: "affects erosion in its range / radius
+making for a jarring visual"); the bleed's dim tail tolerates the grain, the face and its bright
+seam do not.
 `HINGEBOARD_NOISE` is the sane fine grain
 (0.1–2, default 0.6 for chromo themes and 0 otherwise, the random cells stay irregular); `HINGEBOARD_EROSION` is the second dither layer (0.5–8); 0 is off.
 The two are independent knobs: both may be active at once and their black cells union into one texture. `HINGEBOARD_FONT_MASK`

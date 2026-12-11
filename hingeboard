@@ -1378,24 +1378,20 @@ class App(Gtk.ApplicationWindow):
             if kind in ("key", "pkey", "pbtn", "dir", "win"):
                 fills.append((x, y, iw, ih))   # the fill mask occludes whole key cells, every theme
             if it[:3] in pressed and kind in GLOW_KINDS:
-                # ONE rect per pressed key: the bleed's bound contains the
-                # face, and two overlapping rects would toggle their overlap
-                # back on under even-odd parity.  With the glow off, the
-                # grabbed face alone.
+                # ONE rect per pressed key, hugging the press: the face plus
+                # its immediate seam ring - NOT the glow's full reach, which
+                # at coarse grades carved a hard-edged clean rectangle deep
+                # into the neighbours' faces and flickered with every press
+                # (operator 2026-12-10: 'affects erosion in its range /
+                # radius making for a jarring visual').  The dim tail of the
+                # bleed tolerates the grain; the face and the bright seam
+                # ring do not.
                 if st.glow_power > 0:
-                    half = min(iw, ih) / 2
-                    if st.glow_noise:
-                        d = half * 1.05 * st.glow_size + 2
-                        press_carve.append((x - d, y - d, iw + 2 * d, ih + 2 * d))
-                    else:
-                        sx = max(1.0, iw / ih)
-                        hx = sx * 2.1 * half * st.glow_size + 2
-                        vy = 2.1 * half * st.glow_size + 2
-                        press_carve.append((x + iw / 2 - hx, y + ih / 2 - vy, 2 * hx, 2 * vy))
+                    press_carve.append((x - 5, y - 5, iw + 10, ih + 10))
                 else:
                     press_carve.append((x, y, iw, ih))
                 self.draw_glow(cr, x, y, iw, ih, kind)
-        press_carve = merge_rects(press_carve)   # disjoint: two held keys' bleeds must not cancel
+        press_carve = merge_rects(press_carve)   # disjoint: two held keys' rings must not cancel
         overlays = []                      # labels/icons drawn under the dither; the font mask clips its layers out of their ink
         font_rects = []                    # the ink boxes the font mask protects (labels, chevrons)
         for it in items:
@@ -2005,15 +2001,7 @@ class App(Gtk.ApplicationWindow):
         if st.erosion > 1.5:
             gkx, gkw = x + 3 * (w / 4) + 1.0, w / 4 - 2.0
             if st.glow_power > 0:
-                ghalf = (kh - 2) / 2
-                if st.glow_noise:
-                    d = ghalf * 1.05 * st.glow_size + 2
-                    dcarve = (gkx - d, y + 1 - d, gkw + 2 * d, kh - 2 + 2 * d)
-                else:
-                    sx = max(1.0, gkw / (kh - 2))
-                    hx = sx * 2.1 * ghalf * st.glow_size + 2
-                    vy = 2.1 * ghalf * st.glow_size + 2
-                    dcarve = (gkx + gkw / 2 - hx, y + 1 + (kh - 2) / 2 - vy, 2 * hx, 2 * vy)
+                dcarve = (gkx - 5, y + 1 - 5, gkw + 10, kh - 2 + 10)   # the press + its seam ring, as the board carves
             else:
                 dcarve = (gkx, y + 1, gkw, kh - 2)
         for scale, layer in ((st.noise, "noise"), (st.erosion, "erosion")):
