@@ -219,8 +219,11 @@ class AppearancePaneTests(unittest.TestCase):
         self.cfg = os.path.join(self.home, ".config", "hingeboard")
         import shutil
         shutil.rmtree(os.path.join(self.cfg, "pins"), ignore_errors=True)   # pin dirs are per-test state
-        for f in ("glow", "noise", "erosion", "bar-theme", "font-mask", "fill-mask",
-                  "glow-power", "glow-size"):
+        # every shared knob word goes too: a surviving word makes the next
+        # apply's pin_migrate treat the sandbox as a pre-§87 config and
+        # materialise pins mid-class (caught 2026-12-11: the gradient test's
+        # leftover glow/grad-orient words pinned the whole class)
+        for f in ("glow",) + self.ns["PINNABLE"]:
             try:
                 os.unlink(os.path.join(self.cfg, f))
             except OSError:
@@ -284,11 +287,11 @@ class AppearancePaneTests(unittest.TestCase):
         self.release("erosion+")
         self.assertEqual(self.word("erosion"), "1")
         self.assertEqual(self.app.st.erosion, 1.0)
-        # erosion off is explicit off (the migration materialises the default
-        # word the moment the stepper removes the file); noise survives
+        # erosion off removes its file; noise survives (§87: a fresh config
+        # has no materialised pins - the knob's file is simply gone)
         self.release("erosion-")
         self.release("erosion-")
-        self.assertEqual(self.word("erosion"), "off")
+        self.assertIsNone(self.word("erosion"))
         self.assertEqual(self.app.st.erosion, 0)
         self.assertEqual(self.word("noise"), "0.7")
         self.assertEqual(self.app.st.noise, 0.7)
@@ -320,7 +323,7 @@ class AppearancePaneTests(unittest.TestCase):
         self.assertEqual(self.word("noise"), "off")    # the bottom is explicit off
         for _ in range(15):
             self.release("erosion-")
-        self.assertEqual(self.word("erosion"), "off")   # the bottom is explicit off
+        self.assertIsNone(self.word("erosion"))    # the bottom removes the file
 
     def test_toggles_write_files(self):
         self.assertTrue(self.app.st.bar_theme)            # default follow, no file
@@ -363,7 +366,7 @@ class AppearancePaneTests(unittest.TestCase):
         self.release("noise+")                          # an edit on the pin file
         self.assertEqual(self.word("noise"), "0.7")     # chromo's default 0.6 + one grade
         self.release("revert")
-        self.assertEqual(self.word("noise"), "0.6")     # restored to the pre-open word
+        self.assertIsNone(self.word("noise"))            # restored to absent
         self.assertEqual(self.app.st.noise, 0.6)        # the chromo default again
         self.assertEqual(self.app.panel, "appearance")  # revert keeps the pane open
         self.release("theme-next")                       # a second edit round
@@ -385,7 +388,7 @@ class AppearancePaneTests(unittest.TestCase):
             self.assertIsNone(self.word("glow"))          # no losing file written
             self.assertEqual(self.app.st.style, "white")   # env still wins
             self.release("erosion+")
-            self.assertEqual(self.word("erosion"), "off")   # its env owns it: the word never moves
+            self.assertIsNone(self.word("erosion"))        # its env owns it
             self.assertEqual(self.app.st.erosion, 3.0)
             self.release("noise+")                        # noise is NOT blocked by the erosion env
             self.assertEqual(self.word("noise"), "0.1")   # white's default is 0 -> first grade
@@ -508,9 +511,9 @@ class AppearancePaneTests(unittest.TestCase):
         self.assertAlmostEqual(st.glow_size, 1.25)
         self.release("size-")                      # back to 1.0
         self.assertAlmostEqual(st.glow_size, 1.0)
-        self.release("revert")                      # pre-open words restored
-        self.assertEqual(self.word("glow-power"), "1")
-        self.assertEqual(self.word("glow-size"), "1")
+        self.release("revert")                      # pre-open absence restored
+        self.assertIsNone(self.word("glow-power"))
+        self.assertIsNone(self.word("glow-size"))
         self.assertAlmostEqual(st.glow_power, 1.0)
 
         # the preview shows the bleed around its pressed cell, live through
@@ -555,7 +558,7 @@ class AppearancePaneTests(unittest.TestCase):
             self.app.open_panel("appearance")
             self.assertEqual(self.app.panel_text("power"), "(env override)")
             self.release("power-")                 # inert: the env owns the knob
-            self.assertEqual(self.word("glow-power"), "1")   # the pin never moved
+            self.assertIsNone(self.word("glow-power"))
             self.release("size+")
             self.assertEqual(self.word("glow-size"), "1.25")
         finally:
@@ -607,12 +610,12 @@ class AppearancePaneTests(unittest.TestCase):
             self.app.area.w, self.app.area.h = old_size
             st.erosion = 0
 
-    def test_unpin_opts_a_knob_into_the_shared_state(self):
-        """§85's polarity: pinned is the DEFAULT - a theme's edits stay local
-        with no gesture at all.  A long press OPTS the knob OUT: it follows
-        the shared state (its edits land in the shared pool, other themes'
-        pins untouched); a second long press re-pins at the live value, so
-        the look never jumps."""
+    def test_a_long_press_pins_and_the_second_unpins(self):
+        """§87: a pin is its FILE.  A factory-fresh config begins unpinned -
+        edits land in the shared pool and every theme follows them; a long
+        press PINS the knob (a live snapshot, so the look holds and later
+        edits stay local); a second long press unpins (the knob follows the
+        shared state again); a third re-pins at the value it shows."""
         st = self.app.st
         app = self.app
         pin = os.path.join(self.home, ".config", "hingeboard", "pins", st.style, "noise")
@@ -620,71 +623,79 @@ class AppearancePaneTests(unittest.TestCase):
         shared = os.path.join(self.cfg, "noise")
         self.app.open_panel("appearance")
         try:
-            # the default: an edit writes the theme's own pin, never the shared pool
+            # the fresh default: an edit lands in the SHARED pool and every
+            # theme follows it (the statefulness a pin opts out of)
             self.release("noise+")
-            self.assertEqual(open(pin).read().strip(), "0.7")
-            self.assertFalse(os.path.exists(shared))
-            # another theme holds its own value - nothing propagates
+            self.assertEqual(self.word("noise"), "0.7")
+            self.assertTrue(os.path.exists(shared))
+            self.assertFalse(os.path.exists(pin))
             self.ns["write_word"]("glow", "chromo-filled")
             st.apply()
-            self.assertAlmostEqual(st.noise, 0.6)        # chromo-filled's own default
+            self.assertAlmostEqual(st.noise, 0.7)     # the edit travelled
             self.ns["write_word"]("glow", "chromo")
             st.apply()
-            self.assertAlmostEqual(st.noise, 0.7)        # back: the pin held
-            # a long press opts the knob OUT into the shared state
+            # a long press PINS: the live value snapshots into the theme's pin
             app.last_hold = 1.0
             self.release("noise+")
-            self.assertTrue(os.path.exists(marker))
-            self.assertFalse(os.path.exists(pin))
-            st.apply()
-            self.assertAlmostEqual(st.noise, 0.6)       # no shared file: the theme default
-            # now a shared edit moves it - and only it; other themes keep pins
+            self.assertEqual(open(pin).read().strip(), "0.7")
+            # a short tap now writes the pin; a shared edit cannot reach it
+            app.last_hold = 0.0
+            self.release("noise+")
+            self.assertEqual(open(pin).read().strip(), "0.8")
             with open(shared, "w") as f:
                 f.write("1.6\n")
             st.apply()
-            self.assertAlmostEqual(st.noise, 1.6)
+            self.assertAlmostEqual(st.noise, 0.8)
             self.ns["write_word"]("glow", "chromo-filled")
             st.apply()
-            self.assertAlmostEqual(st.noise, 0.6)       # the other theme never followed
+            self.assertAlmostEqual(st.noise, 1.6)     # the unpinned theme followed
             self.ns["write_word"]("glow", "chromo")
             st.apply()
-            # a second long press re-pins: snapshot at the shared value, no jump
+            # a second long press unpins: the shared state returns
+            app.last_hold = 1.0
+            self.release("noise+")
+            self.assertFalse(os.path.exists(pin))
+            self.assertTrue(os.path.exists(marker))
+            st.apply()
+            self.assertAlmostEqual(st.noise, 1.6)
+            # a third re-pins at the value it shows: no jump
             app.last_hold = 1.0
             self.release("noise+")
             self.assertFalse(os.path.exists(marker))
             self.assertEqual(open(pin).read().strip(), "1.6")
-            st.apply()
-            self.assertAlmostEqual(st.noise, 1.6)
         finally:
             app.last_hold = 0.0
             self.app.close_panel()
             st.apply()
 
     def test_the_pin_legend_flips_the_whole_theme(self):
-        """§85: the whole theme is pinned by default; the legend's long press
-        opts the WHOLE theme into the shared state (every pin and per-knob
-        opt-out marker goes); a second long press re-pins everything at the
-        values it shows.  While the theme is shared, a control's own long
-        press pins just that knob back out."""
+        """§87's legend: a long press on a fresh theme materialises every
+        knob at the values it shows (the theme leaves the shared state); a
+        knob's own long press unpins just it; the legend again opts the
+        WHOLE theme out into the shared pool; and a shared theme pins back
+        in with a full snapshot."""
         st = self.app.st
         app = self.app
         d = os.path.join(self.home, ".config", "hingeboard", "pins", st.style)
         self.app.open_panel("appearance")
         try:
-            # into the shared state, whole
+            # a fresh theme: the hold pins it whole
             app.last_hold = 1.0
             self.release("pin")
-            self.assertTrue(os.path.exists(os.path.join(d, "SHARED")))
             for knob in self.ns["PINNABLE"]:
-                self.assertFalse(os.path.exists(os.path.join(d, knob)), knob)
-            st.apply()
-            self.assertAlmostEqual(st.noise, 0.6)       # the shared pool / the theme default
-            # while the theme is shared, a control's long press pins just it
+                self.assertTrue(os.path.exists(os.path.join(d, knob)), knob)
+            self.assertFalse(os.path.exists(os.path.join(d, "SHARED")))
+            # a knob's long press unpins just it
             app.last_hold = 1.0
             self.release("noise+")
-            self.assertTrue(os.path.exists(os.path.join(d, "noise")))
-            self.assertTrue(os.path.exists(os.path.join(d, "SHARED")))   # the theme marker stays
-            # the legend again: back to fully pinned, snapshotted at the live look
+            self.assertFalse(os.path.exists(os.path.join(d, "noise")))
+            self.assertTrue(os.path.exists(os.path.join(d, "shared", "noise")))
+            # the legend again: the whole theme opts out into the shared pool
+            app.last_hold = 1.0
+            self.release("pin")
+            self.assertEqual(os.listdir(d), ["SHARED"], os.listdir(d))
+            st.apply()                     # every knob reads the shared pool now
+            # and back in: all thirteen materialise at the live look
             app.last_hold = 1.0
             self.release("pin")
             self.assertFalse(os.path.exists(os.path.join(d, "SHARED")))
@@ -750,6 +761,13 @@ class AppearancePaneTests(unittest.TestCase):
             self.ns["ROT"] = old_rot
             self.app.area.w, self.app.area.h = old_size
             self.app.mode, self.app.pack_id, self.app.lrt = old_mode
+            # leave the sandbox fresh: the theme word and the gradient words
+            # this test wrote go, or the next test's apply materialises pins
+            for f in ("glow", "grad-orient"):
+                try:
+                    os.unlink(os.path.join(self.cfg, f))
+                except OSError:
+                    pass
             st.apply()
 
     def test_chromo_key_preserves_chromo_tide(self):
@@ -926,7 +944,7 @@ class GradientPaneTests(unittest.TestCase):
         self.app.release(("panel", ("gradient", "rotate"), "", 0, 0, 10, 10))
         self.assertEqual(self.word("grad-angle"), "45")
         self.release("revert")
-        self.assertEqual(self.word("grad-angle"), "0")     # cancelled to the pre-open word
+        self.assertIsNone(self.word("grad-angle"))    # cancelled back to absent
         self.assertAlmostEqual(st.grad_angle, 0.0)
         self.assertEqual(self.app.panel, "gradient")   # still open
         self.release("back")
@@ -982,7 +1000,7 @@ class GradientPaneTests(unittest.TestCase):
             self.assertEqual(self.word("grad-blend"), want)
             self.assertEqual(st.grad_blend, want)
         self.release("revert")                        # cancelled: back to the open-time state
-        self.assertEqual(self.word("grad-blend"), "normal")   # the pre-open word
+        self.assertIsNone(self.word("grad-blend"))    # the file was absent at open
         self.assertEqual(st.grad_blend, "normal")
 
     def test_flip_mirrors_the_ramp_and_toggles(self):
@@ -997,7 +1015,7 @@ class GradientPaneTests(unittest.TestCase):
         self.assertEqual(self.word("grad-flip"), "1")
         self.assertTrue(st.grad_flip)
         self.assertAlmostEqual(st.flow_phase(100, 60), 220.0)   # the mirror
-        self.assertEqual(self.word("grad-blend"), "normal")   # untouched: not a blend mode
+        self.assertEqual(self.word("grad-blend"), None)       # not a blend mode
         self.release("flip")
         self.assertEqual(self.word("grad-flip"), "0")
         self.assertFalse(st.grad_flip)
@@ -1014,8 +1032,8 @@ class GradientPaneTests(unittest.TestCase):
         self.assertEqual(self.word("grad-invert"), "1")
         self.assertTrue(st.grad_invert)
         self.assertAlmostEqual(st.flow_phase(100, 60), 40.0)   # the axis is untouched
-        self.assertEqual(self.word("grad-blend"), "normal")   # untouched: not a blend mode
-        self.assertEqual(self.word("grad-flip"), "0")            # nor the flip
+        self.assertEqual(self.word("grad-blend"), None)       # not a blend mode
+        self.assertEqual(self.word("grad-flip"), None)        # nor the flip
         self.release("invert")
         self.assertEqual(self.word("grad-invert"), "0")
         self.assertFalse(st.grad_invert)
@@ -1092,7 +1110,7 @@ class GradientPaneTests(unittest.TestCase):
         cx, cy, R = x + w / 2, y + h / 2, min(w, h) * 0.5
         self.app.drag(stick, cx + 0.7 * R, cy)            # push right
         self.assertAlmostEqual(self.app.st.grad_angle, 0.0)
-        self.assertEqual(self.word("grad-angle"), "0")     # the pin holds its word until release
+        self.assertIsNone(self.word("grad-angle"))        # live only until release
         self.app.drag(stick, cx, cy - 0.7 * R)             # push up
         self.assertAlmostEqual(self.app.st.grad_angle, 90.0)
         self.app.drag(stick, cx - 0.7 * R, cy - 0.7 * R)   # up-left diagonal
@@ -1126,7 +1144,7 @@ class GradientPaneTests(unittest.TestCase):
         self.app.drag(stick, cx + R, cy)                   # full right
         self.assertAlmostEqual(st.grad_ox, 0.5, places=4)
         self.assertAlmostEqual(st.grad_oy, 0.0, places=4)
-        self.assertEqual(self.word("grad-origin"), "+0.00,+0.00")   # the pin holds its word until release
+        self.assertIsNone(self.word("grad-origin"))        # live only until release
         self.app.drag(stick, cx + 0.4 * R, cy + 0.6 * R)   # down-right partial
         self.assertAlmostEqual(st.grad_ox, 0.2, places=4)
         self.assertAlmostEqual(st.grad_oy, 0.3, places=4)
@@ -1151,7 +1169,7 @@ class GradientPaneTests(unittest.TestCase):
             self.app.drag(stick, cx, cy - 0.7 * R)        # the drag is inert under env
             self.assertAlmostEqual(self.app.st.grad_angle, 45.0)
             self.app.release(stick)
-            self.assertEqual(self.word("grad-angle"), "0")      # the pin never moved
+            self.assertIsNone(self.word("grad-angle"))     # no losing file written
             rlabel = next(it for it in self.app.items() if it[1] == ("gradient", "readout"))[2]
             self.assertIn("env", rlabel)                   # the readout badges the angle
             ostick = next(it for it in self.app.items() if it[1] == ("gradient", "origin"))

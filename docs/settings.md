@@ -172,6 +172,24 @@ joystick rings follow: grey at rest, white when that stick's knob is opted out (
 outranks white); the pin glyphs beside the sticks stay always-drawn, dim grey while pinned, white
 while opted out. `PIN_BLUE` no longer paints anything (kept defined as §84/§85 history).
 
+**3.10c — §87: a pin is its file, and the factory state is unpinned** (request 2026-12-11: "grey
+should be darker and the pin glyph should appear. white for unpinned, and orange for value changed
+from pinned 'defaults' that are stateful across our default shipped themes. new configs should ship
+with our default values and begin unpinned from there"): `knob_pinned` is now literally the pin
+file's existence (no more default-pinned routing), so the gesture works identically in a
+materialised world — where the hold opts the knob out — and in a fresh one, where it pins. A fresh
+config writes only the `INIT` marker: every knob unpinned at the shared defaults, settings stateful
+across themes, pinning opt-in. Pre-§87 configs (a pins root or any shared knob word) are carried
+into the pinned world once, materialising every theme's missing pins at the values it showed — the
+operator's pins stand untouched. The **three-state marking**: unpinned = the interface white stroke;
+pinned at the theme's shipped default (`knob_live_word == knob_default_word`) = a darker grey
+(0.38, 0.40, 0.46); pinned and changed from that default = orange. The old toggle on-orange is
+subsumed — a toggle away from its default IS the change the orange marks — and plain buttons keep
+the neutral grey/accent. The **legend is always drawn** now (white when at least one knob is
+unpinned, dim grey otherwise); the joystick rings carry the same three states, and the theme-level
+legend hold gained a third branch: a fresh theme (no pin files) pins whole, a pinned one opts out
+whole, a shared one pins back in with a full snapshot.
+
 Two follow-up themes landed 2026-12-11 (request: "copy the current active hingeboard chromo-tide to
 preserve its state call it chromo-key. make another copy called chromo-red where you will make all
 that is currently blue the red and all that is red make it blue. use the exact same values"):
