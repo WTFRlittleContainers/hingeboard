@@ -160,6 +160,18 @@ way: the joystick rings' pinned colouring looked up `PIN_KNOBS["rotate"]` (which
 map keys on the pin-glyph cids), so the rings were never blue; the draw now maps the stick cids to
 their knobs directly.
 
+**3.10b — the §86 colouration** (request 2026-12-11: "yes pinned shouldnt be blue. it should be grey
+then unpinned is the default white of interface"): with pinned as the resting state, blue-at-rest was
+noise, so the marking moved to the rare state. A **pinned** control renders exactly the pane's
+normal look — the grey stroke (0.55, 0.57, 0.65), the neutral label, no coloration anywhere. An
+**opted-out** control is marked by its stroke alone rendering the **interface white** (0.92, 0.93,
+0.95); the value labels carry no marking. The legend glyph is **not drawn at all** while every knob
+is pinned, and appears (in the same white) only when at least one knob is unpinned — it denotes what
+the white means, exactly as the §84 spec tied its appearance to the existence of a marking. The
+joystick rings follow: grey at rest, white when that stick's knob is opted out (the env orange still
+outranks white); the pin glyphs beside the sticks stay always-drawn, dim grey while pinned, white
+while opted out. `PIN_BLUE` no longer paints anything (kept defined as §84/§85 history).
+
 Two follow-up themes landed 2026-12-11 (request: "copy the current active hingeboard chromo-tide to
 preserve its state call it chromo-key. make another copy called chromo-red where you will make all
 that is currently blue the red and all that is red make it blue. use the exact same values"):

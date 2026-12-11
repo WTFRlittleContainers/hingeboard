@@ -1949,16 +1949,10 @@ class App(Gtk.ApplicationWindow):
                         cr.show_text(part)
                     continue
                 _, ext = fit_font(lab, min(19, ih * 0.52), 13, iw - 10)
-                # a stepper's value label reads the pin blue when its knob is
-                # pinned (the cluster reads as one pinned control)
-                vk = {"noise-v": "noise", "erosion-v": "erosion",
-                      "power-v": "glow-power", "size-v": "glow-size"}.get(cid)
-                if vk and knob_pinned(vk):
-                    cr.set_source_rgb(*PIN_BLUE)
+                # §86: the value labels carry no state marking at all - the
+                # stroke alone tells the routing (the pane's neutral ink)
                 cr.move_to(x + (iw - ext.width) / 2 - ext.x_bearing, y + (ih - ext.height) / 2 - ext.y_bearing)
                 cr.show_text(lab)
-                if vk and knob_pinned(vk):
-                    cr.set_source_rgb(0.92, 0.93, 0.95)   # restore the pane's neutral ink
                 continue
             if kind == "preview":
                 rrect(cr, x, y, iw, ih, 10)
@@ -1981,19 +1975,21 @@ class App(Gtk.ApplicationWindow):
                 # the live angle (0 deg right, 90 up).  'origin': the nub IS
                 # the offset vector, centre = recentred.  Orange ring = an
                 # env override owns that joystick (its drag is inert); the
-                # pin blue = the knob is pinned to this theme (2026-12-11).
+                # interface WHITE ring = the knob is OPTED OUT into the
+                # shared state (§86: the default - pinned - reads the pane's
+                # normal grey, so the rare state carries the marking).
                 st = self.st
                 R = max(6.0, min(iw, ih) * 0.5 - 6)
                 cx, cy = x + iw / 2, y + ih / 2
                 envk = "gradangle" if cid == "rotate" else "gradorigin"
                 # the sticks' own knobs (PIN_KNOBS keys on the pin-glyph cids;
                 # a hold on the stick itself stays a drag, never a pin toggle)
-                pinned = knob_pinned({"rotate": "grad-angle",
-                                      "origin": "grad-origin"}.get(cid, ""))
+                shared = not knob_pinned({"rotate": "grad-angle",
+                                          "origin": "grad-origin"}.get(cid, ""))
                 if env_override(envk):
                     ring = (0.95, 0.55, 0.10)
-                elif pinned:
-                    ring = PIN_BLUE
+                elif shared:
+                    ring = (0.92, 0.93, 0.95)
                 else:
                     ring = (0.55, 0.57, 0.65)
                 cr.set_source_rgb(*ring); cr.set_line_width(2)
@@ -2006,22 +2002,24 @@ class App(Gtk.ApplicationWindow):
                 else:
                     nx = cx + (st.grad_ox / 0.5) * R * 0.72
                     ny = cy + (st.grad_oy / 0.5) * R * 0.72
-                cr.set_source_rgb(*((0.25, 0.55, 0.95) if down else
-                                    (PIN_BLUE if pinned else (0.92, 0.93, 0.95))))
+                cr.set_source_rgb(*((0.25, 0.55, 0.95) if down else (0.92, 0.93, 0.95)))
                 cr.new_path(); cr.arc(nx, ny, max(5.0, R * 0.22), 0, 2 * math.pi); cr.fill()
                 continue
             if kind == "pin":
-                # The pin glyphs (request 2026-12-11).  The pane-corner legend:
-                # lit when at least one knob is pinned for this theme - the
-                # blue colouration it sits beside means 'pinned to this theme'.
-                # Beside each joystick: that knob's own pin, a tap toggles it.
-                # A long press on the legend flips the whole theme in or out
-                # of the shared state.
+                # The pin glyphs.  §86 inverted the colouration's target:
+                # the marking (the interface white) belongs to the OPTED-OUT
+                # knob - pinned is the default and reads the pane's normal
+                # grey.  The pane-corner legend appears only when at least
+                # one knob is unpinned (it denotes what the white means); a
+                # long press on it flips the whole theme.  Beside each
+                # joystick: that knob's own pin, a tap toggles it.
                 if cid == "pin":
-                    lit = any(knob_pinned(k) for k in PINNABLE)
+                    if not any(not knob_pinned(k) for k in PINNABLE):
+                        continue              # everything pinned: no marking to denote
+                    col = (0.92, 0.93, 0.95)
                 else:
-                    lit = knob_pinned(PIN_KNOBS.get(cid, ""))
-                col = PIN_BLUE if lit else (0.30, 0.32, 0.38)
+                    col = (0.30, 0.32, 0.38) if knob_pinned(PIN_KNOBS.get(cid, "")) \
+                        else (0.92, 0.93, 0.95)
                 cx, cy = x + iw / 2, y + ih / 2
                 hr = min(iw, ih) * 0.17
                 cr.set_source_rgb(*col)
@@ -2040,17 +2038,19 @@ class App(Gtk.ApplicationWindow):
                    or (cid == "invert" and self.st.grad_invert)))
             rrect(cr, x, y, iw, ih, 10)
             if down: cr.set_source_rgb(0.25, 0.55, 0.95); cr.fill_preserve()
-            # a pinned knob's control reads the pin blue - stroke and label
-            # both (request 2026-12-11: 'make the pinned settings button
-            # stroke and font / glyph blue')
+            # §86: the marking belongs to the RARE state.  A knob opted out
+            # into the shared pool reads the interface white on its stroke;
+            # a pinned knob (the default) reads the pane's normal grey -
+            # 'pinned shouldnt be blue. it should be grey then unpinned is
+            # the default white of interface' (2026-12-11)
             pk = PIN_KNOBS.get(cid)
-            pinned = knob_pinned(pk) if pk else False
-            if pinned:
-                cr.set_source_rgb(*PIN_BLUE)
+            shared = pk is not None and not knob_pinned(pk)
+            if shared:
+                cr.set_source_rgb(0.92, 0.93, 0.95)
             else:
                 cr.set_source_rgb(*((0.95, 0.55, 0.10) if (on or c.get("accent")) else (0.55, 0.57, 0.65)))
             cr.set_line_width(2); cr.stroke()
-            cr.set_source_rgb(*(PIN_BLUE if pinned else (0.92, 0.93, 0.95)))
+            cr.set_source_rgb(0.92, 0.93, 0.95)
             _, ext = fit_font(lab, min(18, ih * 0.46), 12, iw - 10)
             cr.move_to(x + (iw - ext.width) / 2 - ext.x_bearing, y + (ih - ext.height) / 2 - ext.y_bearing)
             cr.show_text(lab)
