@@ -628,10 +628,10 @@ class AppearancePaneTests(unittest.TestCase):
             st.apply()
             self.assertAlmostEqual(st.noise, 0.6)     # chromo's shipped default
             self.assertFalse(DIRTY)
-            # an edit in saved mode: dirty, nothing on disk
+            # an edit in saved mode: dirty on the active theme, nothing on disk
             self.release("noise+")
-            self.assertEqual(DIRTY.get("noise"), "0.7")
-            self.assertFalse(os.path.exists(os.path.join(saved, "noise")))
+            self.assertEqual(DIRTY.get(st.style, {}).get("noise"), "0.7")
+            self.assertFalse(os.path.exists(os.path.join(saved, st.style, "noise")))
             st.apply()
             self.assertAlmostEqual(st.noise, 0.7)
             # the double tap's cycles keep the buffer; the hold saves it
@@ -640,10 +640,10 @@ class AppearancePaneTests(unittest.TestCase):
             self.assertEqual(self.ns["mode_choice"](), "live")
             app.last_hold = 0.0
             self.release("pin")                       # live -> saved (net zero)
-            self.assertEqual(DIRTY.get("noise"), "0.7")
+            self.assertEqual(DIRTY.get(st.style, {}).get("noise"), "0.7")
             app.last_hold = 1.0
             self.release("pin")                       # the hold: the save
-            self.assertEqual(open(os.path.join(saved, "noise")).read().strip(), "0.7")
+            self.assertEqual(open(os.path.join(saved, st.style, "noise")).read().strip(), "0.7")
             self.assertFalse(DIRTY)
             st.apply()
             self.assertAlmostEqual(st.noise, 0.7)    # still the saved word
@@ -662,36 +662,60 @@ class AppearancePaneTests(unittest.TestCase):
                 f.write("live\n")
             st.apply()
 
-    def test_saved_mode_parity_and_the_live_pool(self):
-        """§88's parity rule: 'in pinned mode all themes should follow one
-        another'.  A saved word applies to every theme; a dirty edit follows
-        across theme switches within the session; the live pool is stateful
-        as ever."""
+    def test_saved_mode_targets_only_the_theme_being_adjusted(self):
+        """§89 (1a): a saved-mode change targets ONLY the theme being
+        adjusted - the dirty edit stays on that theme and the
+        double-tap-hold save writes that theme's store alone; every other
+        theme keeps its own store.  LIVE mode stays the shared pool: a
+        change there propagates across all themes."""
         st = self.app.st
         DIRTY = self.ns["DIRTY"]
         saved = os.path.join(self.cfg, "saved")
         self.app.open_panel("appearance")
         try:
-            # seed one saved word: it renders on every theme
-            os.makedirs(saved, exist_ok=True)
-            with open(os.path.join(saved, "erosion"), "w") as f:
-                f.write("4\n")
+            # seed two themes' stores differently
+            for theme, word in (("chromo", "4"), ("chromo-filled", "2")):
+                os.makedirs(os.path.join(saved, theme), exist_ok=True)
+                with open(os.path.join(saved, theme, "erosion"), "w") as f:
+                    f.write(word + "\n")
             with open(os.path.join(self.cfg, "mode"), "w") as f:
                 f.write("saved\n")
-            for theme in ("chromo-filled", "white", "chromo-tide"):
-                with open(os.path.join(self.cfg, "glow"), "w") as f:
-                    f.write(theme + "\n")       # the theme selector writes the shared file
-                st.apply()
-                self.assertEqual(theme, st.style)
-                self.assertAlmostEqual(st.erosion, 4.0)   # parity across themes
-            # a dirty edit also follows the theme switch (the buffer is global)
-            self.release("noise+")
-            self.assertEqual(DIRTY.get("noise"), "0.7")
-            self.ns["write_word"]("glow", "chromo")
             st.apply()
-            self.assertAlmostEqual(st.noise, 0.7)     # chromo's shipped default + the dirty edit
-            self.assertAlmostEqual(st.erosion, 4.0)
+            self.assertAlmostEqual(st.erosion, 4.0)      # chromo's own store
+            # a dirty edit on chromo isolates
+            self.release("noise+")
+            self.assertEqual(DIRTY.get("chromo", {}).get("noise"), "0.7")
+            with open(os.path.join(self.cfg, "glow"), "w") as f:
+                f.write("chromo-filled\n")
+            st.apply()
+            self.assertAlmostEqual(st.erosion, 2.0)      # the other theme's own store
+            self.assertAlmostEqual(st.noise, 0.6)        # chromo-filled's shipped default
+            with open(os.path.join(self.cfg, "glow"), "w") as f:
+                f.write("chromo\n")
+            st.apply()
+            self.assertAlmostEqual(st.noise, 0.7)       # the dirty edit renders here
+            # the save writes chromo's store alone
+            app = self.app
+            app.last_hold = 0.0; self.release("pin")     # saved -> live
+            app.last_hold = 0.0; self.release("pin")     # live -> saved
+            app.last_hold = 1.0; self.release("pin")     # the hold: the save
+            self.assertEqual(open(os.path.join(saved, "chromo", "noise")).read().strip(), "0.7")
+            self.assertFalse(os.path.exists(os.path.join(saved, "chromo-filled", "noise")))
+            # live mode propagates as ever
+            with open(os.path.join(self.cfg, "mode"), "w") as f:
+                f.write("live\n")
+            DIRTY.clear()
+            st.apply()
+            self.release("noise+")
+            self.assertEqual(self.word("noise"), "0.7")   # the shared pool
+            with open(os.path.join(self.cfg, "glow"), "w") as f:
+                f.write("chromo-filled\n")
+            st.apply()
+            self.assertAlmostEqual(st.noise, 0.7)        # the edit travelled
         finally:
+            app = self.app
+            app.last_hold = 0.0
+            app.file_taps = []
             DIRTY.clear()
             self.app.close_panel()
             with open(os.path.join(self.cfg, "mode"), "w") as f:

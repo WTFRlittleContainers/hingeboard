@@ -658,8 +658,9 @@ TOGGLE_BLUE = (0.30, 0.83, 1.00)      # the actively-set toggle stroke in live m
 # ("blue from the 'white' themes", the §84 constant, now the set-state blue)
 SAVED_GREY = (0.38, 0.40, 0.46)      # the saved-mode ink: everything grey
 DIRTY_ORANGE = (0.95, 0.55, 0.10)    # an unsaved saved-mode edit's marking
-DIRTY = {}                            # knob -> word: the unsaved edits of the
-# current saved-mode session (module-level so every apply and draw sees it)
+DIRTY = {}                            # theme -> {knob: word}: the unsaved edits
+# of the current saved-mode session, per theme (§89: an edit targets only the
+# theme being adjusted) - module-level so every apply and draw sees it
 
 
 def mode_choice():
@@ -675,22 +676,26 @@ def mode_choice():
     return "saved" if word in ("saved", "file", "pinned") else "live"
 
 
-def saved_word_path(name):
-    """The saved store's word file: ~/.config/hingeboard/saved/<knob> - ONE
-    global store (the §88 parity rule: all themes follow one another)."""
-    return os.path.expanduser(os.path.join("~/.config/hingeboard/saved", name))
+def saved_word_path(name, theme=None):
+    """The saved store's word file: ~/.config/hingeboard/saved/<theme>/<knob>
+    - §89's per-theme stores: an edit and its save target only the theme
+    being adjusted; live mode stays the shared pool across themes."""
+    return os.path.expanduser(os.path.join("~/.config/hingeboard/saved",
+                                           theme or glow_choice(), name))
 
 
 def knob_file_word(name):
     """The knob's word from its CURRENT MODE's store.  Saved mode: the
-    dirty buffer first, then the saved file.  Live mode: the shared
-    one-word pool.  Empty when nothing stands - the caller's theme default
-    then applies."""
+    ACTIVE THEME's dirty buffer first, then that theme's saved file.  Live
+    mode: the shared one-word pool.  Empty when nothing stands - the
+    caller's theme default then applies."""
     if mode_choice() == "saved":
-        if name in DIRTY:
-            return DIRTY[name]
+        theme = glow_choice()
+        buf = DIRTY.get(theme) or {}
+        if name in buf:
+            return buf[name]
         try:
-            with open(saved_word_path(name), encoding="utf-8") as f:
+            with open(saved_word_path(name, theme), encoding="utf-8") as f:
                 return f.read().strip()
         except OSError:
             return ""
@@ -702,14 +707,15 @@ def knob_file_word(name):
 
 
 def write_word(name, value):
-    """Write a knob's edit under its CURRENT MODE (§88).  Live mode: the
-    shared one-word file, atomically - the edit applies at once and follows
-    across themes.  Saved mode: the edit lands in the DIRTY buffer ONLY -
-    nothing touches the disk until the double-tap-and-hold on the file
-    glyph saves it into the saved store."""
+    """Write a knob's edit under its CURRENT MODE (§88/§89).  Live mode:
+    the shared one-word file, atomically - the edit applies at once and
+    follows across themes.  Saved mode: the edit lands in the ACTIVE THEME's
+    dirty buffer ONLY - nothing touches the disk until the
+    double-tap-and-hold on the file glyph saves it into that theme's
+    store."""
     value = str(value).strip()
     if mode_choice() == "saved":
-        DIRTY[name] = value
+        DIRTY.setdefault(glow_choice(), {})[name] = value
         return
     try:
         path = config_word_path(name)
@@ -724,10 +730,11 @@ def write_word(name, value):
 
 def remove_word(name):
     """Turn a knob off by removing its word.  Saved mode drops the knob's
-    dirty edit (it falls back to the saved word); live mode unlinks the
-    shared file (the theme default then applies)."""
+    dirty edit on the ACTIVE THEME (it falls back to that theme's saved
+    word); live mode unlinks the shared file (the theme default then
+    applies)."""
     if mode_choice() == "saved":
-        DIRTY.pop(name, None)
+        DIRTY.get(glow_choice(), {}).pop(name, None)
         return
     try:
         os.unlink(config_word_path(name))
@@ -739,35 +746,46 @@ def read_word_file(name):
     """(present, word) of the knob's effective word under its current mode -
     the snapshot Revert restores (a dirty knob's pre-open state is its
     dirty word; the rest read the mode's own store)."""
-    if mode_choice() == "saved" and name in DIRTY:
-        return True, DIRTY[name]
+    if mode_choice() == "saved":
+        buf = DIRTY.get(glow_choice()) or {}
+        if name in buf:
+            return True, buf[name]
+        word = knob_file_word(name)
+        return (True, word) if word else (False, "")
     word = knob_file_word(name)
     return (True, word) if word else (False, "")
 
 
 def saved_seed():
-    """Carry a pre-§88 config's tuned look into the saved store ONCE, so the
-    saved mode opens on what the operator already sees: every shared knob
-    word that stands becomes the written file.  A factory-fresh config has
-    no shared words - the saved store stays empty and the saved mode opens
-    on the shipped theme defaults ('new configs should ship with our
-    default values').  Idempotent: the .seeded marker gates the function."""
-    marker = saved_word_path(".seeded")
+    """§89's per-theme seed (option 4a): every theme's saved store starts
+    from the operator's current tuned look, so no theme jumps on the
+    upgrade - the §88 global store's words (themselves the shared pool's)
+    carry into every theme's own store.  A factory-fresh config has no
+    words anywhere: every theme opens on its shipped defaults.  Idempotent:
+    the .seeded-themes marker gates the function; the §88 flat store files
+    are left in place as inert orphans."""
+    root = os.path.expanduser("~/.config/hingeboard/saved")
+    marker = os.path.join(root, ".seeded-themes")
     if os.path.exists(marker):
         return
     try:
-        for knob in MODE_KNOBS:
-            word = ""
-            try:
-                with open(config_word_path(knob), encoding="utf-8") as f:
-                    word = f.read().strip()
-            except OSError:
-                pass
-            if word:
-                os.makedirs(os.path.dirname(saved_word_path(knob)), exist_ok=True)
-                with open(saved_word_path(knob), "w") as f:
-                    f.write(word + "\n")
-        os.makedirs(os.path.dirname(marker), exist_ok=True)
+        for theme in GLOW_PRESETS:
+            for knob in MODE_KNOBS:
+                if os.path.exists(saved_word_path(knob, theme)):
+                    continue
+                word = ""
+                for src in (os.path.join(root, knob), config_word_path(knob)):
+                    try:
+                        with open(src, encoding="utf-8") as f:
+                            word = f.read().strip()
+                        break
+                    except OSError:
+                        pass
+                if word:
+                    os.makedirs(os.path.dirname(saved_word_path(knob, theme)), exist_ok=True)
+                    with open(saved_word_path(knob, theme), "w") as f:
+                        f.write(word + "\n")
+        os.makedirs(root, exist_ok=True)
         with open(marker, "w") as f:
             f.write("1\n")
     except OSError:
@@ -1866,7 +1884,7 @@ class App(Gtk.ApplicationWindow):
                 # the saved mode; everything else reads the mode ink
                 vk = {"noise-v": "noise", "erosion-v": "erosion",
                       "power-v": "glow-power", "size-v": "glow-size"}.get(cid)
-                if mode_saved and vk and vk in DIRTY:
+                if mode_saved and vk and vk in (DIRTY.get(glow_choice()) or {}):
                     cr.set_source_rgb(*DIRTY_ORANGE)
                     cr.move_to(x + (iw - ext.width) / 2 - ext.x_bearing, y + (ih - ext.height) / 2 - ext.y_bearing)
                     cr.show_text(lab)
@@ -1903,7 +1921,7 @@ class App(Gtk.ApplicationWindow):
                 cx, cy = x + iw / 2, y + ih / 2
                 envk = "gradangle" if cid == "rotate" else "gradorigin"
                 knob = "grad-angle" if cid == "rotate" else "grad-origin"
-                dirty = mode_saved and knob in DIRTY
+                dirty = mode_saved and knob in (DIRTY.get(glow_choice()) or {})
                 if env_override(envk) or dirty:
                     ring = DIRTY_ORANGE
                 else:
@@ -1928,7 +1946,8 @@ class App(Gtk.ApplicationWindow):
                 # the saved mode until tapped, white in live.  A TAP cycles
                 # the mode; a double tap then a hold saves the dirty edits.
                 col = ink if mode_saved else (0.92, 0.93, 0.95)
-                dirty = mode_saved and any(k in DIRTY for k in MODE_KNOBS)
+                dirty = mode_saved and any(
+                    k in (DIRTY.get(glow_choice()) or {}) for k in MODE_KNOBS)
                 if dirty:
                     col = DIRTY_ORANGE
                 cr.set_source_rgb(*col)
@@ -1971,7 +1990,8 @@ class App(Gtk.ApplicationWindow):
             rrect(cr, x, y, iw, ih, 10)
             if down: cr.set_source_rgb(0.25, 0.55, 0.95); cr.fill_preserve()
             pk = CONTROL_KNOBS.get(cid)
-            dirty = mode_saved and pk is not None and pk in DIRTY
+            dirty = (mode_saved and pk is not None
+                     and pk in (DIRTY.get(glow_choice()) or {}))
             if dirty:
                 cr.set_source_rgb(*DIRTY_ORANGE)
             elif mode_saved:
@@ -2094,6 +2114,8 @@ class App(Gtk.ApplicationWindow):
             self.draw_glow(cr, x + 3 * (w / 4) + 1.0, y + 1, w / 4 - 2.0, kh - 2, "key")
             cr.restore()
         cells_r, inks = [], []                # for the dither pass (the board's fills/font_rects)
+        fm = mask_has(st.fill_mask, "gradient")     # §89 (2a): the root preview
+        om = mask_has(st.font_mask, "gradient")     # paints the flow on every resting
         for i, (lab, cls) in enumerate((("q", "letter"), ("1", "other"), ("Shift", "mode"), ("G", "down"))):
             kx = x + i * (w / 4) + 1.0
             kw = w / 4 - 2.0
@@ -2143,16 +2165,37 @@ class App(Gtk.ApplicationWindow):
                     lc = st.c_accent if st.red_labels else CHROMO_ICE
             elif down:
                 fill = (0.25, 0.55, 0.95)
-            if st.flow_on and cls == "letter":    # the gradient form preview
+            if st.flow_on and cls != "down":
+                # §89 (2a): the root preview paints the flow on EVERY resting
+                # face, exactly as the board does - mask parity included, the
+                # pressed cell flat.  'the user should see a gradient is
+                # active without having to enter gradient settings interface'
+                fx, fy, fw, fh = kx + 2, y + 1, max(2.0, kw - 4), max(2.0, kh - 4)
+                rad = min(5, kw / 5)
                 cr.save()
-                rrect(cr, kx + 2, y + 1, max(2.0, kw - 4), max(2.0, kh - 4), min(5, kw / 5))
+                rrect(cr, fx, fy, fw, fh, rad)
                 cr.clip()
-                if st.grad_blend != "normal" and st.grad_blend not in _BLEND_MANUAL:
-                    # the blend needs its base down first (the manual modes
-                    # carry their own)
-                    rrect(cr, kx + 2, y + 1, max(2.0, kw - 4), max(2.0, kh - 4), min(5, kw / 5))
-                    cr.set_source_rgb(*fill); cr.fill()
-                self.paint_grad(cr, kx + 2, y + 1, max(2.0, kw - 4), max(2.0, kh - 4), fill, st.flow_phase(kx, y), st.grad_ox, st.grad_oy)
+                if not (fm and om):                     # a mask may claim the whole face
+                    if st.grad_blend != "normal" and st.grad_blend not in _BLEND_MANUAL:
+                        rrect(cr, fx, fy, fw, fh, rad)
+                        cr.set_source_rgb(*fill); cr.fill()   # the blend's partner base
+                    cr.set_font_size(min(16, kh * 0.42))
+                    ext = cr.text_extents(lab)
+                    tx = kx + (kw - ext.width) / 2 - ext.x_bearing
+                    ty = y + 1 + (kh - 2 - ext.height) / 2 - ext.y_bearing
+                    box = (tx + ext.x_bearing - 3, ty + ext.y_bearing - 3,
+                           ext.width + 6, ext.height + 6)
+                    if fm:                               # fill-masked: only the ink keeps it
+                        cr.new_path()
+                        cr.rectangle(*box)
+                        cr.clip()
+                    elif om:                            # font-masked: the face MINUS the ink
+                        cr.set_fill_rule(cairo.FILL_RULE_EVEN_ODD)
+                        cr.new_path()
+                        cr.rectangle(fx, fy, fw, fh)
+                        cr.rectangle(*box)
+                        cr.clip()
+                    self.paint_grad(cr, fx, fy, fw, fh, fill, st.flow_phase(kx, y), st.grad_ox, st.grad_oy)
                 cr.restore()
             elif st.wave and cls == "letter":      # the preview shows one sawtooth cycle
                 cr.save()
@@ -2855,8 +2898,10 @@ class App(Gtk.ApplicationWindow):
         taps = getattr(self, "file_taps", None) or []
         if hold >= 0.55:
             # a hold counts as the save only when two rapid taps armed it
-            if len([t for t in taps if now - t < 0.6]) >= 2 and DIRTY:
-                for knob, word in DIRTY.items():
+            buf = DIRTY.get(glow_choice()) or {}
+            if len([t for t in taps if now - t < 0.6]) >= 2 and buf:
+                # §89: the save writes only the theme being adjusted
+                for knob, word in buf.items():
                     try:
                         os.makedirs(os.path.dirname(saved_word_path(knob)), exist_ok=True)
                         tmp = saved_word_path(knob) + ".tmp"
@@ -2865,7 +2910,7 @@ class App(Gtk.ApplicationWindow):
                         os.replace(tmp, saved_word_path(knob))
                     except OSError:
                         pass
-                DIRTY.clear()
+                DIRTY.pop(glow_choice(), None)
             self.file_taps = []
             st.apply(); self.area.queue_draw()
             return

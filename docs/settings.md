@@ -211,6 +211,21 @@ mode system owns routing); the sticks carry the mode ink with a dirty-orange rin
 pane's preview no longer paints the flow when the theme's gradient is off. A pre-§88 config's
 shared words seed the saved store once, so the saved mode opens on the operator's tuned look.
 
+**3.10e — §89: per-theme saved stores; the root preview shows the flow** (the operator's picks
+1a/2a/3a/4a, 2026-12-11): §88's single global saved store became **per-theme** —
+`saved/<theme>/<knob>` — so a saved-mode edit and its double-tap-hold save target ONLY the theme
+being adjusted; other themes keep their own stores, and LIVE mode stays the shared pool (an edit
+there propagates across all themes, as the operator expects). The dirty buffer is nested
+per theme (`DIRTY[theme][knob]`), and the save gesture writes just the active theme's buffer. Each
+theme's store was seeded from the operator's tuned look (4a — no theme jumps; the operator's real
+config seeded noise 0.3 into every theme's own store). The orange file icon stays (3a — unsaved
+edits present). The **root Appearance preview now paints the flow on every resting face** when the
+gradient is active (2a — board-faithful: the mask parity at the preview's own ink boxes, the
+blend's base, the pressed cell flat; previously only the single letter cell showed it), so the
+user can see a gradient is active without entering the Gradient pane. On app close, unsaved
+saved-mode edits are discarded (the buffer is memory-only, per the "nothing written to disk"
+spec — a spill-to-disk-on-exit remains a one-round option).
+
 Two follow-up themes landed 2026-12-11 (request: "copy the current active hingeboard chromo-tide to
 preserve its state call it chromo-key. make another copy called chromo-red where you will make all
 that is currently blue the red and all that is red make it blue. use the exact same values"):
