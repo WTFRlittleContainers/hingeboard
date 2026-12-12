@@ -226,6 +226,38 @@ user can see a gradient is active without entering the Gradient pane. On app clo
 saved-mode edits are discarded (the buffer is memory-only, per the "nothing written to disk"
 spec — a spill-to-disk-on-exit remains a one-round option).
 
+**3.10f — §90: B+C+D — the gradient without a fill, the fill as a knob, the glass** (the
+operator's picks, 2026-12-12: "can we have b and c? i want the most flexibilty this way i can
+get the glass look with the added OSK opacity knob (I want this knob). i would like to return
+to chromo (outline only themes easily and not lose that look.)").  The diagnosis first: the board's
+flow branches gated on `st.filled`, so outline chromo and the whole white family never painted
+their gradients even when switched on — while the Appearance preview did (the §89 preview was the
+dishonest half; the operator caught it: "i see a gradient painted in the appearance pane (live
+mode) yet nothing appears on the board").  The landed model is deliberately ORTHOGONAL — no knob
+implied by another:
+- **B — the gradient needs no fill permission**: the `st.filled` gate is gone from both flow
+  branches; outline chromo and the white family paint their gradient faces (anchored on black)
+  whenever the flow is on.  Evidence: flow-vs-flat diffs 17,869 px (outline chromo) and 26,302 px
+  (white); the filled themes' renders byte-identical.
+- **C — the chromo face fill is a knob** (`face-fill`, env `HINGEBOARD_FACE_FILL`): `on` gains the
+  filled look, `off` drops a filled theme to outline, an ABSENT word is the theme's canonical state
+  — "the outline look is one tap away and never lost".  Orthoginality gives four looks per chromo
+  theme: outline / outline+gradient / filled / filled+gradient.  Inert on the non-chromo themes
+  (the pane's Face toggle reads n/a there).  Evidence: face on-vs-off 31,919 px.
+- **D — the OSK backdrop's alpha is a knob** (`opacity`, env `HINGEBOARD_OPACITY`): 10–100 step 10,
+  100 the opaque default; the backdrop and the zone/bar/select pads carry `st.osk_alpha`, the
+  theme's own ink stays opaque.  Evidence: the top strip's alpha byte 128 at 50%.
+- The pane gained a flexibility row (Face toggle + Opacity stepper); the interactive rows all hold
+  the 30px floor (title 0.15, preview 0.24, steppers 0.15/0.15, the new row 0.15, masks 0.16 — the
+  dither test's strip re-banded to the smaller sample).
+- **PARKED** (the operator: "i also want to consider the full compositing option park that as a
+  note"): full backdrop compositing — screencopy (wlr-screencopy, exposed by niri) the region under
+  the OSK at open/geometry-change while the OSK is hidden, own those pixels, and run the gradient
+  and its blend modes over them like any fill.  A cached still, not live video (per-frame capture is
+  too heavy for this software-rendered DSI panel); the capture-while-shown self-occlusion and the
+  AMOLED battery cost of a lit backdrop are the open questions.  A translucent gradient wash over
+  the knob's glass (no capture, blend modes limited to our own surface) rides free on D today.
+
 Two follow-up themes landed 2026-12-11 (request: "copy the current active hingeboard chromo-tide to
 preserve its state call it chromo-key. make another copy called chromo-red where you will make all
 that is currently blue the red and all that is red make it blue. use the exact same values"):

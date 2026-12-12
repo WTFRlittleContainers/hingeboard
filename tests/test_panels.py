@@ -465,7 +465,11 @@ class AppearancePaneTests(unittest.TestCase):
                 # a label-free strip at the q cell's left edge: black there is
                 # the dither's cells (the chromo base is pure blue)
                 black = 0
-                for yy in range(py0 + 4, py0 + ph - 4):
+                # the middle band only (the 90 row change shrank the sample:
+                # the cell's own edge strokes no longer clear a full-height
+                # scan at the smaller kh)
+                band = max(4, ph // 3)
+                for yy in range(py0 + band, py0 + ph - band):
                     for xx in range(px0 + 4, px0 + int(pw / 4 * 0.2)):
                         i = yy * stride + xx * 4
                         if data[i] == 0 and data[i + 1] == 0 and data[i + 2] == 0:
@@ -661,6 +665,112 @@ class AppearancePaneTests(unittest.TestCase):
             with open(os.path.join(self.cfg, "mode"), "w") as f:
                 f.write("live\n")
             st.apply()
+
+    def test_the_gradient_paints_on_outline_and_white_themes(self):
+        """\u00a790 (B): the flow stops requiring the theme's fill - outline
+        chromo and the white family paint their gradient faces whenever the
+        gradient is on, exactly as the Appearance preview shows.  The four
+        looks stay orthogonal: fill off + gradient off = pure outline."""
+        import cairo
+        st = self.app.st
+        old_rot, self.ns["ROT"] = self.ns["ROT"], 0
+        old_size = (self.app.area.w, self.app.area.h)
+        self.app.area.w, self.app.area.h = 654, 245
+        try:
+            def render():
+                surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 654, 245)
+                self.app.draw(self.app.area, cairo.Context(surf), 654, 245)
+                return bytes(surf.get_data())
+
+            def diff_px(a, b):
+                return sum(1 for j in range(0, len(a), 4) if a[j:j + 3] != b[j:j + 3])
+
+            for theme in ("chromo", "white"):
+                self.ns["write_word"]("glow", theme)
+                st.apply()
+                st.grad_orient, st.flow_on = "tide", True
+                lit = render()
+                st.flow_on = False
+                flat = render()
+                self.assertGreater(diff_px(lit, flat), 1000,
+                                   f"{theme}: the gradient must paint without a fill")
+        finally:
+            st.grad_orient, st.flow_on = "off", False
+            self.ns["write_word"]("glow", "chromo")
+            st.apply()
+            self.ns["ROT"] = old_rot
+            self.app.area.w, self.app.area.h = old_size
+
+    def test_the_face_fill_knob_swaps_the_chromo_look(self):
+        """\u00a790 (C): the chromo face fill is a knob - 'on' gains the filled
+        look, 'off' drops a filled theme to outline, and an ABSENT word is
+        the canonical state (the outline look is never lost).  Inert on the
+        non-chromo themes."""
+        st = self.app.st
+        self.ns["write_word"]("glow", "chromo")
+        st.apply()
+        self.assertFalse(st.filled)                 # chromo's canonical outline
+        self.ns["write_word"]("face-fill", "on")
+        st.apply()
+        self.assertTrue(st.filled)                  # the filled look gained
+        self.ns["write_word"]("glow", "chromo-tide")
+        self.ns["write_word"]("face-fill", "off")
+        st.apply()
+        self.assertFalse(st.filled)                 # the tide dropped to outline
+        os.unlink(os.path.join(self.cfg, "face-fill"))      # canonical returns
+        st.apply()
+        self.assertTrue(st.filled)
+        # the white family has no fill machinery: the word stays inert
+        self.ns["write_word"]("glow", "white")
+        self.ns["write_word"]("face-fill", "on")
+        st.apply()
+        self.assertFalse(st.filled)
+        os.unlink(os.path.join(self.cfg, "face-fill"))
+        self.ns["write_word"]("glow", "chromo")
+        st.apply()
+
+    def test_the_opacity_knob_thins_the_backdrop(self):
+        """\u00a790 (D): the OSK backdrop's alpha - 10-100 in steps of 10, 100
+        the opaque default; the compositor sees the thinned surface through
+        the gaps.  The theme's own ink stays opaque."""
+        import cairo
+        st = self.app.st
+        old_rot, self.ns["ROT"] = self.ns["ROT"], 0
+        old_size = (self.app.area.w, self.app.area.h)
+        self.app.area.w, self.app.area.h = 654, 245
+        try:
+            def strip_alpha():
+                surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 654, 245)
+                self.app.draw(self.app.area, cairo.Context(surf), 654, 245)
+                data, stride = bytes(surf.get_data()), surf.get_stride()
+                return [data[yy * stride + 3] for yy in range(4, 40)]
+
+            self.ns["write_word"]("opacity", "50")
+            st.apply()
+            a = strip_alpha()
+            self.assertIn(128, a, "the backdrop must show the knob's alpha")
+            self.ns["write_word"]("opacity", "100")
+            st.apply()
+            self.assertEqual(strip_alpha(), [255] * 36, "100 is the opaque default")
+            # the stepper's ladder: 10 floor, 100 ceiling
+            self.ns["write_word"]("opacity", "50")
+            st.apply()
+            self.app.open_panel("appearance")
+            for _ in range(9):
+                self.release("opacity+")
+            self.assertEqual(self.word("opacity"), "100")
+            for _ in range(12):
+                self.release("opacity-")
+            self.assertEqual(self.word("opacity"), "10")
+        finally:
+            self.app.close_panel()
+            try:
+                os.unlink(os.path.join(self.cfg, "opacity"))
+            except OSError:
+                pass
+            st.apply()
+            self.ns["ROT"] = old_rot
+            self.app.area.w, self.app.area.h = old_size
 
     def test_saved_mode_targets_only_the_theme_being_adjusted(self):
         """§89 (1a): a saved-mode change targets ONLY the theme being

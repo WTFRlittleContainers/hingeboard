@@ -168,6 +168,40 @@ def bar_theme_choice():
     return word not in ("0", "off", "no", "false", "plain")
 
 
+def face_fill_choice(canonical):
+    """The chromo look's face fill as a knob (90): HINGEBOARD_FACE_FILL,
+    then ~/.config/hingeboard/face-fill, then the theme's CANONICAL state -
+    so the outline look is one toggle away and never lost.  'on' gains the
+    filled chromo look, 'off' drops a filled theme to outline.  The gradient
+    needs no fill permission (it paints its own faces); this knob owns the
+    FLAT fill alone."""
+    word = os.environ.get("HINGEBOARD_FACE_FILL", "").strip().lower()
+    if not word:
+        word = knob_file_word("face-fill").strip().lower()
+    if word in ("1", "on", "yes", "true", "filled"):
+        return True
+    if word in ("0", "off", "no", "false", "outline"):
+        return False
+    return canonical
+
+
+def opacity_choice():
+    """The OSK backdrop's alpha (90): HINGEBOARD_OPACITY, then
+    ~/.config/hingeboard/opacity, then 100 (opaque).  10-100 in steps of
+    10; the compositor shows the desktop through the thinned backdrop -
+    the outline themes' empty faces become the glass.  The theme's own ink
+    (the chromo fills, the flow faces, edges, labels) stays opaque."""
+    word = os.environ.get("HINGEBOARD_OPACITY", "").strip()
+    if not word:
+        word = knob_file_word("opacity")
+    if not word:
+        return 1.0
+    try:
+        return min(1.0, max(0.1, int(word) / 100.0))
+    except ValueError:
+        return 1.0
+
+
 # ---- effect layers and element masks (docs/settings.md) ---------------------
 # Every paintable effect is a named LAYER; an element mask (font ink, fill
 # cells) is the SET of layers clipped from that element's region, stored as
@@ -526,7 +560,7 @@ class Style:
     __slots__ = ("style", "rgb", "glow_noise", "chromo", "red_labels",
                  "filled", "raised", "wave", "noise", "erosion", "bar_theme", "font_mask", "fill_mask",
                  "grad_orient", "grad_angle", "grad_ox", "grad_oy", "grad_blend", "grad_flip",
-                 "grad_invert", "glow_power", "glow_size", "flow_on",
+                 "grad_invert", "glow_power", "glow_size", "flow_on", "osk_alpha",
                  "c_base", "c_base_dim", "c_accent", "c_accent_dim")
 
     def apply(self):
@@ -557,6 +591,13 @@ class Style:
         # disabled exactly as it rendered before
         self.grad_orient = grad_orient_choice("tide" if self.wave == "flow" else "off")
         self.flow_on = self.grad_orient != "off"
+        # 90: the chromo face fill is itself a knob (absent = canonical,
+        # the outline look always reachable); the OSK backdrop's alpha is a
+        # knob too.  Non-chromo themes have no fill machinery to toggle -
+        # their face-fill word stays inert.
+        if self.chromo:
+            self.filled = face_fill_choice(self.filled)
+        self.osk_alpha = opacity_choice()
         self.glow_power = glow_power_choice()
         self.glow_size = glow_size_choice()
         # the §88 one-time seed: a pre-§88 config's tuned look becomes the
@@ -641,6 +682,7 @@ def config_word_path(name):
 # the actively-set toggles stroked blue.
 MODE_FILE = "mode"                    # ~/.config/hingeboard/mode: saved | live
 MODE_KNOBS = ("noise", "erosion", "glow-power", "glow-size", "bar-theme",
+              "face-fill", "opacity",
               "font-mask", "fill-mask", "grad-orient", "grad-angle", "grad-origin",
               "grad-blend", "grad-flip", "grad-invert")
 # pane control id -> the knob it edits (the dirty marking keys on this)
@@ -805,7 +847,9 @@ ENV_FOR = {"glow": ("HINGEBOARD_GLOW",),
            "gradflip": ("HINGEBOARD_GRAD_FLIP",),
            "gradinvert": ("HINGEBOARD_GRAD_INVERT",),
            "glowpower": ("HINGEBOARD_GLOW_POWER",),
-           "glowsize": ("HINGEBOARD_GLOW_SIZE",)}
+           "glowsize": ("HINGEBOARD_GLOW_SIZE",),
+           "facefill": ("HINGEBOARD_FACE_FILL",),
+           "opacity": ("HINGEBOARD_OPACITY",)}
 
 
 def env_override(key):
@@ -974,7 +1018,7 @@ PANELS = {
         # snapshots them, and Revert restores that snapshot (the flexible,
         # lightweight cancel - Done still closes with auto-accept)
         "undo": ("glow", "noise", "erosion", "bar-theme", "font-mask", "fill-mask",
-                 "glow-power", "glow-size"),
+                 "glow-power", "glow-size", "face-fill", "opacity"),
         "rows": [
             {"h": 0.15, "controls": [
                 {"kind": "pin", "id": "pin", "w": 0.07},
@@ -983,7 +1027,7 @@ PANELS = {
                 {"kind": "button", "id": "gradient", "w": 0.26, "label": "Gradient"},
                 {"kind": "button", "id": "done", "w": 0.26, "label": "Done", "accent": True},
             ]},
-            {"h": 0.30, "controls": [
+            {"h": 0.24, "controls": [
                 {"kind": "step", "id": "theme-prev", "w": 0.14, "label": "<"},
                 {"kind": "preview", "id": "theme", "w": 0.72, "dyn": "theme"},
                 {"kind": "step", "id": "theme-next", "w": 0.14, "label": ">"},
@@ -1016,6 +1060,16 @@ PANELS = {
             # third layer; a fourth joins by adding a chip).  Short labels -
             # the portrait cells are 47px wide; "Erosion"/"Gradient" do not
             # fit at the 12px floor.
+            # 90's flexibility row: the chromo face fill as a toggle (the
+            # outline look is one tap away, on either side) beside the OSK
+            # backdrop opacity stepper (the glass knob)
+            {"h": 0.15, "controls": [
+                {"kind": "toggle", "id": "face", "w": 0.30, "dyn": "face"},
+                {"kind": "label", "id": "opacity-l", "w": 0.24, "dyn": "opacity-l"},
+                {"kind": "step", "id": "opacity-", "w": 0.13, "label": "-"},
+                {"kind": "label", "id": "opacity-v", "w": 0.20, "dyn": "opacity"},
+                {"kind": "step", "id": "opacity+", "w": 0.13, "label": "+"},
+            ]},
             {"h": 0.16, "controls": [
                 {"kind": "toggle", "id": "bar", "w": 0.16, "dyn": "bar"},
                 {"kind": "label", "id": "font-l", "w": 0.09, "dyn": "font-l"},
@@ -1459,7 +1513,10 @@ class App(Gtk.ApplicationWindow):
             self._draw_logged = True
             print(f"hingeboard: first draw {W}x{H} mode={self.mode} pack={self.pack_id} "
                   f"area={self.area.get_width()}x{self.area.get_height()}", flush=True)
-        cr.set_source_rgb(0, 0, 0); cr.paint()      # TRUE black: the AMOLED pixels are off (top strip + gaps)
+        # 90: the backdrop carries the OSK opacity knob - TRUE black
+        # (the AMOLED pixels are off) at the default 100%; the compositor
+        # shows the desktop through the thinned backdrop below that
+        cr.set_source_rgba(0, 0, 0, st.osk_alpha); cr.paint()
         cr.save()
         if ROT == 90: cr.translate(W, 0); cr.rotate(math.pi / 2)
         elif ROT == 270: cr.translate(0, H); cr.rotate(-math.pi / 2)
@@ -1515,7 +1572,7 @@ class App(Gtk.ApplicationWindow):
             kind, code, lab, x, y, iw, ih = it
             down = it[:3] in pressed
             if kind == "pzone":                      # floating stick zone: hint ring, active under the thumb
-                cr.save(); cr.rectangle(x, y, iw, ih); cr.set_source_rgb(0, 0, 0); cr.fill(); cr.restore()
+                cr.save(); cr.rectangle(x, y, iw, ih); cr.set_source_rgba(0, 0, 0, st.osk_alpha); cr.fill(); cr.restore()
                 o = self.stick_origin.get(code)
                 if o:
                     self.draw_stick(cr, o[0] - o[2], o[1] - o[2], 2 * o[2], True, self.sticks.get(code))
@@ -1580,7 +1637,7 @@ class App(Gtk.ApplicationWindow):
                 cr.move_to(x + (iw - ext.width) / 2 - ext.x_bearing, y + (ih - ext.height) / 2 - ext.y_bearing)
                 cr.show_text(lab); continue
             if kind == "bar":                            # the top bar: icons only, no outline; a soft grey while pressed
-                rrect(cr, x, y, iw, ih, 8); cr.set_source_rgb(0, 0, 0); cr.fill()
+                rrect(cr, x, y, iw, ih, 8); cr.set_source_rgba(0, 0, 0, st.osk_alpha); cr.fill()
                 ds = getattr(self, "dict_state", None) if code == "mic" else None
                 tp = code == "touchpad" and touchpad_on()   # orange = trackpad, purple = positional
                 tp_abs = tp and touchpad_mode() == "absolute"
@@ -1602,7 +1659,7 @@ class App(Gtk.ApplicationWindow):
                     code, "pad" if self.mode == "keys" else "keys"), lc=self.bar_icon_color(bar_active))
                 continue
             if kind == "rect":                           # Select / Start: icons only, like the rest of the top row
-                rrect(cr, x, y, iw, ih, 8); cr.set_source_rgb(0, 0, 0); cr.fill()
+                rrect(cr, x, y, iw, ih, 8); cr.set_source_rgba(0, 0, 0, st.osk_alpha); cr.fill()
                 if down:
                     rrect(cr, x, y, iw, ih, 8); cr.set_source_rgb(0.16, 0.17, 0.20); cr.fill()
                 self.draw_icon(cr, x, y, iw, ih, "select" if code == K.BTN_SELECT else "start"); continue
@@ -1620,7 +1677,7 @@ class App(Gtk.ApplicationWindow):
                     rrect(cr, x + 4.0, y + 4.0, max(2.0, iw - 8), max(2.0, ih - 8),
                           max(2, min(8, iw / 4, ih / 4) - 2.5))
             if fill:
-                if (st.flow_on and st.filled and kind in ("key", "pkey", "pbtn", "dir", "win")
+                if (st.flow_on and kind in ("key", "pkey", "pbtn", "dir", "win")
                         and not down and not (mask_has(st.fill_mask, "gradient")
                                               or mask_has(st.font_mask, "gradient"))):
                     # Type IV's gradient form: one biphasic Cornsweet-like unit
@@ -1642,7 +1699,7 @@ class App(Gtk.ApplicationWindow):
                     self.paint_grad(cr, x + 4.0, y + 4.0, max(2.0, iw - 8), max(2.0, ih - 8),
                                    fill, st.flow_phase(x, y), st.grad_ox, st.grad_oy)
                     cr.restore()
-                elif st.flow_on and st.filled and kind in ("key", "pkey", "pbtn", "dir", "win") and not down:
+                elif st.flow_on and kind in ("key", "pkey", "pbtn", "dir", "win") and not down:
                     # a mask names the gradient layer: the face reverts to the
                     # flat fill now, and the flow is deferred to masked_flow_paint()
                     # (after the ink boxes are collected) - the parity rule: the
@@ -1980,7 +2037,8 @@ class App(Gtk.ApplicationWindow):
             # its layer still PAINTS that element (lit = present), not when
             # the mask protects it.
             on = (kind == "toggle" and
-                  ((cid == "bar" and self.st.bar_theme)
+                  ((cid == "face" and self.st.chromo and self.st.filled)
+                   or (cid == "bar" and self.st.bar_theme)
                    or (cid.startswith("font-") and not mask_has(self.st.font_mask, cid[5:]))
                    or (cid.startswith("fill-") and not mask_has(self.st.fill_mask, cid[5:]))
                    or (cid == "orient" and self.st.grad_orient != "off")
@@ -3031,6 +3089,20 @@ class App(Gtk.ApplicationWindow):
         if key == "bar":
             base = "Bar: follow" if st.bar_theme else "Bar: plain"
             return base + "  [env]" if env_override("bar") else base
+        if key == "face":
+            # 90's fill knob: absent word = the theme's canonical look; the
+            # non-chromo themes have no fill machinery, so the knob reads
+            # n/a and their taps stay inert
+            if not st.chromo:
+                return "Face: n/a"
+            base = "Face: filled" if st.filled else "Face: outline"
+            return base + "  [env]" if env_override("facefill") else base
+        if key == "opacity-l":
+            return "Opacity"
+        if key == "opacity":
+            if env_override("opacity"):
+                return "(env override)"
+            return "%d%%" % round(st.osk_alpha * 100)
         if key == "font-l":
             return "Font:" + ("  [env]" if env_override("font") else "")
         if key == "fill-l":
@@ -3118,6 +3190,23 @@ class App(Gtk.ApplicationWindow):
                 return
             v = _stepped(GLOW_SIZE, st.glow_size, -1 if cid == "size-" else 1)
             write_word("glow-size", "%g" % v)
+            st.apply(); self.area.queue_draw()
+        elif cid == "face":
+            # 90's fill knob: 'on' gains the filled chromo look, 'off' the
+            # outline; an absent word is canonical, so the tap writes the
+            # OPPOSITE of what shows.  Inert on non-chromo themes.
+            if env_override("facefill") or not st.chromo:
+                return
+            write_word("face-fill", "off" if st.filled else "on")
+            st.apply(); self.area.queue_draw()
+        elif cid in ("opacity-", "opacity+"):
+            # the OSK backdrop's alpha: 10-100 step 10, 100 the opaque
+            # default (an absent file reads 100; the ladder has no off
+            # state below the 10 floor)
+            if env_override("opacity"):
+                return
+            v = round(st.osk_alpha * 100) + (-10 if cid == "opacity-" else 10)
+            write_word("opacity", "%d" % min(100, max(10, v)))
             st.apply(); self.area.queue_draw()
         elif cid == "bar":
             if env_override("bar"):
