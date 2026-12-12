@@ -190,6 +190,27 @@ unpinned, dim grey otherwise); the joystick rings carry the same three states, a
 legend hold gained a third branch: a fresh theme (no pin files) pins whole, a pinned one opts out
 whole, a shared one pins back in with a full snapshot.
 
+**3.10d — §88: the theme modes replace the pins; the mask chips read truly** (request
+2026-12-11: "for pinned mode (themes and their settings saved on disk (the canonical ones we
+ship)... the grey should be darker and the text, fonts, buttons and glyphs all should follow this
+grey color in this mode only. the pin glyph for this grey mode should instead be a file icon /
+glyph..."): §84-87's per-knob/per-theme pin system is REPLACED by two global modes cycled by a TAP
+on a **file glyph** (a document outline, both panes). **Saved mode** renders the canonical settings
+on disk — one global `saved/` store, so all themes follow one another (parity) — with the ENTIRE
+pane in the darker grey (0.38, 0.40, 0.46), accent included; an edit there lands in a module-level
+**dirty buffer** (that knob's control AND value label turn orange) and writes nothing until a
+**double tap then a hold** on the glyph saves the buffer into the store — the buffer survives the
+double tap's own mode cycles (tap, tap cycles twice = net zero), so the save lands exactly what was
+edited; a solitary tap cycles away with the buffer intact. **Live mode** is the shared pool as the
+panes always wrote it: all-white, edits at once and stateful, the actively-set toggles stroked the
+§84 blue (0.30, 0.83, 1.00), no orange. `write_word` routes per mode; the theme selector always
+writes the shared `glow` file directly (it is not a knob). The **mask chips' polarity is the
+inversion fix**: a chip is ON when its layer still PAINTS that element (lit = present), not when
+the mask protects it — the labels finally read as they act. The joystick pin glyphs are gone (the
+mode system owns routing); the sticks carry the mode ink with a dirty-orange ring. The Gradient
+pane's preview no longer paints the flow when the theme's gradient is off. A pre-§88 config's
+shared words seed the saved store once, so the saved mode opens on the operator's tuned look.
+
 Two follow-up themes landed 2026-12-11 (request: "copy the current active hingeboard chromo-tide to
 preserve its state call it chromo-key. make another copy called chromo-red where you will make all
 that is currently blue the red and all that is red make it blue. use the exact same values"):

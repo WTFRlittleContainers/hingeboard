@@ -218,12 +218,11 @@ class AppearancePaneTests(unittest.TestCase):
         self.app.last_hold = 0.0
         self.cfg = os.path.join(self.home, ".config", "hingeboard")
         import shutil
-        shutil.rmtree(os.path.join(self.cfg, "pins"), ignore_errors=True)   # pin dirs are per-test state
-        # every shared knob word goes too: a surviving word makes the next
-        # apply's pin_migrate treat the sandbox as a pre-§87 config and
-        # materialise pins mid-class (caught 2026-12-11: the gradient test's
-        # leftover glow/grad-orient words pinned the whole class)
-        for f in ("glow",) + self.ns["PINNABLE"]:
+        shutil.rmtree(os.path.join(self.cfg, "saved"), ignore_errors=True)  # §88's saved store
+        self.ns["DIRTY"].clear()                     # the saved-mode buffer is per-test state
+        # every shared knob word and the mode file go too: a test starts in
+        # LIVE mode on a clean pool
+        for f in ("glow", "mode") + self.ns["MODE_KNOBS"]:
             try:
                 os.unlink(os.path.join(self.cfg, f))
             except OSError:
@@ -231,13 +230,9 @@ class AppearancePaneTests(unittest.TestCase):
         self.app.st.apply()
 
     def word(self, name):
-        """The knob's backing word under its current routing (§85: pinned
-        knobs read the theme's pin file, opted-out knobs the shared pool)."""
-        try:
-            with open(self.ns["knob_word_path"](name)) as f:
-                return f.read().strip()
-        except OSError:
-            return None
+        """The knob's effective word under the current mode (§88: live reads
+        the shared pool, saved the dirty buffer then the saved store)."""
+        return self.ns["knob_file_word"](name) or None
 
     def release(self, cid):
         self.app.release(("panel", ("appearance", cid), "", 0, 0, 10, 10))
@@ -354,7 +349,7 @@ class AppearancePaneTests(unittest.TestCase):
         self.assertEqual(self.word("fill-mask"), "off")
         # a legacy 'both' file still reads as the two-layer full set (through
         # the knob's routing: the pin file, which is what apply() reads)
-        with open(self.ns["knob_word_path"]("font-mask", write=True), "w") as f:
+        with open(os.path.join(self.cfg, "font-mask"), "w") as f:
             f.write("both\n")
         self.app.st.apply()
         self.assertEqual(self.app.st.font_mask, "both")
@@ -610,100 +605,98 @@ class AppearancePaneTests(unittest.TestCase):
             self.app.area.w, self.app.area.h = old_size
             st.erosion = 0
 
-    def test_a_long_press_pins_and_the_second_unpins(self):
-        """§87: a pin is its FILE.  A factory-fresh config begins unpinned -
-        edits land in the shared pool and every theme follows them; a long
-        press PINS the knob (a live snapshot, so the look holds and later
-        edits stay local); a second long press unpins (the knob follows the
-        shared state again); a third re-pins at the value it shows."""
+    def test_the_file_glyph_cycles_modes_and_saves(self):
+        """§88: a TAP on the file glyph cycles saved | live; a saved-mode
+        edit is DIRTY (orange, nothing written to disk) until a double tap
+        and a hold writes it into the saved store; the dirty buffer survives
+        the double tap's own mode cycles, so the save lands what the user
+        edited.  Live mode writes the shared pool and stays stateful."""
         st = self.app.st
         app = self.app
-        pin = os.path.join(self.home, ".config", "hingeboard", "pins", st.style, "noise")
-        marker = os.path.join(self.home, ".config", "hingeboard", "pins", st.style, "shared", "noise")
-        shared = os.path.join(self.cfg, "noise")
+        DIRTY = self.ns["DIRTY"]
+        saved = os.path.join(self.cfg, "saved")
         self.app.open_panel("appearance")
         try:
-            # the fresh default: an edit lands in the SHARED pool and every
-            # theme follows it (the statefulness a pin opts out of)
+            # live mode: the edit lands in the shared pool
             self.release("noise+")
             self.assertEqual(self.word("noise"), "0.7")
-            self.assertTrue(os.path.exists(shared))
-            self.assertFalse(os.path.exists(pin))
-            self.ns["write_word"]("glow", "chromo-filled")
-            st.apply()
-            self.assertAlmostEqual(st.noise, 0.7)     # the edit travelled
-            self.ns["write_word"]("glow", "chromo")
-            st.apply()
-            # a long press PINS: the live value snapshots into the theme's pin
-            app.last_hold = 1.0
-            self.release("noise+")
-            self.assertEqual(open(pin).read().strip(), "0.7")
-            # a short tap now writes the pin; a shared edit cannot reach it
+            DIRTY.clear()
+            # tap: into saved mode - the shipped default renders, nothing dirty
             app.last_hold = 0.0
+            self.release("pin")
+            self.assertEqual(self.ns["mode_choice"](), "saved")
+            st.apply()
+            self.assertAlmostEqual(st.noise, 0.6)     # chromo's shipped default
+            self.assertFalse(DIRTY)
+            # an edit in saved mode: dirty, nothing on disk
             self.release("noise+")
-            self.assertEqual(open(pin).read().strip(), "0.8")
-            with open(shared, "w") as f:
-                f.write("1.6\n")
+            self.assertEqual(DIRTY.get("noise"), "0.7")
+            self.assertFalse(os.path.exists(os.path.join(saved, "noise")))
             st.apply()
-            self.assertAlmostEqual(st.noise, 0.8)
-            self.ns["write_word"]("glow", "chromo-filled")
-            st.apply()
-            self.assertAlmostEqual(st.noise, 1.6)     # the unpinned theme followed
-            self.ns["write_word"]("glow", "chromo")
-            st.apply()
-            # a second long press unpins: the shared state returns
+            self.assertAlmostEqual(st.noise, 0.7)
+            # the double tap's cycles keep the buffer; the hold saves it
+            app.last_hold = 0.0
+            self.release("pin")                       # saved -> live
+            self.assertEqual(self.ns["mode_choice"](), "live")
+            app.last_hold = 0.0
+            self.release("pin")                       # live -> saved (net zero)
+            self.assertEqual(DIRTY.get("noise"), "0.7")
             app.last_hold = 1.0
-            self.release("noise+")
-            self.assertFalse(os.path.exists(pin))
-            self.assertTrue(os.path.exists(marker))
+            self.release("pin")                       # the hold: the save
+            self.assertEqual(open(os.path.join(saved, "noise")).read().strip(), "0.7")
+            self.assertFalse(DIRTY)
             st.apply()
-            self.assertAlmostEqual(st.noise, 1.6)
-            # a third re-pins at the value it shows: no jump
-            app.last_hold = 1.0
-            self.release("noise+")
-            self.assertFalse(os.path.exists(marker))
-            self.assertEqual(open(pin).read().strip(), "1.6")
+            self.assertAlmostEqual(st.noise, 0.7)    # still the saved word
+            # a solitary tap cycles to live: the shared pool renders again
+            app.last_hold = 0.0
+            self.release("pin")
+            self.assertEqual(self.ns["mode_choice"](), "live")
+            st.apply()
+            self.assertAlmostEqual(st.noise, 0.7)     # the pool still holds the live edit
         finally:
             app.last_hold = 0.0
+            app.file_taps = []
+            DIRTY.clear()
             self.app.close_panel()
+            with open(os.path.join(self.cfg, "mode"), "w") as f:
+                f.write("live\n")
             st.apply()
 
-    def test_the_pin_legend_flips_the_whole_theme(self):
-        """§87's legend: a long press on a fresh theme materialises every
-        knob at the values it shows (the theme leaves the shared state); a
-        knob's own long press unpins just it; the legend again opts the
-        WHOLE theme out into the shared pool; and a shared theme pins back
-        in with a full snapshot."""
+    def test_saved_mode_parity_and_the_live_pool(self):
+        """§88's parity rule: 'in pinned mode all themes should follow one
+        another'.  A saved word applies to every theme; a dirty edit follows
+        across theme switches within the session; the live pool is stateful
+        as ever."""
         st = self.app.st
-        app = self.app
-        d = os.path.join(self.home, ".config", "hingeboard", "pins", st.style)
+        DIRTY = self.ns["DIRTY"]
+        saved = os.path.join(self.cfg, "saved")
         self.app.open_panel("appearance")
         try:
-            # a fresh theme: the hold pins it whole
-            app.last_hold = 1.0
-            self.release("pin")
-            for knob in self.ns["PINNABLE"]:
-                self.assertTrue(os.path.exists(os.path.join(d, knob)), knob)
-            self.assertFalse(os.path.exists(os.path.join(d, "SHARED")))
-            # a knob's long press unpins just it
-            app.last_hold = 1.0
+            # seed one saved word: it renders on every theme
+            os.makedirs(saved, exist_ok=True)
+            with open(os.path.join(saved, "erosion"), "w") as f:
+                f.write("4\n")
+            with open(os.path.join(self.cfg, "mode"), "w") as f:
+                f.write("saved\n")
+            for theme in ("chromo-filled", "white", "chromo-tide"):
+                with open(os.path.join(self.cfg, "glow"), "w") as f:
+                    f.write(theme + "\n")       # the theme selector writes the shared file
+                st.apply()
+                self.assertEqual(theme, st.style)
+                self.assertAlmostEqual(st.erosion, 4.0)   # parity across themes
+            # a dirty edit also follows the theme switch (the buffer is global)
             self.release("noise+")
-            self.assertFalse(os.path.exists(os.path.join(d, "noise")))
-            self.assertTrue(os.path.exists(os.path.join(d, "shared", "noise")))
-            # the legend again: the whole theme opts out into the shared pool
-            app.last_hold = 1.0
-            self.release("pin")
-            self.assertEqual(os.listdir(d), ["SHARED"], os.listdir(d))
-            st.apply()                     # every knob reads the shared pool now
-            # and back in: all thirteen materialise at the live look
-            app.last_hold = 1.0
-            self.release("pin")
-            self.assertFalse(os.path.exists(os.path.join(d, "SHARED")))
-            for knob in self.ns["PINNABLE"]:
-                self.assertTrue(os.path.exists(os.path.join(d, knob)), knob)
+            self.assertEqual(DIRTY.get("noise"), "0.7")
+            self.ns["write_word"]("glow", "chromo")
+            st.apply()
+            self.assertAlmostEqual(st.noise, 0.7)     # chromo's shipped default + the dirty edit
+            self.assertAlmostEqual(st.erosion, 4.0)
         finally:
-            app.last_hold = 0.0
+            DIRTY.clear()
             self.app.close_panel()
+            with open(os.path.join(self.cfg, "mode"), "w") as f:
+                f.write("live\n")
+            st.apply()
 
     def test_every_theme_can_switch_the_gradient(self):
         """The Orient cycle's 'off' is the gradient switch (request
@@ -886,7 +879,10 @@ class GradientPaneTests(unittest.TestCase):
         self.app.panel_timer = None
         self.cfg = os.path.join(self.home, ".config", "hingeboard")
         import shutil
-        shutil.rmtree(os.path.join(self.cfg, "pins"), ignore_errors=True)   # §85: pins are per-test state
+        shutil.rmtree(os.path.join(self.cfg, "saved"), ignore_errors=True)  # §88's saved store
+        self.ns["DIRTY"].clear()                     # the saved-mode buffer is per-test state
+        with open(os.path.join(self.cfg, "mode"), "w") as f:
+            f.write("live\n")                        # every gradient test starts in live mode
         for f in ("grad-orient", "grad-angle", "grad-origin", "grad-blend", "grad-flip", "grad-invert"):
             try:
                 os.unlink(os.path.join(self.cfg, f))
@@ -902,13 +898,9 @@ class GradientPaneTests(unittest.TestCase):
         self.app.st.grad_invert = False
 
     def word(self, name):
-        """The knob's backing word under its current routing (§85: pinned
-        knobs read the theme's pin file, opted-out knobs the shared pool)."""
-        try:
-            with open(self.ns["knob_word_path"](name)) as f:
-                return f.read().strip()
-        except OSError:
-            return None
+        """The knob's effective word under the current mode (§88: live reads
+        the shared pool, saved the dirty buffer then the saved store)."""
+        return self.ns["knob_file_word"](name) or None
 
     def release(self, cid):
         self.app.release(("panel", ("gradient", cid), "", 0, 0, 10, 10))
@@ -926,8 +918,8 @@ class GradientPaneTests(unittest.TestCase):
         got = self.app.panel_items(654.0, 245.0)
         ids = [it[1][1] for it in got]
         self.assertEqual(ids, ["pin", "title", "back", "revert", "done", "theme", "orient",
-                               "blend", "flip", "invert", "rotate", "rotate-pin",
-                               "origin", "origin-pin", "readout"])
+                               "blend", "flip", "invert", "rotate",
+                               "origin", "readout"])
         self.assertLess(got[4][4], got[5][4])          # the preview row is above the knobs
         for cid in ("rotate", "origin"):
             stick = next(it for it in got if it[1][1] == cid)
@@ -984,7 +976,7 @@ class GradientPaneTests(unittest.TestCase):
 
     def test_orient_word_wave_reads_as_tide(self):
         """A pre-rename 'wave' file (or env) still lands on the tide mode."""
-        with open(self.ns["knob_word_path"]("grad-orient", write=True), "w") as f:
+        with open(os.path.join(self.cfg, "grad-orient"), "w") as f:
             f.write("wave\n")
         self.app.st.apply()
         self.assertEqual(self.app.st.grad_orient, "tide")
@@ -1049,6 +1041,7 @@ class GradientPaneTests(unittest.TestCase):
         st.raised, st.glow_noise, st.rgb, st.wave = False, True, (1.0, 0.02, 0.0), "flow"
         st.noise, st.erosion, st.bar_theme = 0, 0, True
         st.grad_blend, st.grad_flip, st.grad_invert = "normal", False, False
+        st.flow_on = True                      # §88: the preview gates on the switch (owned here)
         old_rot, self.ns["ROT"] = self.ns["ROT"], 0
         old_size = (self.app.area.w, self.app.area.h)
         self.app.area.w, self.app.area.h = 654, 245

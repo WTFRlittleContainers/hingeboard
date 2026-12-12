@@ -164,11 +164,7 @@ def bar_theme_choice():
     """HINGEBOARD_BAR_THEME, then ~/.config/hingeboard/bar-theme, then 1 (follow)."""
     word = os.environ.get("HINGEBOARD_BAR_THEME", "").strip().lower()
     if not word:
-        try:
-            with open(knob_word_path("bar-theme"), encoding="utf-8") as f:
-                word = f.read().strip().lower()
-        except OSError:
-            word = ""
+        word = knob_file_word("bar-theme").lower()
     return word not in ("0", "off", "no", "false", "plain")
 
 
@@ -207,11 +203,7 @@ def font_mask_choice():
     turns each ink box into a flat base-fill pad (the legibility rescue)."""
     word = os.environ.get("HINGEBOARD_FONT_MASK", "").strip().lower()
     if not word:
-        try:
-            with open(knob_word_path("font-mask"), encoding="utf-8") as f:
-                word = f.read().strip().lower()
-        except OSError:
-            word = ""
+        word = knob_file_word("font-mask").lower()
     return _mask_word(word)
 
 
@@ -225,11 +217,7 @@ def fill_mask_choice():
     names it too) and out of the bar entirely."""
     word = os.environ.get("HINGEBOARD_FILL_MASK", "").strip().lower()
     if not word:
-        try:
-            with open(knob_word_path("fill-mask"), encoding="utf-8") as f:
-                word = f.read().strip().lower()
-        except OSError:
-            word = ""
+        word = knob_file_word("fill-mask").lower()
     return _mask_word(word)
 
 
@@ -260,11 +248,7 @@ def grad_orient_choice(default="tide"):
     paints anywhere until the user cycles the Orient toggle."""
     word = os.environ.get("HINGEBOARD_GRAD_ORIENT", "").strip().lower()
     if not word:
-        try:
-            with open(knob_word_path("grad-orient"), encoding="utf-8") as f:
-                word = f.read().strip().lower()
-        except OSError:
-            word = ""
+        word = knob_file_word("grad-orient").lower()
     if word == "wave":
         return "tide"                     # the pre-rename word, if a file carries it
     return word if word in ("tide", "horizontal", "vertical", "off") else default
@@ -285,11 +269,7 @@ def grad_angle_choice():
     0-359 (a fractional file is accepted and floored)."""
     word = os.environ.get("HINGEBOARD_GRAD_ANGLE", "").strip()
     if not word:
-        try:
-            with open(knob_word_path("grad-angle"), encoding="utf-8") as f:
-                word = f.read().strip()
-        except OSError:
-            word = ""
+        word = knob_file_word("grad-angle")
     try:
         return float(int(float(word))) % 360.0
     except ValueError:
@@ -303,11 +283,7 @@ def grad_origin_choice():
     the centre on the face's edge along that axis)."""
     word = os.environ.get("HINGEBOARD_GRAD_ORIGIN", "").strip()
     if not word:
-        try:
-            with open(knob_word_path("grad-origin"), encoding="utf-8") as f:
-                word = f.read().strip()
-        except OSError:
-            word = ""
+        word = knob_file_word("grad-origin")
     return _grad_pair(word)
 
 
@@ -337,11 +313,7 @@ def grad_blend_choice():
     'normal': how the gradient layer composites over the flat base fill."""
     word = os.environ.get("HINGEBOARD_GRAD_BLEND", "").strip().lower()
     if not word:
-        try:
-            with open(knob_word_path("grad-blend"), encoding="utf-8") as f:
-                word = f.read().strip().lower()
-        except OSError:
-            word = ""
+        word = knob_file_word("grad-blend").lower()
     return word if word in BLEND_WORDS else "normal"
 
 
@@ -352,11 +324,7 @@ def grad_flip_choice():
     dark'); the origin offset rides with the mirror.  Not a blend mode."""
     word = os.environ.get("HINGEBOARD_GRAD_FLIP", "").strip().lower()
     if not word:
-        try:
-            with open(knob_word_path("grad-flip"), encoding="utf-8") as f:
-                word = f.read().strip().lower()
-        except OSError:
-            word = ""
+        word = knob_file_word("grad-flip").lower()
     if not word:
         return False               # empty defaults OFF (bar_theme's pattern defaults on; this must not)
     return word in ("1", "on", "yes", "true")
@@ -370,11 +338,7 @@ def grad_invert_choice():
     mirrors the geometry, invert mirrors the colours, blend composites."""
     word = os.environ.get("HINGEBOARD_GRAD_INVERT", "").strip().lower()
     if not word:
-        try:
-            with open(knob_word_path("grad-invert"), encoding="utf-8") as f:
-                word = f.read().strip().lower()
-        except OSError:
-            word = ""
+        word = knob_file_word("grad-invert").lower()
     if not word:
         return False
     return word in ("1", "on", "yes", "true")
@@ -414,11 +378,7 @@ def noise_choice(default=0.0):
     themes, 0 on every other theme).  Independent of Erosion."""
     word = os.environ.get("HINGEBOARD_NOISE", "").strip()
     if not word:
-        try:
-            with open(knob_word_path("noise")) as f:
-                word = f.read().strip()
-        except OSError:
-            word = ""
+        word = knob_file_word("noise")
     if not word:
         return default            # the caller's theme default: chromo 0.6, others 0
     if word in ("off", "0"):
@@ -437,11 +397,7 @@ def erosion_choice():
     two free dither layers, not a fine/coarse split."""
     word = os.environ.get("HINGEBOARD_EROSION", "").strip()
     if not word:
-        try:
-            with open(knob_word_path("erosion")) as f:
-                word = f.read().strip()
-        except OSError:
-            word = ""
+        word = knob_file_word("erosion")
     if not word or word in ("off", "0"):
         return 0
     try:
@@ -459,11 +415,7 @@ def glow_power_choice():
     beats the default (the bleed vanishes entirely)."""
     word = os.environ.get("HINGEBOARD_GLOW_POWER", "").strip()
     if not word:
-        try:
-            with open(knob_word_path("glow-power")) as f:
-                word = f.read().strip()
-        except OSError:
-            word = ""
+        word = knob_file_word("glow-power")
     if not word:
         return 1.0                    # no file: the landed look, not off
     if word in ("off", "0"):
@@ -481,11 +433,7 @@ def glow_size_choice():
     dmax), so 0.5 hugs the key and 2.5 washes the neighbourhood."""
     word = os.environ.get("HINGEBOARD_GLOW_SIZE", "").strip()
     if not word:
-        try:
-            with open(knob_word_path("glow-size")) as f:
-                word = f.read().strip()
-        except OSError:
-            word = ""
+        word = knob_file_word("glow-size")
     if not word:
         return 1.0
     try:
@@ -611,10 +559,9 @@ class Style:
         self.flow_on = self.grad_orient != "off"
         self.glow_power = glow_power_choice()
         self.glow_size = glow_size_choice()
-        # the §87 one-time upgrade: pre-§87 configs are carried into the
-        # pinned world once; factory-fresh configs begin unpinned at the
-        # shared defaults (gated by the INIT marker, a no-op after the first)
-        pin_migrate()
+        # the §88 one-time seed: a pre-§88 config's tuned look becomes the
+        # saved store, so the saved mode opens on what the operator sees
+        saved_seed()
 
     def flow_phase(self, x, y):
         """The gradient axis angle (degrees) for a face whose cell sits at
@@ -680,27 +627,24 @@ def config_word_path(name):
     return os.path.join(os.path.expanduser("~/.config/hingeboard"), name)
 
 
-# ---- per-theme pins (request 2026-12-11: "since there is statefulness across
-# themes users need a way to pin settings per theme that they dont want to
-# change with statefulness across themes").  A pinned knob keeps its value in
-# the ACTIVE THEME's pin directory instead of the shared file: other themes'
-# edits never reach it and its edits never reach them.  Every knob read and
-# write routes through knob_word_path(), so the pane steppers, Revert's
-# snapshot/restore, and startup all follow the pin with no extra wiring.
-PIN_BLUE = (0.30, 0.83, 1.00)         # the pin colouration: a blue that reads
-# on the white pane (0.80,0.90,1.0 was indistinguishable from the neutral ink)
-PIN_ALL = "ALL"                       # legacy §84 marker (pinned was opt-in then); redundant now -
-# pinned IS the default, so it is ignored on read and cleared on the next legend hold
-PIN_SHARED = "SHARED"                 # the theme-level opt-OUT: this theme follows the shared state
-PIN_KNOB_SHARED = "shared"            # the per-knob opt-out subdir under the theme's pin dir
-PIN_INIT = "INIT"                     # the one-time upgrade marker in the pins root: a fresh config
-# writes it alone and begins unpinned at the shared defaults (§87)
-PINNABLE = ("noise", "erosion", "glow-power", "glow-size", "bar-theme",
-            "font-mask", "fill-mask", "grad-orient", "grad-angle", "grad-origin",
-            "grad-blend", "grad-flip", "grad-invert")
-# pane control id -> the knob a long press pins (the joysticks get their own
-# tap-toggle pin glyphs instead: a hold on a drag control is ambiguous)
-PIN_KNOBS = {
+# ---- theme modes (§88, request 2026-12-11: "for pinned mode (themes and
+# their settings saved on disk (the canonical ones we ship)...").  The
+# settings live in one of two global modes, cycled by a TAP on the file
+# glyph at each pane's top-left ("no more long press and hold to cycle
+# modes, just tap").  SAVED mode ("pinned mode") renders the canonical
+# saved settings - ONE global store, so every theme follows every other
+# (parity) - and its pane reads all-grey: an edit there is DIRTY (that
+# setting's text and buttons turn orange) and NOTHING is written to disk
+# until a double-tap-and-hold on the file glyph saves it into the store.
+# LIVE mode is the shared one-word pool the panes always wrote: edits
+# apply at once and follow across themes; the pane reads all-white with
+# the actively-set toggles stroked blue.
+MODE_FILE = "mode"                    # ~/.config/hingeboard/mode: saved | live
+MODE_KNOBS = ("noise", "erosion", "glow-power", "glow-size", "bar-theme",
+              "font-mask", "fill-mask", "grad-orient", "grad-angle", "grad-origin",
+              "grad-blend", "grad-flip", "grad-invert")
+# pane control id -> the knob it edits (the dirty marking keys on this)
+CONTROL_KNOBS = {
     "noise-": "noise", "noise+": "noise",
     "erosion-": "erosion", "erosion+": "erosion",
     "power-": "glow-power", "power+": "glow-power",
@@ -709,169 +653,121 @@ PIN_KNOBS = {
     "font-noise": "font-mask", "font-erosion": "font-mask", "font-gradient": "font-mask",
     "fill-noise": "fill-mask", "fill-erosion": "fill-mask", "fill-gradient": "fill-mask",
     "orient": "grad-orient", "blend": "grad-blend", "flip": "grad-flip", "invert": "grad-invert",
-    "rotate-pin": "grad-angle", "origin-pin": "grad-origin",
 }
+TOGGLE_BLUE = (0.30, 0.83, 1.00)      # the actively-set toggle stroke in live mode
+# ("blue from the 'white' themes", the §84 constant, now the set-state blue)
+SAVED_GREY = (0.38, 0.40, 0.46)      # the saved-mode ink: everything grey
+DIRTY_ORANGE = (0.95, 0.55, 0.10)    # an unsaved saved-mode edit's marking
+DIRTY = {}                            # knob -> word: the unsaved edits of the
+# current saved-mode session (module-level so every apply and draw sees it)
 
 
-def pin_dir(theme=None):
-    """The active theme's pin directory (the theme selector itself is never
-    pinned, so glow_choice() is safe to consult here)."""
-    return os.path.join(os.path.expanduser("~/.config/hingeboard/pins"),
-                        theme or glow_choice())
+def mode_choice():
+    """HINGEBOARD_MODE, then the one-word mode file, then live."""
+    word = os.environ.get("HINGEBOARD_MODE", "").strip().lower()
+    if not word:
+        try:
+            with open(os.path.expanduser("~/.config/hingeboard/" + MODE_FILE),
+                      encoding="utf-8") as f:
+                word = f.read().strip().lower()
+        except OSError:
+            word = ""
+    return "saved" if word in ("saved", "file", "pinned") else "live"
 
 
-def knob_pinned(name, theme=None):
-    """True when this knob reads and writes the theme's own pin.  §87: a pin
-    is its FILE - the knob is pinned exactly when the theme's pin dir holds
-    one for it (the §85 materialisation stands for configs that upgraded
-    through it; a factory-fresh config ships unpinned at the defaults, and
-    pinning is opt-in again).  Under a theme-level SHARED marker only a
-    knob's own pin file pulls it back out; the per-knob `shared/` marker is
-    the explicit opt-out."""
-    if name not in PINNABLE:
-        return False
-    d = pin_dir(theme)
-    if os.path.exists(os.path.join(d, PIN_SHARED)):
-        return os.path.exists(os.path.join(d, name))
-    if os.path.exists(os.path.join(d, PIN_KNOB_SHARED, name)):
-        return False
-    return os.path.exists(os.path.join(d, name))
+def saved_word_path(name):
+    """The saved store's word file: ~/.config/hingeboard/saved/<knob> - ONE
+    global store (the §88 parity rule: all themes follow one another)."""
+    return os.path.expanduser(os.path.join("~/.config/hingeboard/saved", name))
 
 
-def knob_word_path(name, write=False):
-    """The file backing a knob right now: the theme's pin when pinned (the
-    pin file exists by definition), the shared one-word file otherwise.
-    WRITES resolve to the file the routing owns, so a pinned knob's edit can
-    never land in the shared pool."""
-    if knob_pinned(name):
-        return os.path.join(pin_dir(), name)
-    return config_word_path(name)
-
-
-def knob_live_word(st, name):
-    """The knob's live value as its one word - the snapshot a fresh pin holds,
-    so pinning never jumps the look."""
-    if name == "noise":
-        return "off" if not st.noise else "%g" % st.noise
-    if name == "erosion":
-        return "off" if not st.erosion else "%g" % st.erosion
-    if name == "glow-power":
-        return "off" if not st.glow_power else "%g" % st.glow_power
-    if name == "glow-size":
-        return "%g" % st.glow_size
-    if name == "bar-theme":
-        return "1" if st.bar_theme else "0"
-    if name == "font-mask":
-        return st.font_mask
-    if name == "fill-mask":
-        return st.fill_mask
-    if name == "grad-orient":
-        return st.grad_orient
-    if name == "grad-angle":
-        return "%d" % int(st.grad_angle)
-    if name == "grad-origin":
-        return "%+.2f,%+.2f" % (st.grad_ox, st.grad_oy)
-    if name == "grad-blend":
-        return st.grad_blend
-    if name == "grad-flip":
-        return "1" if st.grad_flip else "0"
-    if name == "grad-invert":
-        return "1" if st.grad_invert else "0"
-    return ""
+def knob_file_word(name):
+    """The knob's word from its CURRENT MODE's store.  Saved mode: the
+    dirty buffer first, then the saved file.  Live mode: the shared
+    one-word pool.  Empty when nothing stands - the caller's theme default
+    then applies."""
+    if mode_choice() == "saved":
+        if name in DIRTY:
+            return DIRTY[name]
+        try:
+            with open(saved_word_path(name), encoding="utf-8") as f:
+                return f.read().strip()
+        except OSError:
+            return ""
+    try:
+        with open(config_word_path(name), encoding="utf-8") as f:
+            return f.read().strip()
+    except OSError:
+        return ""
 
 
 def write_word(name, value):
-    """Atomically write a one-word setting file (a pinned knob's file is its
-    theme's pin, so writes stay local; the shared pool is only written by an
-    opted-out knob)."""
+    """Write a knob's edit under its CURRENT MODE (§88).  Live mode: the
+    shared one-word file, atomically - the edit applies at once and follows
+    across themes.  Saved mode: the edit lands in the DIRTY buffer ONLY -
+    nothing touches the disk until the double-tap-and-hold on the file
+    glyph saves it into the saved store."""
+    value = str(value).strip()
+    if mode_choice() == "saved":
+        DIRTY[name] = value
+        return
     try:
-        path = knob_word_path(name, write=True)
+        path = config_word_path(name)
         os.makedirs(os.path.dirname(path), exist_ok=True)
         tmp = path + ".tmp"
         with open(tmp, "w") as f:
-            f.write(str(value).strip() + "\n")
+            f.write(value + "\n")
         os.replace(tmp, path)
     except OSError:
         pass
 
 
 def remove_word(name):
-    """Remove the knob's backing file under its current routing (a pinned
-    knob never reaches into the shared pool)."""
+    """Turn a knob off by removing its word.  Saved mode drops the knob's
+    dirty edit (it falls back to the saved word); live mode unlinks the
+    shared file (the theme default then applies)."""
+    if mode_choice() == "saved":
+        DIRTY.pop(name, None)
+        return
     try:
-        os.unlink(knob_word_path(name, write=True))
+        os.unlink(config_word_path(name))
     except OSError:
         pass
 
 
 def read_word_file(name):
-    """(present, word) of a knob's backing file - the snapshot Revert restores
-    (the pin's pre-open state when the knob is pinned)."""
-    try:
-        with open(knob_word_path(name), encoding="utf-8") as f:
-            return True, f.read().strip()
-    except OSError:
-        return False, ""
+    """(present, word) of the knob's effective word under its current mode -
+    the snapshot Revert restores (a dirty knob's pre-open state is its
+    dirty word; the rest read the mode's own store)."""
+    if mode_choice() == "saved" and name in DIRTY:
+        return True, DIRTY[name]
+    word = knob_file_word(name)
+    return (True, word) if word else (False, "")
 
 
-def knob_default_word(theme, knob):
-    """The word a fresh theme-T apply shows for this knob - the migration's
-    snapshot when no shared file exists.  Only noise (0.6 on chromo themes)
-    and the gradient's orientation (tide on the flow themes) are
-    theme-dependent; every other knob's default is global."""
-    chromo, wave = GLOW_PRESETS[theme][2], GLOW_PRESETS[theme][6]
-    if knob == "noise":
-        return "0.6" if chromo else "off"
-    if knob == "grad-orient":
-        return "tide" if wave == "flow" else "off"
-    return {"erosion": "off", "glow-power": "1", "glow-size": "1",
-            "bar-theme": "1", "font-mask": "off", "fill-mask": "off",
-            "grad-angle": "0", "grad-origin": "+0.00,+0.00",
-            "grad-blend": "normal", "grad-flip": "0",
-            "grad-invert": "0"}[knob]
-
-
-def pin_migrate():
-    """The one-time §85/§87 upgrade: a config that predates §87 (a pins root
-    or any shared knob word already stands) is carried into the pinned world
-    once - every theme's missing pin files materialised with the value it
-    showed that day.  A FACTORY-FRESH config (§87: 'new configs should ship
-    with our default values and begin unpinned from there') writes only the
-    INIT marker: the knobs stay unpinned at the shared defaults and pinning
-    is opt-in.  Idempotent - the marker gates the whole function."""
-    root = os.path.dirname(pin_dir("chromo"))
-    marker = os.path.join(root, PIN_INIT)
+def saved_seed():
+    """Carry a pre-§88 config's tuned look into the saved store ONCE, so the
+    saved mode opens on what the operator already sees: every shared knob
+    word that stands becomes the written file.  A factory-fresh config has
+    no shared words - the saved store stays empty and the saved mode opens
+    on the shipped theme defaults ('new configs should ship with our
+    default values').  Idempotent: the .seeded marker gates the function."""
+    marker = saved_word_path(".seeded")
     if os.path.exists(marker):
         return
     try:
-        pre_existing = os.path.isdir(root) or any(
-            os.path.exists(config_word_path(knob)) for knob in PINNABLE)
-        if pre_existing:
-            for theme in GLOW_PRESETS:
-                d = pin_dir(theme)
-                if os.path.exists(os.path.join(d, PIN_SHARED)):
-                    continue      # the operator opted this theme into the shared state
-                for knob in PINNABLE:
-                    if (os.path.exists(os.path.join(d, knob))
-                            or os.path.exists(os.path.join(d, PIN_KNOB_SHARED, knob))):
-                        continue
-                    word = ""
-                    try:
-                        with open(config_word_path(knob), encoding="utf-8") as f:
-                            word = f.read().strip()
-                    except OSError:
-                        pass
-                    if not word:
-                        word = knob_default_word(theme, knob)
-                    try:
-                        os.makedirs(d, exist_ok=True)
-                        tmp = os.path.join(d, knob) + ".tmp"
-                        with open(tmp, "w") as f:
-                            f.write(word + "\n")
-                        os.replace(tmp, os.path.join(d, knob))
-                    except OSError:
-                        pass
-        os.makedirs(root, exist_ok=True)
+        for knob in MODE_KNOBS:
+            word = ""
+            try:
+                with open(config_word_path(knob), encoding="utf-8") as f:
+                    word = f.read().strip()
+            except OSError:
+                pass
+            if word:
+                os.makedirs(os.path.dirname(saved_word_path(knob)), exist_ok=True)
+                with open(saved_word_path(knob), "w") as f:
+                    f.write(word + "\n")
+        os.makedirs(os.path.dirname(marker), exist_ok=True)
         with open(marker, "w") as f:
             f.write("1\n")
     except OSError:
@@ -1143,11 +1039,9 @@ PANELS = {
                 {"kind": "toggle", "id": "invert", "w": 0.24, "dyn": "invert"},
             ]},
             {"h": 0.29, "controls": [
-                {"kind": "joy", "id": "rotate", "w": 0.24, "label": ""},
-                {"kind": "pin", "id": "rotate-pin", "w": 0.06},
-                {"kind": "joy", "id": "origin", "w": 0.24, "label": ""},
-                {"kind": "pin", "id": "origin-pin", "w": 0.06},
-                {"kind": "label", "id": "readout", "w": 0.40, "dyn": "readout"},
+                {"kind": "joy", "id": "rotate", "w": 0.27, "label": ""},
+                {"kind": "joy", "id": "origin", "w": 0.27, "label": ""},
+                {"kind": "label", "id": "readout", "w": 0.46, "dyn": "readout"},
             ]},
         ],
     },
@@ -1923,12 +1817,18 @@ class App(Gtk.ApplicationWindow):
         cr.restore()
 
     def draw_panel_rows(self, cr, spec):
-        """Rows-mode panels (the Appearance pane): neutral white-on-black,
-        never the theme - a broken custom theme must not make the settings
-        unreadable.  Buttons/steps/toggles are stroked rounded rects; labels
-        are bare text; the theme preview renders a mini key row through
-        draw_theme_sample."""
-        cr.set_source_rgb(0.92, 0.93, 0.95); cr.select_font_face("Sans")
+        """Rows-mode panels (the Appearance pane): never the theme - a broken
+        custom theme must not make the settings unreadable.  §88's two mode
+        inks: SAVED mode renders everything in the darker grey ('the text,
+        fonts, buttons and glyphs all should follow this grey color in this
+        mode only'), with the session's unsaved edits marked orange; LIVE
+        mode renders the interface white with the actively-set toggles
+        stroked blue.  Buttons/steps/toggles are stroked rounded rects;
+        labels are bare text; the theme preview renders a mini key row
+        through draw_theme_sample."""
+        mode_saved = mode_choice() == "saved"
+        ink = SAVED_GREY if mode_saved else (0.92, 0.93, 0.95)
+        cr.set_source_rgb(*ink); cr.select_font_face("Sans")
 
         def fit_font(lab, base, floor, avail):
             """Step the font down until the label fits its control's width -
@@ -1962,10 +1862,18 @@ class App(Gtk.ApplicationWindow):
                         cr.show_text(part)
                     continue
                 _, ext = fit_font(lab, min(19, ih * 0.52), 13, iw - 10)
-                # §86: the value labels carry no state marking at all - the
-                # stroke alone tells the routing (the pane's neutral ink)
-                cr.move_to(x + (iw - ext.width) / 2 - ext.x_bearing, y + (ih - ext.height) / 2 - ext.y_bearing)
-                cr.show_text(lab)
+                # §88: a stepper's value label marks its knob's dirty edit in
+                # the saved mode; everything else reads the mode ink
+                vk = {"noise-v": "noise", "erosion-v": "erosion",
+                      "power-v": "glow-power", "size-v": "glow-size"}.get(cid)
+                if mode_saved and vk and vk in DIRTY:
+                    cr.set_source_rgb(*DIRTY_ORANGE)
+                    cr.move_to(x + (iw - ext.width) / 2 - ext.x_bearing, y + (ih - ext.height) / 2 - ext.y_bearing)
+                    cr.show_text(lab)
+                    cr.set_source_rgb(*ink)
+                else:
+                    cr.move_to(x + (iw - ext.width) / 2 - ext.x_bearing, y + (ih - ext.height) / 2 - ext.y_bearing)
+                    cr.show_text(lab)
                 continue
             if kind == "preview":
                 rrect(cr, x, y, iw, ih, 10)
@@ -1977,7 +1885,7 @@ class App(Gtk.ApplicationWindow):
                     self.draw_gradient_sample(cr, x + 5, y + 5, iw - 10, ih - 22)
                 else:
                     self.draw_theme_sample(cr, x + 5, y + 5, iw - 10, ih - 22)
-                cr.set_source_rgb(0.92, 0.93, 0.95)
+                cr.set_source_rgb(*ink)
                 _, ext = fit_font(lab, min(15, (ih - 22) * 0.6), 11, iw - 10)
                 cr.move_to(x + (iw - ext.width) / 2 - ext.x_bearing,
                            y + ih - 6 - (ext.height + ext.y_bearing))
@@ -1986,30 +1894,20 @@ class App(Gtk.ApplicationWindow):
             if kind == "joy":
                 # The Gradient pane's joysticks.  'rotate': the nub sits AT
                 # the live angle (0 deg right, 90 up).  'origin': the nub IS
-                # the offset vector, centre = recentred.  Orange ring = an
-                # env override owns that joystick (its drag is inert), or the
-                # knob is pinned and CHANGED from the shipped default (§87);
-                # the interface white = the knob is unpinned (shared state);
-                # the darker grey = pinned at the theme's default.
+                # the offset vector, centre = recentred.  §88: the ring
+                # reads the mode ink, orange while the stick's knob holds an
+                # unsaved saved-mode edit, and the env orange still outranks
+                # everything (that joystick's drag is inert).
                 st = self.st
                 R = max(6.0, min(iw, ih) * 0.5 - 6)
                 cx, cy = x + iw / 2, y + ih / 2
                 envk = "gradangle" if cid == "rotate" else "gradorigin"
-                # the sticks' own knobs (PIN_KNOBS keys on the pin-glyph cids;
-                # a hold on the stick itself stays a drag, never a pin toggle)
-                knob = {"rotate": "grad-angle",
-                        "origin": "grad-origin"}.get(cid, "")
-                shared = not knob_pinned(knob)
-                changed = (knob_live_word(st, knob)
-                           != knob_default_word(st.style, knob))
-                if env_override(envk):
-                    ring = (0.95, 0.55, 0.10)
-                elif shared:
-                    ring = (0.92, 0.93, 0.95)      # unpinned: the shared state
-                elif changed:
-                    ring = (0.95, 0.55, 0.10)      # changed from the shipped default
+                knob = "grad-angle" if cid == "rotate" else "grad-origin"
+                dirty = mode_saved and knob in DIRTY
+                if env_override(envk) or dirty:
+                    ring = DIRTY_ORANGE
                 else:
-                    ring = (0.38, 0.40, 0.46)      # pinned at the theme default
+                    ring = ink
                 cr.set_source_rgb(*ring); cr.set_line_width(2)
                 cr.new_path(); cr.arc(cx, cy, R, 0, 2 * math.pi); cr.stroke()
                 cr.set_source_rgb(0.25, 0.28, 0.33); cr.set_line_width(1)
@@ -2020,50 +1918,70 @@ class App(Gtk.ApplicationWindow):
                 else:
                     nx = cx + (st.grad_ox / 0.5) * R * 0.72
                     ny = cy + (st.grad_oy / 0.5) * R * 0.72
-                cr.set_source_rgb(*((0.25, 0.55, 0.95) if down else (0.92, 0.93, 0.95)))
+                cr.set_source_rgb(*((0.25, 0.55, 0.95) if down else ink))
                 cr.new_path(); cr.arc(nx, ny, max(5.0, R * 0.22), 0, 2 * math.pi); cr.fill()
                 continue
             if kind == "pin":
-                # The pin glyphs (§87).  The legend is ALWAYS drawn; it reads
-                # the interface white when at least one knob is unpinned -
-                # denoting what the white strokes mean - and the dim grey
-                # while everything is pinned.  A long press on it flips the
-                # whole theme.  Beside each joystick: that knob's own pin,
-                # a tap toggles it (dim = pinned, white = unpinned).
-                if cid == "pin":
-                    col = (0.92, 0.93, 0.95) if any(not knob_pinned(k) for k in PINNABLE) \
-                        else (0.30, 0.32, 0.38)
-                else:
-                    col = (0.30, 0.32, 0.38) if knob_pinned(PIN_KNOBS.get(cid, "")) \
-                        else (0.92, 0.93, 0.95)
-                cx, cy = x + iw / 2, y + ih / 2
-                hr = min(iw, ih) * 0.17
+                # The file glyph (§88: 'the pin glyph for this grey mode
+                # should instead be a file icon / glyph').  A document
+                # outline with a folded corner, in the mode's ink: grey in
+                # the saved mode until tapped, white in live.  A TAP cycles
+                # the mode; a double tap then a hold saves the dirty edits.
+                col = ink if mode_saved else (0.92, 0.93, 0.95)
+                dirty = mode_saved and any(k in DIRTY for k in MODE_KNOBS)
+                if dirty:
+                    col = DIRTY_ORANGE
                 cr.set_source_rgb(*col)
-                cr.new_path(); cr.arc(cx, cy - ih * 0.14, hr, 0, 2 * math.pi); cr.fill()   # the head
-                cr.set_line_width(max(1.5, hr * 0.45))
-                cr.new_path(); cr.move_to(cx, cy - ih * 0.14 + hr * 0.7)
-                cr.line_to(cx, cy + ih * 0.24); cr.stroke()                                 # the needle
+                m = min(iw, ih)
+                fx, fy = x + iw * 0.28, y + ih * 0.18
+                fw, fh = m * 0.44, m * 0.64
+                fold = m * 0.16
+                cr.set_line_width(max(1.5, m * 0.045))
+                cr.new_path()
+                cr.move_to(fx, fy)
+                cr.line_to(fx + fw - fold, fy)
+                cr.line_to(fx + fw, fy + fold)
+                cr.line_to(fx + fw, fy + fh)
+                cr.line_to(fx, fy + fh)
+                cr.close_path(); cr.stroke()                    # the sheet
+                cr.new_path()
+                cr.move_to(fx + fw - fold, fy)
+                cr.line_to(fx + fw - fold, fy + fold)
+                cr.line_to(fx + fw, fy + fold)
+                cr.stroke()                                    # the folded corner
                 continue
-            # §87's three-state marking on every knob's control.  UNPINNED:
-            # the interface white (the knob follows the shared state).
-            # PINNED + the value changed from the shipped default: orange.
-            # PINNED at the theme's default: the darker grey.  Plain buttons
-            # (Done/Back/Revert/the theme carousel) keep the neutral grey and
-            # the accent - the old toggle on-orange is subsumed: a toggle away
-            # from its default IS the change the orange now marks.
+            # §88's marking on every control.  SAVED mode: everything reads
+            # the mode grey (accent included), and a knob with an unsaved
+            # edit reads orange - its stroke AND its label.  LIVE mode: the
+            # neutral grey and accent as ever, with the actively-set toggles
+            # stroked blue ('strokes on buttons that toggle in this mode
+            # should be blue from the "white" themes for actively toggled /
+            # set. no need to show orange here in this mode').  The mask
+            # chips' polarity is the §88 inversion fix: a chip is ON when
+            # its layer still PAINTS that element (lit = present), not when
+            # the mask protects it.
+            on = (kind == "toggle" and
+                  ((cid == "bar" and self.st.bar_theme)
+                   or (cid.startswith("font-") and not mask_has(self.st.font_mask, cid[5:]))
+                   or (cid.startswith("fill-") and not mask_has(self.st.fill_mask, cid[5:]))
+                   or (cid == "orient" and self.st.grad_orient != "off")
+                   or (cid == "blend" and self.st.grad_blend != "normal")
+                   or (cid == "flip" and self.st.grad_flip)
+                   or (cid == "invert" and self.st.grad_invert)))
             rrect(cr, x, y, iw, ih, 10)
             if down: cr.set_source_rgb(0.25, 0.55, 0.95); cr.fill_preserve()
-            pk = PIN_KNOBS.get(cid)
-            if pk is None:
-                cr.set_source_rgb(*((0.95, 0.55, 0.10) if c.get("accent") else (0.55, 0.57, 0.65)))
-            elif not knob_pinned(pk):
-                cr.set_source_rgb(0.92, 0.93, 0.95)
-            elif knob_live_word(self.st, pk) != knob_default_word(self.st.style, pk):
-                cr.set_source_rgb(0.95, 0.55, 0.10)
+            pk = CONTROL_KNOBS.get(cid)
+            dirty = mode_saved and pk is not None and pk in DIRTY
+            if dirty:
+                cr.set_source_rgb(*DIRTY_ORANGE)
+            elif mode_saved:
+                cr.set_source_rgb(*SAVED_GREY)
+            elif on:
+                cr.set_source_rgb(*TOGGLE_BLUE)
             else:
-                cr.set_source_rgb(0.38, 0.40, 0.46)
+                cr.set_source_rgb(*((0.95, 0.55, 0.10) if c.get("accent") else (0.55, 0.57, 0.65)))
             cr.set_line_width(2); cr.stroke()
-            cr.set_source_rgb(0.92, 0.93, 0.95)
+            cr.set_source_rgb(*(DIRTY_ORANGE if dirty else ink))
             _, ext = fit_font(lab, min(18, ih * 0.46), 12, iw - 10)
             cr.move_to(x + (iw - ext.width) / 2 - ext.x_bearing, y + (ih - ext.height) / 2 - ext.y_bearing)
             cr.show_text(lab)
@@ -2134,7 +2052,17 @@ class App(Gtk.ApplicationWindow):
                 ty = y + 1 + (kh - 2 - ext.height) / 2 - ext.y_bearing
                 ink = (tx + ext.x_bearing - 3, ty + ext.y_bearing - 3, ext.width + 6, ext.height + 6)
             mmode = "both" if fm and om else "font" if om else "fill" if fm else "plain"
-            face(kx, kw, fill, st.flow_phase(kx, y), ink, mmode)
+            if not st.flow_on:
+                # §88: the preview must not show a gradient the theme is not
+                # painting ('shows a gradient even will gradient is switched
+                # off for the theme (fix)') - the flat base fills stand alone
+                cr.save()
+                rrect(cr, kx + 2, y + 1, max(2.0, kw - 4), max(2.0, kh - 4), min(5, kw / 5))
+                cr.set_source_rgb(*fill)
+                cr.fill()
+                cr.restore()
+            else:
+                face(kx, kw, fill, st.flow_phase(kx, y), ink, mmode)
             rrect(cr, kx, y + 1, kw, kh - 2, min(6, kw / 4))
             cr.set_source_rgb(*edge); cr.set_line_width(1.5); cr.stroke()
             if lab:
@@ -2912,94 +2840,46 @@ class App(Gtk.ApplicationWindow):
                 remove_word(name)
         self.st.apply(); self.area.queue_draw()
 
-    def panel_pin(self, pid, cid):
-        """The long-press pin toggle (§87's state machine: a pin is its FILE,
-        so the gesture works identically in a materialised world - where the
-        hold opts a knob out - and in a fresh one - where it pins).  On a
-        pane control: flip that knob between its theme's own pin and the
-        shared state; a knob entering the pin keeps the value it shows (the
-        snapshot), so the look never jumps.  On the legend glyph: flip the
-        WHOLE theme - a pinned theme opts into the shared state (every file
-        and marker goes), a shared or fresh one materialises all thirteen
-        knobs at the values it shows right now."""
+    def panel_pin(self, pid, cid, hold=0.0):
+        """The file glyph (§88).  A TAP cycles the theme mode - saved (the
+        canonical settings on disk, the all-grey pane) and live (the shared
+        pool, all-white) - 'no more long press and hold to cycle modes, just
+        tap'.  A DOUBLE TAP then a HOLD saves: the dirty edits of the saved
+        mode's session are written into the saved store.  Any other hold on
+        the glyph is consumed; the per-control long-press pins are gone with
+        §84-87's pin system."""
         st = self.st
-        d = pin_dir(st.style)
-        if cid == "pin":
-            pin_all = False
-            if os.path.exists(os.path.join(d, PIN_SHARED)):
-                # the theme is in the shared state: pin it whole, at the
-                # values it shows
-                try:
-                    os.unlink(os.path.join(d, PIN_SHARED))
-                except OSError:
-                    pass
-                pin_all = True
-            elif any(os.path.exists(os.path.join(d, knob)) for knob in PINNABLE):
-                # a pinned theme: opt the whole theme out into the shared pool
-                for knob in PINNABLE:
-                    for p in (os.path.join(d, knob),
-                              os.path.join(d, PIN_KNOB_SHARED, knob)):
-                        try:
-                            os.unlink(p)
-                        except OSError:
-                            pass
-                shutil.rmtree(os.path.join(d, PIN_KNOB_SHARED), ignore_errors=True)
-                try:
-                    os.makedirs(d, exist_ok=True)
-                    with open(os.path.join(d, PIN_SHARED), "w") as f:
-                        f.write("1\n")
-                    legacy = os.path.join(d, PIN_ALL)
-                    if os.path.exists(legacy):
-                        os.unlink(legacy)
-                except OSError:
-                    pass
-            else:
-                # a fresh theme: the hold pins it whole
-                pin_all = True
-            if pin_all:
-                for knob in PINNABLE:
+        if cid != "pin":
+            return                              # no control holds mean anything now
+        now = time.monotonic()
+        taps = getattr(self, "file_taps", None) or []
+        if hold >= 0.55:
+            # a hold counts as the save only when two rapid taps armed it
+            if len([t for t in taps if now - t < 0.6]) >= 2 and DIRTY:
+                for knob, word in DIRTY.items():
                     try:
-                        os.makedirs(d, exist_ok=True)
-                        tmp = os.path.join(d, knob) + ".tmp"
+                        os.makedirs(os.path.dirname(saved_word_path(knob)), exist_ok=True)
+                        tmp = saved_word_path(knob) + ".tmp"
                         with open(tmp, "w") as f:
-                            f.write(knob_live_word(st, knob) + "\n")
-                        os.replace(tmp, os.path.join(d, knob))
+                            f.write(word + "\n")
+                        os.replace(tmp, saved_word_path(knob))
                     except OSError:
                         pass
+                DIRTY.clear()
+            self.file_taps = []
             st.apply(); self.area.queue_draw()
             return
-        knob = PIN_KNOBS.get(cid)
-        if not knob:
-            return                              # not a pinnable control: the hold is a no-op
-        if knob_pinned(knob):
-            # unpin: the knob follows the shared state from here on (the
-            # marker keeps the opt-out explicit, whatever the theme's state)
-            try:
-                os.unlink(os.path.join(d, knob))
-            except OSError:
-                pass
-            try:
-                os.makedirs(os.path.join(d, PIN_KNOB_SHARED), exist_ok=True)
-                with open(os.path.join(d, PIN_KNOB_SHARED, knob), "w") as f:
-                    f.write("1\n")
-            except OSError:
-                pass
-        else:
-            # pin (fresh or re-pin): write the pin file DIRECTLY - the knob
-            # is still routed to the shared pool until the file stands - at
-            # the value it shows, so the look never jumps
-            try:
-                os.unlink(os.path.join(d, PIN_KNOB_SHARED, knob))
-            except OSError:
-                pass
-            try:
-                os.makedirs(d, exist_ok=True)
-                tmp = os.path.join(d, knob) + ".tmp"
-                with open(tmp, "w") as f:
-                    f.write(knob_live_word(st, knob) + "\n")
-                os.replace(tmp, os.path.join(d, knob))
-            except OSError:
-                pass
+        # a tap: cycle the mode (a rapid double tap's two cycles cancel out,
+        # which is exactly the double-tap-and-hold's harmless prefix)
+        self.file_taps = taps + [now]
+        nxt = "live" if mode_choice() == "saved" else "saved"
+        try:
+            path = os.path.expanduser("~/.config/hingeboard/" + MODE_FILE)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w") as f:
+                f.write(nxt + "\n")
+        except OSError:
+            pass
         st.apply(); self.area.queue_draw()
 
     def panel_items(self, w, h0):
@@ -3048,7 +2928,14 @@ class App(Gtk.ApplicationWindow):
         closes.  The Appearance pane dispatches to appearance_release()."""
         hold = getattr(self, "last_hold", 0.0)
         self.last_hold = 0.0
-        if hold >= 0.55:
+        if hold >= 0.55 and cid == "pin":
+            # §88: only the file glyph reads a hold (the double-tap-and-hold
+            # save); every other control's late release is just its tap
+            self.panel_pin(pid, cid, hold=hold)
+            return
+        if cid == "pin":
+            # the file glyph's TAP cycles the theme mode (§88: 'no more
+            # long press and hold to cycle modes, just tap')
             self.panel_pin(pid, cid)
             return
         if pid == "exit":
@@ -3145,7 +3032,15 @@ class App(Gtk.ApplicationWindow):
             themes = list(GLOW_PRESETS)
             i = themes.index(st.style) if st.style in themes else 0
             tid = themes[(i + (-1 if cid == "theme-prev" else 1)) % len(themes)]
-            write_word("glow", tid)
+            # the theme selector is never a mode knob: it always writes the
+            # shared glow file directly (§88's write_word would dirty it in
+            # saved mode and never switch)
+            try:
+                path = config_word_path("glow")
+                with open(path, "w") as f:
+                    f.write(tid + "\n")
+            except OSError:
+                pass
             st.apply(); self.area.queue_draw()
         elif cid in ("noise-", "noise+"):
             if env_override("noise"):
@@ -3208,13 +3103,7 @@ class App(Gtk.ApplicationWindow):
         override badges the knob and blocks its write; the theme preview
         cell is not a stepper here, so its tap is a no-op."""
         st = self.st
-        if cid in ("rotate-pin", "origin-pin"):
-            # the joysticks' pin glyphs (request 2026-12-11: 'joysticks for
-            # angle and origin need a pin icon / glyph toggle'): a tap flips
-            # that joystick's knob - the same state machine as the pane
-            # controls' long press (panel_pin owns the §85 polarity)
-            self.panel_pin("gradient", cid)
-        elif cid == "done":
+        if cid == "done":
             self.close_panel()
         elif cid == "back":
             self.open_panel("appearance")    # return to the parent pane, edits kept (auto-accept)
