@@ -202,6 +202,106 @@ def opacity_choice():
         return 1.0
 
 
+def composite_choice():
+    """91: HINGEBOARD_COMPOSITE, then ~/.config/hingeboard/composite, then
+    off.  On, the OSK's backdrop becomes the CAPTURED desktop still (the
+    glass the gradient and its blend modes act on) instead of flat black;
+    the opacity knob is inert while the still is the backdrop."""
+    word = os.environ.get("HINGEBOARD_COMPOSITE", "").strip().lower()
+    if not word:
+        word = knob_file_word("composite").strip().lower()
+    return word in ("1", "on", "yes", "true")
+
+
+# ---- 91: the backdrop capture ------------------------------------------
+# grim gives the output as DISPLAYED (the transform applied, logical x
+# scale), so the keyboard's own rect in the capture is simply the top
+# `height`-fraction of the PNG at full width (the dock keeps the strip
+# below).  The capture runs at startup, before app.run([]) maps the
+# window - the shot is the clean desktop, no keyboard in it.
+COMPOSITE_PNG = os.path.expanduser("~/.cache/hingeboard/composite.png")
+_COMPOSITE_ON = ("1", "on", "yes", "true")
+
+
+def composite_wanted():
+    """True when any store wants the composite backdrop - the live pool's
+    word, the env override, or any theme's saved store - so the capture
+    only pays its cost when something will use it."""
+    if os.environ.get("HINGEBOARD_COMPOSITE", "").strip().lower() in _COMPOSITE_ON:
+        return True
+    root = os.path.expanduser("~/.config/hingeboard")
+    for path in (os.path.join(root, "composite"),):
+        try:
+            with open(path) as f:
+                if f.read().strip().lower() in _COMPOSITE_ON:
+                    return True
+        except OSError:
+            pass
+    saved = os.path.join(root, "saved")
+    try:
+        for theme in os.listdir(saved):
+            try:
+                with open(os.path.join(saved, theme, "composite")) as f:
+                    if f.read().strip().lower() in _COMPOSITE_ON:
+                        return True
+            except OSError:
+                pass
+    except OSError:
+        pass
+    return False
+
+
+def crop_composite(src_png, frac, out_png):
+    """Crop the window's own rect (the top `frac` of the output, full
+    width) from a full-output capture, as its own PNG."""
+    surf = cairo.ImageSurface.create_from_png(src_png)
+    w, h = surf.get_width(), surf.get_height()
+    ch = max(1, int(round(h * frac)))
+    out = cairo.ImageSurface(cairo.FORMAT_ARGB32, w, ch)
+    cr = cairo.Context(out)
+    cr.set_source_surface(surf, 0, 0)
+    cr.paint()
+    os.makedirs(os.path.dirname(out_png), exist_ok=True)
+    out.write_to_png(out_png)
+    return True
+
+
+def capture_composite_backdrop():
+    """Startup capture: grim the keyboard's output while the OSK is still
+    unmapped, crop the window's rect from the geometry file, save the
+    still.  A still, not live video (per-frame capture is too heavy for
+    this panel); refreshed at every launch that wants it."""
+    try:
+        geo = {}
+        try:
+            with open(os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/run"),
+                                   "hingeboard.geometry")) as f:
+                geo = json.load(f)
+        except (OSError, ValueError):
+            pass
+        output = geo.get("output", "DSI-1")
+        frac = float(geo.get("height", 1.0))
+        tmp = COMPOSITE_PNG + ".full.png"
+        r = subprocess.run(["grim", "-o", output, tmp], timeout=15,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if r.returncode != 0:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
+            return False
+        try:
+            crop_composite(tmp, frac, COMPOSITE_PNG)
+        finally:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+        print("composite backdrop captured: %s (%s, height frac %.4f)" %
+              (COMPOSITE_PNG, output, frac), flush=True)
+        return True
+    except Exception:
+        return False
+
+
 # ---- effect layers and element masks (docs/settings.md) ---------------------
 # Every paintable effect is a named LAYER; an element mask (font ink, fill
 # cells) is the SET of layers clipped from that element's region, stored as
@@ -561,6 +661,7 @@ class Style:
                  "filled", "raised", "wave", "noise", "erosion", "bar_theme", "font_mask", "fill_mask",
                  "grad_orient", "grad_angle", "grad_ox", "grad_oy", "grad_blend", "grad_flip",
                  "grad_invert", "glow_power", "glow_size", "flow_on", "osk_alpha",
+                 "composite",
                  "c_base", "c_base_dim", "c_accent", "c_accent_dim")
 
     def apply(self):
@@ -598,6 +699,7 @@ class Style:
         if self.chromo:
             self.filled = face_fill_choice(self.filled)
         self.osk_alpha = opacity_choice()
+        self.composite = composite_choice()
         self.glow_power = glow_power_choice()
         self.glow_size = glow_size_choice()
         # the §88 one-time seed: a pre-§88 config's tuned look becomes the
@@ -682,7 +784,7 @@ def config_word_path(name):
 # the actively-set toggles stroked blue.
 MODE_FILE = "mode"                    # ~/.config/hingeboard/mode: saved | live
 MODE_KNOBS = ("noise", "erosion", "glow-power", "glow-size", "bar-theme",
-              "face-fill", "opacity",
+              "face-fill", "opacity", "composite",
               "font-mask", "fill-mask", "grad-orient", "grad-angle", "grad-origin",
               "grad-blend", "grad-flip", "grad-invert")
 # pane control id -> the knob it edits (the dirty marking keys on this)
@@ -849,7 +951,8 @@ ENV_FOR = {"glow": ("HINGEBOARD_GLOW",),
            "glowpower": ("HINGEBOARD_GLOW_POWER",),
            "glowsize": ("HINGEBOARD_GLOW_SIZE",),
            "facefill": ("HINGEBOARD_FACE_FILL",),
-           "opacity": ("HINGEBOARD_OPACITY",)}
+           "opacity": ("HINGEBOARD_OPACITY",),
+           "composite": ("HINGEBOARD_COMPOSITE",)}
 
 
 def env_override(key):
@@ -1018,7 +1121,7 @@ PANELS = {
         # snapshots them, and Revert restores that snapshot (the flexible,
         # lightweight cancel - Done still closes with auto-accept)
         "undo": ("glow", "noise", "erosion", "bar-theme", "font-mask", "fill-mask",
-                 "glow-power", "glow-size", "face-fill", "opacity"),
+                 "glow-power", "glow-size", "face-fill", "opacity", "composite"),
         "rows": [
             {"h": 0.15, "controls": [
                 {"kind": "pin", "id": "pin", "w": 0.07},
@@ -1064,11 +1167,12 @@ PANELS = {
             # outline look is one tap away, on either side) beside the OSK
             # backdrop opacity stepper (the glass knob)
             {"h": 0.15, "controls": [
-                {"kind": "toggle", "id": "face", "w": 0.30, "dyn": "face"},
-                {"kind": "label", "id": "opacity-l", "w": 0.24, "dyn": "opacity-l"},
-                {"kind": "step", "id": "opacity-", "w": 0.13, "label": "-"},
-                {"kind": "label", "id": "opacity-v", "w": 0.20, "dyn": "opacity"},
-                {"kind": "step", "id": "opacity+", "w": 0.13, "label": "+"},
+                {"kind": "toggle", "id": "face", "w": 0.26, "dyn": "face"},
+                {"kind": "toggle", "id": "composite", "w": 0.26, "dyn": "composite"},
+                {"kind": "label", "id": "opacity-l", "w": 0.16, "dyn": "opacity-l"},
+                {"kind": "step", "id": "opacity-", "w": 0.10, "label": "-"},
+                {"kind": "label", "id": "opacity-v", "w": 0.12, "dyn": "opacity"},
+                {"kind": "step", "id": "opacity+", "w": 0.10, "label": "+"},
             ]},
             {"h": 0.16, "controls": [
                 {"kind": "toggle", "id": "bar", "w": 0.16, "dyn": "bar"},
@@ -1124,6 +1228,9 @@ class App(Gtk.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title="Hingeboard")
         self.st = Style()                  # live appearance state (docs/settings.md)
+        self.composite_surface = None      # 91: the captured desktop still, if any
+        if self.st.composite:
+            self.load_composite()
         self.panel = None                  # open modal panel id, or None (docs/settings.md)
         self.panel_timer = None            # its auto-cancel timeout source
         self.mode, self.desktop, self.latched, self.caps = os.environ.get("HINGEBOARD_MODE", "keys"), False, set(), bool(seat_caps())
@@ -1341,6 +1448,14 @@ class App(Gtk.ApplicationWindow):
         return next((mons.get_item(i) for i in range(mons.get_n_items())
                      if mons.get_item(i).get_connector() == OUT), None)
 
+    def load_composite(self):
+        """91: load the captured backdrop still.  Absent or unreadable, the
+        backdrop falls back to the flat black (the knob still reads on)."""
+        try:
+            self.composite_surface = cairo.ImageSurface.create_from_png(COMPOSITE_PNG)
+        except Exception:
+            self.composite_surface = None
+
     def apply_geometry(self, frac, bottom_margin):
         """Resize the layer surface in place (SIGUSR2 from hingeboard-smart).
 
@@ -1513,10 +1628,23 @@ class App(Gtk.ApplicationWindow):
             self._draw_logged = True
             print(f"hingeboard: first draw {W}x{H} mode={self.mode} pack={self.pack_id} "
                   f"area={self.area.get_width()}x{self.area.get_height()}", flush=True)
-        # 90: the backdrop carries the OSK opacity knob - TRUE black
-        # (the AMOLED pixels are off) at the default 100%; the compositor
-        # shows the desktop through the thinned backdrop below that
-        cr.set_source_rgba(0, 0, 0, st.osk_alpha); cr.paint()
+        # 91: the composite knob's captured still replaces the flat black
+        # backdrop - the glass the gradient and its blend modes act on
+        # (the still's aspect matches the surface's: both are the window's
+        # own rect, so the scale is uniform and the desktop continues at
+        # exactly its own size).  The opacity knob is inert while the still
+        # is the backdrop; without a capture it falls back to 90's rule:
+        # TRUE black (the AMOLED pixels are off) at the default 100%.
+        csurf = getattr(self, "composite_surface", None)
+        if st.composite and csurf is not None:
+            cw, chh = csurf.get_width(), csurf.get_height()
+            cr.save()
+            cr.scale(W / cw, H / chh)
+            cr.set_source_surface(csurf, 0, 0)
+            cr.paint()
+            cr.restore()
+        else:
+            cr.set_source_rgba(0, 0, 0, st.osk_alpha); cr.paint()
         cr.save()
         if ROT == 90: cr.translate(W, 0); cr.rotate(math.pi / 2)
         elif ROT == 270: cr.translate(0, H); cr.rotate(-math.pi / 2)
@@ -2037,7 +2165,8 @@ class App(Gtk.ApplicationWindow):
             # its layer still PAINTS that element (lit = present), not when
             # the mask protects it.
             on = (kind == "toggle" and
-                  ((cid == "face" and self.st.chromo and self.st.filled)
+                  ((cid == "composite" and self.st.composite)
+                   or (cid == "face" and self.st.chromo and self.st.filled)
                    or (cid == "bar" and self.st.bar_theme)
                    or (cid.startswith("font-") and not mask_has(self.st.font_mask, cid[5:]))
                    or (cid.startswith("fill-") and not mask_has(self.st.fill_mask, cid[5:]))
@@ -3097,6 +3226,15 @@ class App(Gtk.ApplicationWindow):
                 return "Face: n/a"
             base = "Face: filled" if st.filled else "Face: outline"
             return base + "  [env]" if env_override("facefill") else base
+        if key == "composite":
+            # 91's captured-glass knob: the still lands at the next launch
+            # that wants it (the capture runs while the OSK is unmapped);
+            # until then the toggle reads honestly
+            have = getattr(self, "composite_surface", None) is not None
+            base = "Composite: on" if st.composite else "Composite: off"
+            if st.composite and not have:
+                base += " (no capture)"
+            return base + "  [env]" if env_override("composite") else base
         if key == "opacity-l":
             return "Opacity"
         if key == "opacity":
@@ -3198,6 +3336,18 @@ class App(Gtk.ApplicationWindow):
             if env_override("facefill") or not st.chromo:
                 return
             write_word("face-fill", "off" if st.filled else "on")
+            st.apply(); self.area.queue_draw()
+        elif cid == "composite":
+            # 91: the captured desktop still as the backdrop - the gradient
+            # and its blend modes then act on the wallpaper's own pixels.
+            # The capture itself is a startup matter (a running OSK would
+            # photograph itself); a still from an earlier launch serves
+            # until the next one.
+            if env_override("composite"):
+                return
+            write_word("composite", "off" if st.composite else "on")
+            if st.composite and getattr(self, "composite_surface", None) is None:
+                self.load_composite()
             st.apply(); self.area.queue_draw()
         elif cid in ("opacity-", "opacity+"):
             # the OSK backdrop's alpha: 10-100 step 10, 100 the opaque
@@ -3656,4 +3806,13 @@ GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, on_term)
 GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, on_term)
 GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, on_reload)
 GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR2, on_geometry)
+
+# 91: capture the desktop behind the OSK while the window is still
+# unmapped - the shot has no keyboard in it.  Only a launch that wants
+# the composite pays the capture's cost; the still refreshes each such
+# launch (a still, not live video - per-frame capture is too heavy for
+# this software-rendered panel).
+if composite_wanted():
+    if not capture_composite_backdrop():
+        print("composite capture failed; the backdrop stays flat", flush=True)
 app.run([])

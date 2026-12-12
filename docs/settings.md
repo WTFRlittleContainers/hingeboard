@@ -258,6 +258,37 @@ implied by another:
   AMOLED battery cost of a lit backdrop are the open questions.  A translucent gradient wash over
   the knob's glass (no capture, blend modes limited to our own surface) rides free on D today.
 
+  **3.10g — §91: the OSK compositing lands** (2026-12-12, the branch `feat/osk-compositing`; the
+  operator: "checkout new branch after you commit these changes.  this will be for the OSK
+  compositing. then do the work").  The parked option, built: a **captured desktop still** as the
+  OSK's backdrop, so the gradient and its blend modes act on the wallpaper's own pixels —
+  "could it derive a sort of fill from outside the osk and apply the gradient effect and its blend
+  modes to whats behind (wallpaper, windows etc.)".
+  - **The knob** (`composite`, env `HINGEBOARD_COMPOSITE`, the Appearance pane's Composite toggle in
+    the flexibility row): off by default, so nothing changes for anyone who never touches it.
+  - **The capture** (`capture_composite_backdrop`, at startup BEFORE `app.run([])` maps the window):
+    `grim -o <output>` photographs the keyboard's output while the OSK is still unmapped — the shot
+    has no keyboard in it — then `crop_composite` crops the window's own rect from the geometry file
+    (`hingeboard.geometry`: the top `height`-fraction of the displayed output at full width; grim
+    applies the transform, so the crop math is orientation-free) into
+    `~/.cache/hingeboard/composite.png`.  A still, not live video — refreshed at every launch that
+    wants it (`composite_wanted`: the env, the live pool's word, or any theme's saved store), so the
+    capture only pays its cost when something will use it.  Calibrated live: DSI-1 is 1350×1800
+    physical, scale 2.5, transform 270° — grim's PNG comes out 1800×1350 in DISPLAY orientation, and
+    the keyboard's rect is the top 1185 rows (474 logical × 2.5; the dock keeps the strip below,
+    confirmed by the black-slab scan of a live capture).
+  - **The paint**: the still replaces the flat black backdrop, scaled uniformly (the still's aspect
+    is the window's own, so the desktop continues at exactly its own size); the flow faces and the
+    fills then composite over it with the blend modes acting on the captured pixels.  The opacity
+    knob is inert while the still is the backdrop; without a still the toggle reads "(no capture)"
+    and the backdrop falls back to flat black.
+  - Mid-session enablement reads honestly: the toggle writes the word and shows "(no capture)"
+    until the next launch's clean shot (a running OSK would photograph itself).
+  - **Tests**: 48 OK (+2: the crop keeps the top `frac` rows on a synthetic striped PNG; the backdrop
+    paints the still, the opacity knob rests, and the honest label).  The expected still bytes are
+    (204, 25, 25) — cairo stores 0.1 as 25, not 26; the scaled paint antialiases, so the pins count
+    a tight band.  `shutil` needed its own import inside the crop test.
+
 Two follow-up themes landed 2026-12-11 (request: "copy the current active hingeboard chromo-tide to
 preserve its state call it chromo-key. make another copy called chromo-red where you will make all
 that is currently blue the red and all that is red make it blue. use the exact same values"):

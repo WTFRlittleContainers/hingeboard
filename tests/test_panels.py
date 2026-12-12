@@ -772,6 +772,85 @@ class AppearancePaneTests(unittest.TestCase):
             self.ns["ROT"] = old_rot
             self.app.area.w, self.app.area.h = old_size
 
+    def test_crop_composite_crops_the_window_rect(self):
+        """\u00a791: the capture's crop - the window's own rect is the top
+        `frac` of the displayed output at full width (grim applies the
+        transform, so the capture is already in display orientation)."""
+        import cairo
+        import shutil
+        import tempfile
+        full = os.path.join(tempfile.mkdtemp(prefix="hb-crop-"), "full.png")
+        surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 4, 8)
+        cr = cairo.Context(surf)
+        for y in range(8):                       # every row its own color
+            cr.set_source_rgb(y / 16.0, 0.2, 0.8)
+            cr.rectangle(0, y, 4, 1)
+            cr.fill()
+        surf.write_to_png(full)
+        out = full + ".crop.png"
+        self.assertTrue(self.ns["crop_composite"](full, 0.5, out))
+        got = cairo.ImageSurface.create_from_png(out)
+        self.assertEqual((got.get_width(), got.get_height()), (4, 4))
+        data, stride = bytes(got.get_data()), got.get_stride()
+        i = 2 * stride + 2 * 4                  # a middle pixel of the crop
+        self.assertAlmostEqual(data[i + 2] / 255.0, 2 / 16.0, delta=0.02,
+                               msg="the crop keeps the TOP rows (y=0..3)")
+        shutil.rmtree(os.path.dirname(full), ignore_errors=True)
+
+    def test_the_composite_backdrop_paints_the_captured_still(self):
+        """\u00a791: with the knob on and a still in hand the backdrop is the
+        captured desktop - the gradient and its blend modes then act on the
+        wallpaper's own pixels - and the opacity knob is inert while the
+        still is the backdrop.  Without a still the backdrop falls back to
+        flat black and the toggle reads (no capture)."""
+        import cairo
+        st = self.app.st
+        old_rot, self.ns["ROT"] = self.ns["ROT"], 0
+        old_size = (self.app.area.w, self.app.area.h)
+        self.app.area.w, self.app.area.h = 654, 245
+        old_surf = getattr(self.app, "composite_surface", None)
+        try:
+            # a 2x2 red still: scaled over the whole surface, every backdrop
+            # pixel is red
+            still = cairo.ImageSurface(cairo.FORMAT_ARGB32, 2, 2)
+            c = cairo.Context(still)
+            c.set_source_rgb(0.8, 0.1, 0.1); c.paint()
+            self.app.composite_surface = still
+            self.ns["write_word"]("composite", "on")
+            st.apply()
+            self.assertTrue(st.composite)
+            # the still covers the whole surface; the keys paint over it, so
+            # the still's red shows through the gutters and gaps - count it
+            surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 654, 245)
+            self.app.draw(self.app.area, cairo.Context(surf), 654, 245)
+            data, stride = bytes(surf.get_data()), surf.get_stride()
+            # the still's own bytes (cairo stores 0.1 as 25); the scaled
+            # paint antialiases, so count a tight band around them
+            red = sum(1 for j in range(0, len(data), 4)
+                      if abs(data[j + 2] - 204) <= 10 and abs(data[j + 1] - 25) <= 10
+                      and abs(data[j] - 25) <= 10)
+            self.assertGreater(red, 20, "the backdrop must be the still, not black")
+            # the opacity knob is inert while the still is the backdrop
+            self.ns["write_word"]("opacity", "50")
+            st.apply()
+            surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 654, 245)
+            self.app.draw(self.app.area, cairo.Context(surf), 654, 245)
+            data, stride = bytes(surf.get_data()), surf.get_stride()
+            red = sum(1 for j in range(0, len(data), 4)
+                      if abs(data[j + 2] - 204) <= 10 and abs(data[j + 1] - 25) <= 10
+                      and abs(data[j] - 25) <= 10)
+            self.assertGreater(red, 20, "the still paints opaque; the glass knob rests")
+            # no still in hand: the honest label, flat-black fallback
+            self.app.composite_surface = None
+            self.assertIn("(no capture)", self.app.panel_text("composite"))
+        finally:
+            self.app.composite_surface = old_surf
+            self.ns["remove_word"]("composite")
+            self.ns["remove_word"]("opacity")
+            st.apply()
+            self.ns["ROT"] = old_rot
+            self.app.area.w, self.app.area.h = old_size
+
     def test_saved_mode_targets_only_the_theme_being_adjusted(self):
         """§89 (1a): a saved-mode change targets ONLY the theme being
         adjusted - the dirty edit stays on that theme and the
