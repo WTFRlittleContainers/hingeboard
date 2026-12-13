@@ -14,9 +14,18 @@ Optional: STYLE_PROBE_OUT=<dir> writes the comparison sheet there.
 """
 import os
 import sys
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+# Hermetic since §93: the probe owns every field it reads, so it must not
+# see the operator's live words -- the real glow=chromo-raised +
+# face-fill=on (set on the board while testing §90/§92) paints the raised
+# neighbour's face accent-red and broke the "outline interior stays
+# black" pin.  The battery pins the CANONICAL defaults; the real-config
+# carry-through is the evidence scripts' job, not the probe's.
+_HOME = tempfile.mkdtemp(prefix="hb-probe-")
+os.environ["HOME"] = _HOME
 import hb_app_smoke as s          # runs the wiring smoke, leaves app/ns in globals
 import cairo
 

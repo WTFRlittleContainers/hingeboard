@@ -1189,6 +1189,64 @@ class GradientPaneTests(unittest.TestCase):
     def release(self, cid):
         self.app.release(("panel", ("gradient", cid), "", 0, 0, 10, 10))
 
+    def test_the_preview_carries_the_palette_and_omits_the_dither(self):
+        """\u00a793: the Gradient pane's preview displays the Colors menu's
+        changes on EVERY theme - the flow's anchor is the shifted palette
+        (an outline theme's c_base, the non-chromo family's rgb, the filled
+        themes' own face fill, unchanged) - and the dither layers stay
+        omitted ('as it currently is')."""
+        import cairo
+        st = self.app.st
+        old_rot, self.ns["ROT"] = self.ns["ROT"], 0
+        old_size = (self.app.area.w, self.app.area.h)
+        self.app.area.w, self.app.area.h = 654, 245
+        try:
+            def render():
+                surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 654, 245)
+                self.app.draw(self.app.area, cairo.Context(surf), 654, 245)
+                return bytes(surf.get_data())
+
+            def diff_px(a, b):
+                return sum(1 for j in range(0, len(a), 4) if a[j:j + 3] != b[j:j + 3])
+
+            for theme, knob, word in (("chromo", "hue", "180"),     # outline: the flow anchors c_base
+                                      ("white", "val", "-50"),      # non-chromo: the anchor is rgb
+                                      ("chromo-tide", "hue", "180")):
+                self.ns["write_word"]("glow", theme)
+                st.apply()
+                self.app.open_panel("gradient")
+                base = render()
+                self.app.close_panel()
+                self.ns["write_word"](knob, word)
+                st.apply()
+                self.app.open_panel("gradient")
+                lit = render()
+                self.app.close_panel()
+                self.assertGreater(diff_px(base, lit), 5000,
+                                   f"{theme}: the Colors changes must display here")
+                self.ns["remove_word"](knob)
+                st.apply()
+            # the dither stays omitted: noise on changes nothing in this preview
+            self.ns["write_word"]("glow", "chromo-tide")
+            st.apply()
+            self.app.open_panel("gradient")
+            clean = render()
+            self.app.close_panel()
+            self.ns["write_word"]("noise", "1")
+            st.apply()
+            self.app.open_panel("gradient")
+            noisy = render()
+            self.app.close_panel()
+            self.assertEqual(diff_px(clean, noisy), 0,
+                             "noise and erosion are omitted from this preview")
+            self.ns["remove_word"]("noise")
+        finally:
+            self.app.close_panel()
+            self.ns["write_word"]("glow", "chromo")
+            st.apply()
+            self.ns["ROT"] = old_rot
+            self.app.area.w, self.app.area.h = old_size
+
     def test_appearance_nests_gradient(self):
         self.app.open_panel("appearance")
         self.app.release(("panel", ("appearance", "gradient"), "", 0, 0, 10, 10))

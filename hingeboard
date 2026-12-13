@@ -2302,13 +2302,19 @@ class App(Gtk.ApplicationWindow):
         """The Gradient pane's preview: the engine's own faces, one per
         element kind the board paints the flow on - a letter, a dim
         (non-letter) key, a mode key, and a wide space-like face - each
-        rendered exactly as draw() renders a flow face: the flow through
+        rendered as draw() renders a flow face: the flow through
         paint_grad (blend and invert honored), the mask parity applied at
-        the preview's own ink boxes, the theme's edge and label.  No
-        pressed cell (the gradient never paints one) and no dither: the
-        pane shows the gradient and what it affects, nothing else
-        (request 2026-12-10: 'the preview row does not show all elements
-        as they will display... only the first square with q previews')"""
+        the preview's own ink boxes, the theme's edge and label.  The
+        flow's ANCHOR carries the palette on every theme (§93: the Colors
+        pane's HSV changes display here; the filled themes anchor their
+        own face fill exactly as the board, an outline theme's flow and
+        the non-chromo family anchor the shifted palette colours so the
+        changes always read).  No pressed cell (the gradient never paints
+        one) and no dither: the pane shows the gradient and what it
+        affects, nothing else (request 2026-12-10: 'the preview row does
+        not show all elements as they will display... only the first
+        square with q previews'; noise and erosion stay omitted by
+        request 2026-12-12: 'as it currently is')"""
         st = self.st
         kh = max(2.0, h - 2)
         fm = mask_has(st.fill_mask, "gradient")
@@ -2351,7 +2357,22 @@ class App(Gtk.ApplicationWindow):
                  (0.426, 0.20, "Shift", True), (0.64, 0.36, "", False))
         for cxo, cwf, lab, dim in cells:
             kx, kw = x + cxo * w, cwf * w - 2.0
-            fill = (st.c_base_dim if dim else st.c_base) if st.chromo and st.filled else (0, 0, 0)
+            # 93: the flow's ANCHOR carries the palette, so the Colors
+            # pane's changes display here on every theme (request
+            # 2026-12-12: "gradient settings preview pane should display
+            # the changes active from the color settings menu").  The
+            # filled chromo themes already anchor their own face fill -
+            # byte-identical; an outline theme's flow anchors the shifted
+            # c_base (the board anchors black there, but then the hue
+            # shift would read nowhere in the preview); the non-chromo
+            # family anchors st.rgb, the one palette colour its HSV
+            # offsets move.  Noise and erosion stay omitted (the pane
+            # shows the gradient and what it affects - confirmed
+            # "as it currently is").
+            if st.chromo:
+                fill = st.c_base_dim if dim else st.c_base
+            else:
+                fill = st.rgb
             edge = (st.c_base_dim if dim else st.c_base) if st.chromo else \
                 ((0.26, 0.27, 0.31) if dim else (0.38, 0.40, 0.46))
             lc = (st.c_accent_dim if st.red_labels else CHROMO_ICE_DIM) if dim else \

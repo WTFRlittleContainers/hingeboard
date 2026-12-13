@@ -318,6 +318,25 @@ implementation. fix appearance layout it gets cropped").  Two things, one round:
   renders every canonical theme in BOTH the last commit's tree and the working tree): all **16
   canonical themes byte-identical**.
 
+**3.10i — §93: the Gradient preview carries the Colors menu's changes** (2026-12-12; the
+operator: "gradient settings preview pane should display the changes active from the color
+settings menu. noise and erosion should be omitted from this preview (as it currently is)").
+The gap, diagnosed by render diffs: the preview's flow anchored `(0,0,0)` whenever the theme
+lacked a chromo face fill, so an outline theme showed a hue shift only on its thin edges
+(4,454 px) and the white family showed **nothing at all** — its entire preview was constants.
+The fix: the flow's ANCHOR is the shifted palette on every theme — the filled chromo themes
+anchor their own face fill exactly as before (byte-identical), an outline theme's flow anchors
+the shifted `c_base`, and the non-chromo family anchors `st.rgb` (the one palette colour its HSV
+offsets move — note white's preset rgb is achromatic, so its readable axis is Sat/Val, which
+move it 17,712 px).  Noise and erosion stay omitted, confirmed by pin (noise 1.0 → 0 px in the
+preview).  Evidence: chromo + hue 180 → 21,567 px; `p93-outline-hue180-landscape.png` +
+`p93-white-val50-landscape.png`.
+One hermeticity fix landed with it: **the style probe now sandboxes HOME**.  It had been reading
+the operator's live words all along (hb_app_smoke sets XDG but never HOME), and the live
+`glow=chromo-raised` + `face-fill=on` — set on the board while testing §90/§92 — paints the
+raised neighbour's face accent-red, breaking the "outline interior stays black" pin.  The probe
+owns every field it reads; the real-config carry-through is the evidence scripts' job.
+
 Two follow-up themes landed 2026-12-11 (request: "copy the current active hingeboard chromo-tide to
 preserve its state call it chromo-key. make another copy called chromo-red where you will make all
 that is currently blue the red and all that is red make it blue. use the exact same values"):
