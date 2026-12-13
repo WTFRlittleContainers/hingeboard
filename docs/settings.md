@@ -289,6 +289,35 @@ implied by another:
     (204, 25, 25) — cairo stores 0.1 as 25, not 26; the scaled paint antialiases, so the pins count
     a tight band.  `shutil` needed its own import inside the crop test.
 
+**3.10h — §92: the Colors pane (the HSV offsets) and the Appearance crop fix**
+(2026-12-12, the branch `feat/hsv-palette`; the operator: "checkout latest to do the work on HSV
+implementation. fix appearance layout it gets cropped").  Two things, one round:
+- **The crop, diagnosed**: `panel_items` stacks fractional rows PLUS 0.012-per-row gaps PLUS a
+  0.015 start offset — the six-row appearance pane summed 1.00 and its masks row fell off the
+  bottom of the surface.  The fix is **shrink-only normalisation**: a pane whose stack fits keeps
+  its exact geometry (the gradient pane and the exit confirm are untouched, byte-identical), one
+  that overflows has its row heights scaled until rows + gaps + start exactly fill the body.
+  The rebuilt layout checker (the scratch prune took the original) now asserts the stack fits AND
+  the per-control floors — it caught the portrait grazes ('Appearance' 73px into 71px of text
+  room, 'Font:' 30 into 29) fixed by widening the title to 0.20 and the mask labels to 0.11.
+- **The HSV implementation** (`hue`/`sat`/`val`, the Colors pane opened from the Appearance
+  title row's new Colors button): the palette as HSV offsets — `hsv_shift` returns the theme's
+  own colours VERBATIM at zero offsets (no float drift on an untouched theme), hue wraps the
+  wheel (−180..180 step 15), sat clamps (−100..100 step 10), val scales multiplicatively.  The
+  shift carries the whole chromo palette (`c_base`, `c_base_dim`, `c_accent`, `c_accent_dim`)
+  and the pressed-key backlight (`rgb`) follows.  Zero REMOVES the word — the canonical palette
+  is the absent-word default; Revert restores the pane-entry snapshot.  The pane mirrors the
+  Gradient pane's shape (title + the theme-elements preview, which shows the shifted palette
+  live, + three stepper rows).  Evidence: hue +180 rotates the tide's palette hue 0.657 → 0.157
+  and diffs 48,741 px; sat −100 greys it; the canonical sha returns on word removal.
+- **Tests**: 50 OK (+2: the palette shift with the verbatim-zero and canonical-restore asserts;
+  the Colors pane's routing, hue's wrap at 180 → −165, sat's clamp, Revert, back).  The
+  appearance-bound `release()` helper is pane-hardcoded — the in-pane calls go through
+  `panel_release("hsv", …)` directly.
+- **Byte-identity**, checked two-tree (the pruned `gradient-render.py` rebuilt as a driver that
+  renders every canonical theme in BOTH the last commit's tree and the working tree): all **16
+  canonical themes byte-identical**.
+
 Two follow-up themes landed 2026-12-11 (request: "copy the current active hingeboard chromo-tide to
 preserve its state call it chromo-key. make another copy called chromo-red where you will make all
 that is currently blue the red and all that is red make it blue. use the exact same values"):

@@ -851,6 +851,77 @@ class AppearancePaneTests(unittest.TestCase):
             self.ns["ROT"] = old_rot
             self.app.area.w, self.app.area.h = old_size
 
+    def test_hsv_offsets_shift_the_palette(self):
+        """\u00a792: the palette as HSV offsets - zero offsets return the
+        theme's own colours VERBATIM (no float drift on an untouched
+        theme), hue wraps the wheel, saturation clamps to greyscale, and
+        removing the word restores the canonical palette."""
+        import colorsys
+        st = self.app.st
+        self.ns["write_word"]("glow", "chromo-tide")
+        st.apply()
+        base = (st.c_base, st.c_accent)
+        self.ns["write_word"]("hue", "180")
+        st.apply()
+        h0 = colorsys.rgb_to_hsv(*base[0])[0]
+        h1 = colorsys.rgb_to_hsv(*st.c_base)[0]
+        self.assertAlmostEqual((h1 - h0 - 0.5) % 1.0, 0.0, places=5,
+                               msg="hue 180 must rotate the palette half a wheel")
+        self.assertNotEqual(st.c_base, base[0])
+        self.ns["remove_word"]("hue")
+        self.ns["write_word"]("sat", "-100")
+        st.apply()
+        r, g, b = st.c_base
+        self.assertLess(abs(r - g) + abs(g - b), 1e-6,
+                        "sat -100 must grey the palette")
+        self.ns["remove_word"]("sat")
+        self.ns["write_word"]("val", "50")
+        st.apply()
+        self.assertGreater(sum(st.c_base), sum(base[0]),
+                           "val +50 must brighten the palette")
+        # canonical: every word removed, the palette is the preset verbatim
+        self.ns["remove_word"]("val")
+        st.apply()
+        self.assertEqual((st.c_base, st.c_accent), base,
+                         "an absent word is the canonical palette")
+        self.ns["write_word"]("glow", "chromo")
+        st.apply()
+
+    def test_the_colors_pane_routes_and_steps(self):
+        """\u00a792's Colors pane: opened from the Appearance title row, hue
+        steps 15 degrees and WRAPS the wheel at +/-180, sat and val step 10
+        and clamp, back returns to the Appearance pane, and Revert restores
+        the pane-entry snapshot."""
+        st = self.app.st
+        self.app.open_panel("appearance")
+        try:
+            self.release("hsv")                # the appearance-bound helper
+            self.assertEqual(self.app.panel, "hsv")
+            hsv = lambda cid: self.app.panel_release("hsv", cid)
+            hsv("hue+")
+            self.assertEqual(self.word("hue"), "15")
+            hsv("hue+")
+            self.assertEqual(self.word("hue"), "30")
+            self.ns["write_word"]("hue", "180")
+            st.apply()
+            hsv("hue+")
+            self.assertEqual(self.word("hue"), "-165", "the wheel wraps")
+            for _ in range(14):
+                hsv("sat+")
+            self.assertEqual(self.word("sat"), "100")
+            hsv("sat+")                        # clamped, not wrapped
+            self.assertEqual(self.word("sat"), "100")
+            hsv("revert")
+            self.assertIsNone(self.word("hue"))
+            self.assertIsNone(self.word("sat"))
+            hsv("back")
+            self.assertEqual(self.app.panel, "appearance")
+        finally:
+            self.app.close_panel()
+            for k in ("hue", "sat", "val"):
+                self.ns["remove_word"](k)
+            st.apply()
+
     def test_saved_mode_targets_only_the_theme_being_adjusted(self):
         """§89 (1a): a saved-mode change targets ONLY the theme being
         adjusted - the dirty edit stays on that theme and the

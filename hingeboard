@@ -14,7 +14,7 @@ While it runs there is ONE display: the other screen is Phosh's primary display 
 landscape (hingeboard-display-mode keyboard); this screen is only the keyboard. Exit (or SIGTERM) restores phone mode.
 Run as the session user: hingeboard (it preloads gtk4-layer-shell itself).
 Needs py3-gobject3, py3-cairo, py3-evdev, gtk4-layer-shell, wlr-randr; /dev/uinput writable by the input group."""
-import glob, json, math, os, random, re, shutil, signal, subprocess, sys, time
+import colorsys, glob, json, math, os, random, re, shutil, signal, subprocess, sys, time
 # The supervisor may request an in-place resize while Gtk is still starting.
 # Install a harmless early handler before the expensive gi imports so a SIGUSR2
 # cannot hit the default terminate action; activate() replays the latest geometry
@@ -211,6 +211,58 @@ def composite_choice():
     if not word:
         word = knob_file_word("composite").strip().lower()
     return word in ("1", "on", "yes", "true")
+
+
+def hsv_shift(rgb, h_deg, s_off, v_off):
+    """92: a palette colour as HSV offsets.  All-zero offsets return the
+    colour VERBATIM - the theme's canonical bytes, no float drift ever
+    touching an untouched theme.  Hue wraps the wheel; saturation clamps
+    to 0..1; value scales multiplicatively (a brightening, not an
+    additive lift, so a dark base stays controllable)."""
+    if not (h_deg or s_off or v_off):
+        return rgb
+    h, s, v = colorsys.rgb_to_hsv(rgb[0], rgb[1], rgb[2])
+    h = (h + h_deg / 360.0) % 1.0
+    s = min(1.0, max(0.0, s + s_off / 100.0))
+    v = min(1.0, max(0.0, v * (1.0 + v_off / 100.0)))
+    return colorsys.hsv_to_rgb(h, s, v)
+
+
+def _hsv_offset_choice(name, env):
+    word = os.environ.get(env, "").strip()
+    if not word:
+        word = knob_file_word(name)
+    try:
+        return max(-100, min(100, int(word)))
+    except (TypeError, ValueError):
+        return 0
+
+
+def hue_choice():
+    """92: HINGEBOARD_HUE, then ~/.config/hingeboard/hue, then 0 (the
+    palette's own hue).  -180..180, the wheel wraps; 0/absent is the
+    theme's canonical colour."""
+    word = os.environ.get("HINGEBOARD_HUE", "").strip()
+    if not word:
+        word = knob_file_word("hue")
+    try:
+        return max(-180, min(180, int(word)))
+    except (TypeError, ValueError):
+        return 0
+
+
+def sat_choice():
+    """92: the palette's saturation offset, HINGEBOARD_SAT, then
+    ~/.config/hingeboard/sat, then 0.  -100..100 clamped; 0/absent is the
+    theme's own saturation."""
+    return _hsv_offset_choice("sat", "HINGEBOARD_SAT")
+
+
+def val_choice():
+    """92: the palette's value offset (multiplicative), HINGEBOARD_VAL,
+    then ~/.config/hingeboard/val, then 0.  -100..100 clamped; 0/absent
+    is the theme's own brightness."""
+    return _hsv_offset_choice("val", "HINGEBOARD_VAL")
 
 
 # ---- 91: the backdrop capture ------------------------------------------
@@ -661,7 +713,7 @@ class Style:
                  "filled", "raised", "wave", "noise", "erosion", "bar_theme", "font_mask", "fill_mask",
                  "grad_orient", "grad_angle", "grad_ox", "grad_oy", "grad_blend", "grad_flip",
                  "grad_invert", "glow_power", "glow_size", "flow_on", "osk_alpha",
-                 "composite",
+                 "composite", "hue_off", "sat_off", "val_off",
                  "c_base", "c_base_dim", "c_accent", "c_accent_dim")
 
     def apply(self):
@@ -700,6 +752,15 @@ class Style:
             self.filled = face_fill_choice(self.filled)
         self.osk_alpha = opacity_choice()
         self.composite = composite_choice()
+        # 92: the palette as HSV offsets - the theme's own colours when the
+        # knobs rest (hsv_shift returns them verbatim), tunable in place:
+        # hue wraps the wheel, saturation clamps, value scales.  The
+        # pressed-key backlight (rgb) follows the palette.
+        self.hue_off, self.sat_off, self.val_off = hue_choice(), sat_choice(), val_choice()
+        if self.hue_off or self.sat_off or self.val_off:
+            for f in ("rgb", "c_base", "c_base_dim", "c_accent", "c_accent_dim"):
+                setattr(self, f, hsv_shift(getattr(self, f),
+                                          self.hue_off, self.sat_off, self.val_off))
         self.glow_power = glow_power_choice()
         self.glow_size = glow_size_choice()
         # the §88 one-time seed: a pre-§88 config's tuned look becomes the
@@ -785,6 +846,7 @@ def config_word_path(name):
 MODE_FILE = "mode"                    # ~/.config/hingeboard/mode: saved | live
 MODE_KNOBS = ("noise", "erosion", "glow-power", "glow-size", "bar-theme",
               "face-fill", "opacity", "composite",
+              "hue", "sat", "val",
               "font-mask", "fill-mask", "grad-orient", "grad-angle", "grad-origin",
               "grad-blend", "grad-flip", "grad-invert")
 # pane control id -> the knob it edits (the dirty marking keys on this)
@@ -952,7 +1014,10 @@ ENV_FOR = {"glow": ("HINGEBOARD_GLOW",),
            "glowsize": ("HINGEBOARD_GLOW_SIZE",),
            "facefill": ("HINGEBOARD_FACE_FILL",),
            "opacity": ("HINGEBOARD_OPACITY",),
-           "composite": ("HINGEBOARD_COMPOSITE",)}
+           "composite": ("HINGEBOARD_COMPOSITE",),
+           "hue": ("HINGEBOARD_HUE",),
+           "sat": ("HINGEBOARD_SAT",),
+           "val": ("HINGEBOARD_VAL",)}
 
 
 def env_override(key):
@@ -1124,11 +1189,12 @@ PANELS = {
                  "glow-power", "glow-size", "face-fill", "opacity", "composite"),
         "rows": [
             {"h": 0.15, "controls": [
-                {"kind": "pin", "id": "pin", "w": 0.07},
-                {"kind": "label", "id": "title", "w": 0.19, "dyn": "title"},
-                {"kind": "button", "id": "revert", "w": 0.22, "label": "Revert"},
-                {"kind": "button", "id": "gradient", "w": 0.26, "label": "Gradient"},
-                {"kind": "button", "id": "done", "w": 0.26, "label": "Done", "accent": True},
+                {"kind": "pin", "id": "pin", "w": 0.05},
+                {"kind": "label", "id": "title", "w": 0.20, "dyn": "title"},
+                {"kind": "button", "id": "revert", "w": 0.15, "label": "Revert"},
+                {"kind": "button", "id": "gradient", "w": 0.20, "label": "Gradient"},
+                {"kind": "button", "id": "hsv", "w": 0.20, "label": "Colors"},
+                {"kind": "button", "id": "done", "w": 0.20, "label": "Done", "accent": True},
             ]},
             {"h": 0.24, "controls": [
                 {"kind": "step", "id": "theme-prev", "w": 0.14, "label": "<"},
@@ -1176,14 +1242,14 @@ PANELS = {
             ]},
             {"h": 0.16, "controls": [
                 {"kind": "toggle", "id": "bar", "w": 0.16, "dyn": "bar"},
-                {"kind": "label", "id": "font-l", "w": 0.09, "dyn": "font-l"},
-                {"kind": "toggle", "id": "font-noise", "w": 0.11, "label": "Noise"},
-                {"kind": "toggle", "id": "font-erosion", "w": 0.11, "label": "Eros"},
-                {"kind": "toggle", "id": "font-gradient", "w": 0.11, "label": "Grad"},
-                {"kind": "label", "id": "fill-l", "w": 0.09, "dyn": "fill-l"},
-                {"kind": "toggle", "id": "fill-noise", "w": 0.11, "label": "Noise"},
-                {"kind": "toggle", "id": "fill-erosion", "w": 0.11, "label": "Eros"},
-                {"kind": "toggle", "id": "fill-gradient", "w": 0.11, "label": "Grad"},
+                {"kind": "label", "id": "font-l", "w": 0.11, "dyn": "font-l"},
+                {"kind": "toggle", "id": "font-noise", "w": 0.1033, "label": "Noise"},
+                {"kind": "toggle", "id": "font-erosion", "w": 0.1033, "label": "Eros"},
+                {"kind": "toggle", "id": "font-gradient", "w": 0.1033, "label": "Grad"},
+                {"kind": "label", "id": "fill-l", "w": 0.11, "dyn": "fill-l"},
+                {"kind": "toggle", "id": "fill-noise", "w": 0.1033, "label": "Noise"},
+                {"kind": "toggle", "id": "fill-erosion", "w": 0.1033, "label": "Eros"},
+                {"kind": "toggle", "id": "fill-gradient", "w": 0.1033, "label": "Grad"},
             ]},
         ],
     },
@@ -1218,6 +1284,45 @@ PANELS = {
                 {"kind": "joy", "id": "rotate", "w": 0.27, "label": ""},
                 {"kind": "joy", "id": "origin", "w": 0.27, "label": ""},
                 {"kind": "label", "id": "readout", "w": 0.46, "dyn": "readout"},
+            ]},
+        ],
+    },
+    # The Colors pane (92's HSV implementation; opened from the Appearance
+    # pane's Colors button).  The theme-elements preview on top shows the
+    # shifted palette live; Hue wraps the wheel (-180..180 step 15), Sat
+    # and Val are -100..100 step 10 (saturation clamped, value
+    # multiplicative).  Zero - the absent word - is the theme's own
+    # colours; Revert restores the pane-entry snapshot.
+    "hsv": {
+        "undo": ("hue", "sat", "val"),
+        "rows": [
+            {"h": 0.15, "controls": [
+                {"kind": "pin", "id": "pin", "w": 0.07},
+                {"kind": "label", "id": "title", "w": 0.21, "dyn": "ctitle"},
+                {"kind": "button", "id": "back", "w": 0.23, "label": "Back"},
+                {"kind": "button", "id": "revert", "w": 0.24, "label": "Revert"},
+                {"kind": "button", "id": "done", "w": 0.25, "label": "Done", "accent": True},
+            ]},
+            {"h": 0.28, "controls": [
+                {"kind": "preview", "id": "theme", "w": 1.00, "dyn": "theme"},
+            ]},
+            {"h": 0.15, "controls": [
+                {"kind": "label", "id": "hue-l", "w": 0.30, "dyn": "hue-l"},
+                {"kind": "step", "id": "hue-", "w": 0.15, "label": "-"},
+                {"kind": "label", "id": "hue-v", "w": 0.40, "dyn": "hue"},
+                {"kind": "step", "id": "hue+", "w": 0.15, "label": "+"},
+            ]},
+            {"h": 0.15, "controls": [
+                {"kind": "label", "id": "sat-l", "w": 0.30, "dyn": "sat-l"},
+                {"kind": "step", "id": "sat-", "w": 0.15, "label": "-"},
+                {"kind": "label", "id": "sat-v", "w": 0.40, "dyn": "sat"},
+                {"kind": "step", "id": "sat+", "w": 0.15, "label": "+"},
+            ]},
+            {"h": 0.15, "controls": [
+                {"kind": "label", "id": "val-l", "w": 0.30, "dyn": "val-l"},
+                {"kind": "step", "id": "val-", "w": 0.15, "label": "-"},
+                {"kind": "label", "id": "val-v", "w": 0.40, "dyn": "val"},
+                {"kind": "step", "id": "val+", "w": 0.15, "label": "+"},
             ]},
         ],
     },
@@ -3134,8 +3239,18 @@ class App(Gtk.ApplicationWindow):
         out = []
         body = h0 - top
         y = top + body * 0.015
+        # 92: the row stack PLUS the 0.012 inter-row gaps PLUS the 0.015
+        # start offset must fit the body (the six-row appearance pane summed
+        # 1.00 and its masks row cropped at the bottom - "fix appearance
+        # layout it gets cropped").  SHRINK-ONLY normalisation: a pane that
+        # already fits keeps its exact geometry (byte-identical renders),
+        # one that overflows has its row heights scaled to fit.
+        hsum = sum(r.get("h", 0.18) for r in rows)
+        room = 1.0 - 0.015 - 0.012 * len(rows)
+        hscale = (room / hsum
+                  if hsum + 0.012 * len(rows) > room else 1.0)
         for r in rows:
-            rh = body * r.get("h", 0.18)
+            rh = body * r.get("h", 0.18) * hscale
             controls = r["controls"]
             n = max(1, len(controls))
             g = 6.0
@@ -3181,6 +3296,8 @@ class App(Gtk.ApplicationWindow):
             self.appearance_release(cid)
         elif pid == "gradient":
             self.gradient_release(cid)
+        elif pid == "hsv":
+            self.hsv_release(cid)
 
     def panel_text(self, key):
         """Dynamic control text for the Appearance pane (the registry's
@@ -3245,6 +3362,26 @@ class App(Gtk.ApplicationWindow):
             return "Font:" + ("  [env]" if env_override("font") else "")
         if key == "fill-l":
             return "Fill:" + ("  [env]" if env_override("fill") else "")
+        if key == "ctitle":
+            return "Colors"
+        if key == "hue-l":
+            return "Hue"
+        if key == "hue":
+            if env_override("hue"):
+                return "(env override)"
+            return "%+d\u00b0" % st.hue_off if st.hue_off else "0\u00b0"
+        if key == "sat-l":
+            return "Sat"
+        if key == "sat":
+            if env_override("sat"):
+                return "(env override)"
+            return "%+d%%" % st.sat_off if st.sat_off else "0%"
+        if key == "val-l":
+            return "Val"
+        if key == "val":
+            if env_override("val"):
+                return "(env override)"
+            return "%+d%%" % st.val_off if st.val_off else "0%"
         if key == "gtitle":
             return "Gradient"
         if key == "orient":
@@ -3281,6 +3418,8 @@ class App(Gtk.ApplicationWindow):
             self.panel_revert()                  # cancel this pane's edits; stay open
         elif cid == "gradient":
             self.open_panel("gradient")      # the nested Gradient pane (docs/settings.md)
+        elif cid == "hsv":
+            self.open_panel("hsv")           # 92's Colors pane (docs/settings.md)
         elif cid in ("theme-prev", "theme", "theme-next"):
             if env_override("glow"):
                 return
@@ -3373,6 +3512,37 @@ class App(Gtk.ApplicationWindow):
                 return
             layers = mask_layers(getattr(st, which + "_mask"))
             write_word(which + "-mask", ",".join(sorted(layers ^ {layer})) or "off")
+            st.apply(); self.area.queue_draw()
+
+    def hsv_release(self, cid):
+        """92's Colors pane: the palette as HSV offsets, tap-applied.  Hue
+        wraps the wheel (-180..180 step 15); Sat and Val are -100..100 step
+        10, saturation clamped, value multiplicative.  Zero REMOVES the
+        word - the theme's own colours are the absent-word default, so the
+        canonical palette is always one step away and Revert restores it.
+        The sample above shows the shifted palette live."""
+        st = self.st
+        if cid in ("done", "back"):
+            self.open_panel("appearance")
+        elif cid == "revert":
+            self.panel_revert()
+        elif cid in ("hue-", "hue+"):
+            if env_override("hue"):
+                return
+            v = ((st.hue_off + (-15 if cid == "hue-" else 15) + 180) % 360) - 180
+            (write_word("hue", "%d" % v) if v else remove_word("hue"))
+            st.apply(); self.area.queue_draw()
+        elif cid in ("sat-", "sat+"):
+            if env_override("sat"):
+                return
+            v = max(-100, min(100, st.sat_off + (-10 if cid == "sat-" else 10)))
+            (write_word("sat", "%d" % v) if v else remove_word("sat"))
+            st.apply(); self.area.queue_draw()
+        elif cid in ("val-", "val+"):
+            if env_override("val"):
+                return
+            v = max(-100, min(100, st.val_off + (-10 if cid == "val-" else 10)))
+            (write_word("val", "%d" % v) if v else remove_word("val"))
             st.apply(); self.area.queue_draw()
 
     def gradient_release(self, cid):
