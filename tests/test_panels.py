@@ -666,6 +666,72 @@ class AppearancePaneTests(unittest.TestCase):
                 f.write("live\n")
             st.apply()
 
+    def test_chromo_quake_copies_chromo_raised_with_the_quake_palette_and_font(self):
+        """\u00a794: chromo-quake is chromo-raised copied verbatim, the colours
+        shifted to Quake's menu coloration (measured from the operator's own
+        pak0.pak: the QUAKE logo/cursor rose over the menu plaque browns) -
+        every preset field matches raised except the glow, the palette is
+        the measured pair, and ONLY this theme blits the embedded Quake
+        console font for its labels (request: 'also use quake font. only
+        for this theme')."""
+        import cairo
+        st = self.app.st
+        raised = self.ns["GLOW_PRESETS"]["chromo-raised"]
+        quake = self.ns["GLOW_PRESETS"]["chromo-quake"]
+        self.assertEqual(quake[1:], raised[1:], "the copy: every field but the glow")
+        self.assertNotEqual(quake[0], raised[0], "the glow carries the QUAKE rose")
+        self.ns["write_word"]("glow", "chromo-quake")
+        st.apply()
+        self.assertEqual(st.c_base, self.ns["QUAKE_BASE"])         # the menu slab brown
+        self.assertEqual(st.c_base_dim, self.ns["QUAKE_BASE_DIM"])
+        self.assertEqual(st.c_accent, self.ns["QUAKE_ACCENT"])    # the QUAKE logo rose
+        self.assertEqual(st.c_accent_dim, self.ns["QUAKE_ACCENT_DIM"])
+        self.assertEqual(st.rgb, self.ns["QUAKE_ACCENT"])         # the backlight follows
+        old_rot, self.ns["ROT"] = self.ns["ROT"], 0
+        old_size = (self.app.area.w, self.app.area.h)
+        old_mode = (self.app.mode, self.app.pack_id, self.app.lrt)
+        self.app.mode, self.app.pack_id, self.app.lrt = "keys", None, None
+        self.app.area.w, self.app.area.h = 654, 245
+        st.noise = st.erosion = 0
+        try:
+            def render():
+                surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 654, 245)
+                self.app.draw(self.app.area, cairo.Context(surf), 654, 245)
+                return bytes(surf.get_data())
+
+            def near(data, rgb, tol=12):
+                # cairo stores BGRA: R at +2, G at +1, B at +0
+                return sum(1 for j in range(0, len(data), 4)
+                           if all(abs(data[j + (2 - k)] - rgb[k]) <= tol for k in range(3)))
+
+            data = render()
+            self.assertGreater(near(data, (159, 91, 83)), 3000,
+                               "the raised faces/labels must read the QUAKE rose")
+            self.assertGreater(near(data, (47, 35, 19), 8), 300,
+                               "the edges must read the menu slab brown")
+            # the classic console lettering: neutral gray/silver strokes
+            # (123,123,123) with the baked (31,31,31) drop shadow
+            self.assertGreater(near(data, (123, 123, 123), 10), 300,
+                               "the console font's silver strokes must paint the labels")
+            self.assertGreater(near(data, (31, 31, 31), 5), 300,
+                               "the glyphs' baked shadow must ride along")
+            # only this theme: chromo-raised carries none of the glyphs'
+            # baked drop-shadow ramp (its own neutral greys are too few to
+            # confuse - the silver family grazes its antialiasing)
+            self.ns["write_word"]("glow", "chromo-raised")
+            st.apply()
+            data = render()
+            self.assertLess(near(data, (31, 31, 31), 5), 150,
+                            "only chromo-quake carries the font (the raised "
+                            "theme's own ambient greys stay far below the "
+                            "font's 1600+ shadow pixels)")
+        finally:
+            self.ns["write_word"]("glow", "chromo")
+            st.apply()
+            self.ns["ROT"] = old_rot
+            self.app.area.w, self.app.area.h = old_size
+            self.app.mode, self.app.pack_id, self.app.lrt = old_mode
+
     def test_the_gradient_paints_on_outline_and_white_themes(self):
         """\u00a790 (B): the flow stops requiring the theme's fill - outline
         chromo and the white family paint their gradient faces whenever the

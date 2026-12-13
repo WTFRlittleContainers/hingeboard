@@ -318,6 +318,35 @@ implementation. fix appearance layout it gets cropped").  Two things, one round:
   renders every canonical theme in BOTH the last commit's tree and the working tree): all **16
   canonical themes byte-identical**.
 
+**3.10j — §94: `chromo-quake`** (2026-12-13; the operator: "copy chromo-raised incomplete and
+shift the colors as faithful as you can to quake menu coloration. you can reference pak0.pak
+pak1.pak i have that installed as well as ironwail. name the new theme chromo-quake", then
+"use argon for vision if needed. also use quake font. only for this theme").
+- **The copy**: `GLOW_PRESETS["chromo-quake"]` is chromo-raised verbatim — raised mode-keys,
+  filled faces, red-labels routing, noise-on, wave off — with the glow carrying the QUAKE rose.
+- **The colors, measured from the operator's own `~/Games/quake/id1/pak0.pak`**: the accent is
+  **(159, 91, 83)**, the rose-brown dominating `gfx/mainmenu.lmp` (19,760 px — the menu-item
+  lettering backdrop and the `menudot*` cursors); the base/dim are `gfx/qplaque.lmp`'s menu-slab
+  browns **(47, 35, 19)** / **(31, 23, 11)**; the accent-dim is the logo lettering's own mid
+  brown **(115, 55, 35)**.  Every constant is a lump's measured dominant colour, verified
+  in-render (22,652 rose px on the raised faces).
+- **The Quake font, only for this theme**: `gfx.wad`'s `CONCHARS` + `palette.lmp`, extracted and
+  embedded (~9 KB base64 — no runtime dependency on the game files).  The classic console
+  lettering is **neutral gray/silver** — (123,123,123)/(107,107,107) strokes — each glyph
+  carrying its baked **(31,31,31)** drop shadow; the labels blit nearest-filtered at integer
+  scale on the board and in both previews, and no halo pad rides under them.  Pinned: 999 silver
+  + 1,633 shadow px on chromo-quake; chromo-raised's own ambient greys stay under 150.
+- **Three extraction bugs, caught by the argon vision pass** (the gemini-4-argon subagent the
+  operator asked for, reviewing the extracted art and the render): (1) the WAD2 directory read
+  used `disksize` as the lump offset — the first embedded blob was noise; (2) the lump is ONE
+  row-major 128×128 image, not 256 sequential 64-byte blocks; (3) after the CPU writes the
+  sheet's bytes, `surf.mark_dirty()` is required — without it cairo serves its empty creation
+  snapshot as the pattern source and the labels blit nothing.  The subagent's verdict on the
+  theme itself: "reads unmistakably as Quake-menu colored — every structural hue is an exact
+  Quake palette entry, byte-for-byte."  Its other readings folded in: the raised structure
+  intentionally paints the rose as FACES (the chromo-raised copy's nature), and the OSK's
+  true-black surround is the AMOLED backdrop by design, not palette drift.
+
 **3.10i — §93: the Gradient preview carries the Colors menu's changes** (2026-12-12; the
 operator: "gradient settings preview pane should display the changes active from the color
 settings menu. noise and erosion should be omitted from this preview (as it currently is)").

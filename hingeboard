@@ -14,7 +14,7 @@ While it runs there is ONE display: the other screen is Phosh's primary display 
 landscape (hingeboard-display-mode keyboard); this screen is only the keyboard. Exit (or SIGTERM) restores phone mode.
 Run as the session user: hingeboard (it preloads gtk4-layer-shell itself).
 Needs py3-gobject3, py3-cairo, py3-evdev, gtk4-layer-shell, wlr-randr; /dev/uinput writable by the input group."""
-import colorsys, glob, json, math, os, random, re, shutil, signal, subprocess, sys, time
+import base64, colorsys, glob, json, math, os, random, re, shutil, signal, subprocess, sys, time
 # The supervisor may request an in-place resize while Gtk is still starting.
 # Install a harmless early handler before the expensive gi imports so a SIGUSR2
 # cannot hit the default terminate action; activate() replays the latest geometry
@@ -121,6 +121,17 @@ LATCH_CODES = {"shift": K.KEY_LEFTSHIFT, "ctrl": K.KEY_LEFTCTRL,
 # from his waving-illusion page): True = the stepped cycle (chromo-wave), or
 # "flow" = the biphasic gradient form measured off the classification chart
 # (chromo-tide).  Grep every unpack site when growing this tuple.
+# 94's Quake menu palette, measured from the operator's own pak0.pak
+# (~/Games/quake/id1) - each constant a lump's dominant colour:
+#   gfx/mainmenu.lmp + gfx/menudot*.lmp: (159, 91, 83) x 19,760 px - the
+#     rose-brown of the QUAKE logo and the menu cursor dots
+#   gfx/qplaque.lmp (the menu slab): (47, 35, 19) and (31, 23, 11)
+#   the logo's own shading ramp: (115, 55, 35)
+QUAKE_ACCENT = (159 / 255.0, 91 / 255.0, 83 / 255.0)      # the QUAKE rose
+QUAKE_ACCENT_DIM = (115 / 255.0, 55 / 255.0, 35 / 255.0)  # the logo's mid shade
+QUAKE_BASE = (47 / 255.0, 35 / 255.0, 19 / 255.0)        # the menu slab brown
+QUAKE_BASE_DIM = (31 / 255.0, 23 / 255.0, 11 / 255.0)    # the slab's dark edge
+
 GLOW_PRESETS = {
     "chromo":            ((1.0, 0.02, 0.0), True, True, True, False, False, False),   # red labels, outline faces
     "chromo-ice":        ((1.0, 0.02, 0.0), True, True, False, False, False, False),  # pale labels, outline faces
@@ -128,6 +139,7 @@ GLOW_PRESETS = {
     "chromo-filled-ice": ((1.0, 0.02, 0.0), True, True, False, True, False, False),   # pale labels, blue-filled faces
     "chromo-vibrant-raised": ((1.0, 0.02, 0.0), True, True, True, True, "vibrant", False),  # all keys: idle = pressed, press = inactive
     "chromo-raised":         ((1.0, 0.02, 0.0), True, True, True, True, "chromo", False),   # corrected raised variant (incomplete; still tuning)
+    "chromo-quake":          (QUAKE_ACCENT, True, True, True, True, "chromo", False),   # chromo-raised copied verbatim, the colours shifted to Quake's menu coloration (94; measured from pak0's own art: the rose (159,91,83) of gfx/mainmenu.lmp's QUAKE logo and menudot cursors, the slab browns of gfx/qplaque.lmp); the rgb glow carries the logo rose; the palette below holds the faces/labels
     "chromo-wave":       ((1.0, 0.02, 0.0), True, True, True, True, False, True),    # Type IV steps on every face: the keys appear to wave (novelty)
     "chromo-tide":       ((1.0, 0.02, 0.0), True, True, True, True, False, "flow"),  # Type IV's gradient form: a biphasic Cornsweet edge per face, phase-stepped like Rice wave (novelty)
     "chromo-key":        ((1.0, 0.02, 0.0), True, True, True, True, False, "flow"),  # chromo-tide preserved verbatim (request 2026-12-11: 'copy the current active hingeboard chromo-tide to preserve its state') - further tide edits leave this copy untouched
@@ -143,9 +155,77 @@ GLOW_PRESETS = {
 # (c_base/c_base_dim/c_accent/c_accent_dim), so a theme can exchange them
 # without touching the paint sites.  The default is the classic pair;
 # chromo-red is chromo-tide's exact values with the two exchanged.
+#
+# 94's Quake menu palette, measured from the operator's own pak0.pak
+# (~/Games/quake/id1) - each constant is a lump's dominant colour, not an
+# eyeballed guess:
+#   gfx/mainmenu.lmp + gfx/menudot*.lmp: (159, 91, 83) x 19,760 px - the
+#     rose-brown of the QUAKE logo and the menu cursor dots, the accent
+#   gfx/qplaque.lmp (the menu slab behind every submenu): (47, 35, 19) and
+#     (31, 23, 11) - the dark browns, the base and its dim
+#   the logo's own shading ramp: (115, 55, 35) - the accent's dim
 CHROMO_PALETTES = {
     "chromo-red": (CHROMO_RED, CHROMO_RED_DIM, CHROMO_BLUE, CHROMO_BLUE_DIM),
+    "chromo-quake": (QUAKE_BASE, QUAKE_BASE_DIM, QUAKE_ACCENT, QUAKE_ACCENT_DIM),
 }
+
+# ---- 94: the Quake console font, embedded --------------------------------
+# Extracted verbatim from the operator's own pak0.pak (~/Games/quake/id1):
+# gfx.wad's CONCHARS lump - 128 glyphs of 8x8 palette-indexed pixels - plus
+# gfx/palette.lmp's 256-colour ramp, base64'd into the source so the theme
+# never depends on the game's files at runtime.  chromo-quake's labels blit
+# these glyphs (request 2026-12-12: 'also use quake font. only for this
+# theme'); every other theme keeps cairo's Sans.  The classic console
+# lettering is NEUTRAL GRAY/SILVER - (123,123,123) and (107,107,107)
+# strokes with lighter highlights - each glyph carrying its own baked
+# (31,31,31) drop shadow, so no halo pad rides under it.
+_QUAKE_FONT_B64 = (
+    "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AAAAYWJmagAAABkaGRoQEAAAABoaEAAAABoaHBoYGgAAAAAAGhoQEAAAEBAQGhoQAAAAABoaEBAAABwXGhgQEAAAAAAaHBAAAAAcHBccEBAAAAAAGhoQEAAAAAAAAAAAAAAAERERERERERERERERERERERERAAAAAABqamloZWMAY2VoaWpqAAAAABAQEBAAAAAAEBAQAAAAABAQEBAQEAAAABoQEBAAAAAAAAAAEBAAAAAaEBAQAAAAABAQEBAAAAAAAAAQEAAAAAAQEBAQAAAAABoQEBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIBwAIBwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAICAgAAAAAAAAAAAAAAAAAAAgHAAAAAAkJAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABwgAAAAAAAcIAgcIAgAHCQAICAAAAAAABwgAAAAJCQAAAAYIAAAABwcCCAYAAAAAAAAICAAAAAAICAICAAAAAAYHAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABggAAAAAAAAAAAAAAAAIBwIAAAAABwgCBwcCCgsJCAcIBgAAAAcIBwgIAAgIAgAKCQICAAAABwgHAgIAAAAAAggJAAAACAYCAgAAAAAAAAkJAAAACAYAAAkIAAAAAAgIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgHAgIAAAAAAAAAAAAAAAcIAgAAAAAAAgIAAgIABwYCBwcCAgAICAICAgICAAICCAkCAgAAAAcIBwIHCAAAAAAIBwAAAAAHBwIAAAAAAAAACQYCAAAACAkGCAICAAAACAYCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHCAICAAAAAAAAAAAAAAAACAYCAAAAAAAAAAAAAAgICAcICQgAAAAICQcGAAAAAAgIAgIAAAAGBgIIBggCAgAAAgICAAAAAAgIAgAAAAAAAAAGBgIACAcGCQgIBwcACAgGCAYIAAAAAAAAAAAAAAcICQkIBwAAAAAAAAAAAAAACAkCAgAAAAAAAAAAAAAAAAAAAgIAAAAAAAAAAAAAAAgHAgcIAgIAAAACAgcGAAAICAICBwgAAAgGAgAIBwIAAAAAAAAAAAAAAAgIAAAAAAAABgcCAgAAAgkGCAcCAgAAAggGAgICAAAAAAcIAAAAAAICAgICAgAICAAAAAAAAAoLAgIAAAAAAAAAAAAAAAAAAAgGAAAAAAAAAAAAAAAABwgCCAkCAAAGBgcICAICCAgCAgAICAIAAAgIBwIICAAAAAAAAAAAAAAAAAYHAAAAAAcIAgIAAAAJCAICBwYAAAAABwkCAAAAAAAABgcCAAAAAAAAAAAAAAkIAgAAAAAICQICAAAAAAAAAAAAAAAAAAAAAAICAAAAAAAAAAAAAAAAAgIAAgIAAAACCQkCAgAAAgIAAAACAgAAAAICAgACAgAAAAAAAAAAAAAAAAICAAAAAAICAAAAAAACAgAAAgIAAAAAAgIAAAAAAAkJAgIAAAAAAAAAAAAAAAICAAAAAAACAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgIAAAAAAAACAgAAAAAAAAACQgAAAAAAAAAAAAAAAAIBwAAAAAABwgIBwcAAAAACAkIBgAAAAAHCQkAAAAACgkHBwgAAAAGCAkIBgAAAAAAAAAICQAAAAgGBwgAAAAABwgFAAAAAAAIBwgJBwAAAAkIBggAAAAACQoGCAAAAAAABwgCAAAAAAAICAIAAAAAAAkIAgIAAAgIBwkHBgAAAAAHCAAAAAAAAgICCAYAAAgJAgIIBwAAAAAIBwIAAAAAAgICAgkAAAACAgIICQAAAAAABwcIAgAABgICAgIAAAgIAgICAAAAAAACAgIHAgAJCAICBggCAAYJAgIHCAAAAAAAAgIAAAAAAAACAgAAAAAICAICAAAAAAICAgICAgAAAAAHCAAAAAAABwkHAgIACQcCAAgIAgAAAAcJAgAAAAAHBwgJCAIAAAAHCAYCAAAACAcCBwcCAAAICQoHAAAABwcGCAgAAAAAAAAACAICAAAGCAYIAgAAAAgJBggHAgAAAAAAAAAAAAAAAAAAAAAAAAgIAgAAAAAAAAAAAAAAAAAAAAgJAgAAAAAKCQICAAAHCAIABwcCAAAACQgCAAAACAICAgICAAAAAAACCAgCAAgHBgYIBggAAAACAgcHAgAIBwICCAgAAAAAAAcIAgAABggCAgYHAgAAAAICBwkCAAAABwcAAAAAAAAHCAAAAAAAAAcGAAAAAAkICQgJCQAAAAAGCQICAAAAAAACAgAAAAAHBwcIAgIAAAAICAIAAAAIBwkIBggAAAAAAAcIAgIAAAICAgcIAgAAAAAIBwICAAAJBggGAgIAAAAABwkCAAAACgkGCQICAAAAAAgHAgIAAAAHBwIAAAAAAAkGAgAAAAAAAAgKAAAAAAICAgICAgAABggCAgAAAAAACAYAAAAAAAACAgICAAAAAAICAgAAAAACAgICAgIAAAAHAgICAAAAAAAAAAICAAAABwICAgAAAAACAgICAAAAAAAAAgIAAAAAAgICAgAAAAAHAgICAAAAAAACAgAAAAAJBwICAAAAAAAAAAICAAAAAAAAAAAAAAAAAgIAAAAAAAAAAgIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHCQYICAAAAAAACAAAAAAICQYGCAAAAAAGCAUHCAAACAcGBggAAAAHBwgFBwkAAAAGBgUHBgAACQcGCAgAAAgJAAAABgcAAAAACQgAAAAAAAAHCAAAAAAJCAAAAAAIAAYKAAAAAAAHBwAAAAgHAAgLAAAAAAcAAAcHBggIAAAABwkCAgIGAgAAAAYICQAAAAcHAgIJBgAABgcCAgIHAgAICAICBwgAAAcIAgICBgIABwgCAgIGAgoIAgICCAIACQcCAAAGBgIAAAAIBwIAAAAAAAgIAgAAAAgIAgAICAIABwkCAAAAAAcHBwAHCAcACAkJAAAABgIHBwICAggIAAAJCQIIBwgCAAAFCAIIAAAABwcFCQcCAgAGBgIAAAACAAcHAgAIBgIABwgIBgAAAgAICAcGAAACBgYCAAAAAgAHCAgFCQsKAgAAAAgIAgAAAAAABwgCAAAABwcCBwgCAAALCQIAAAAABwcHBwgHCAIICAgGAAAJAggHAgAACAcCAAkIAgcIAgAAAAYGBgYHAAAHBwICCAgAAAsKAgAAAAAABwcCAAgIAgAICAICAgAAAAgHAgICAAAICAIABwcEAAcIAgICCQkCAAAACAcCAAAAAAAICAIAAAAHBwIICAcAAAcGAgAAAAAHBggIAgcJAggGBwgIAAgCBwcCAAAHBgIACAgCAAICAAAHBwICCAgAAAcHAgAIBwIACQkCAAAHAAAHBwIACAgCAAcIAgAABgAABwcCAAAAAAgHAgAFBwIACAcCAAAICAIAAAAHCAIAAAAAAAYIAgAAAAsKAgICCAcABwcCAAAIAAgCBgcCCAgCBgIABwYHBwIGBwIAAAgGAgAABwcIBwAAAAoCAgAHCAIABwcGCAcCAgAACAYFCgkCAAcHBgcIAgIAAAgHBQcHAgAGBgIAAAAAAAcIAAUGAgAHBwIAAAYIAgAAAAcHAgAAAAAICAICAAAACAkCAAAACAAHBwUGBggCBgIABgIHCQIIAgAABwcIAgAICQYIBwICAAAAAgICAgAAAAICAAACAgAAAgICAgIAAAAAAgICAgIAAAICAgICAAAAAAICAgICAAACAgAAAAAAAAICBwICAAACAgAAAAICAAAAAAICAAAACAYCAgAAAAAAAgIAAAACAAACAgICAgIAAgAAAgACAgACAAAABggCAAACAgICAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABwAAAAAAAAAAAAAAAAAIBwYJBwAAAAcAAAAGAAAABwgFBwcAAAAACAgGCQoAAAcFBwcFBwAABgcAAAYGAAYIAAAABggACAcABwcABwAGBwgAAAAJCQAACAAAAAkIAAcHBAQIBgIAAAcICAgAAAAGCQAAAAAAAAAHCAYIAAAAAAgIBgAAAAAAAAAAAAAAAAgIAgIJBwAIBgIAAAYHAAAHBwICBwcAAAYGAgICAgIABgIJCgIGAgAIBwIABgYCBgYGAAYICAIGBgIHBwIIAgAGCAgAAAgCAAAACAAIBgIABgICBwcGAgAABwYCAgIAAAAICAAAAAAAAAAABwYCAAAICAIGBgAAAAAAAAAAAAAACAcCAgkHAggFAAAAAAkCAAcHBQcIAgIAAAgGBggAAAAAAggGAgACAAcIAgAGBwIABggACAcCAgYHAgYHCAcCAAAGCAgAAgAAAAAIBgYCAAAAAAgHBgIAAAAICAIAAAAAAAAGCAAAAAAAAAAIBgIACAgCAAAICQAAAAAAAAAAAAAGBgICCQcCBgcCCQAHCAIABggCAgcIAAAAAAICBwYAAAAABwcCAAAACAcCAAcGAgAGBggGCAIABgkHBQcGBgIAAAAHCAgAAAAAAAcHAgAAAAAIBwYCAAAAAAgIAgAAAAAAAAAHBgAAAAAAAAcHAgAAAgAAAAACAgAAAAAAAAAAAAgHBgkHAgIABggICQgCAgAGBwIAAgkCAAgAAAAICQAAAAAICAIAAAAIBwIACQoCAAAGBgYCAAAACAcCBQYCAgAIBgIHCAgAAAAABwgCAAAACAgGAgAGAAAACAYCAAAAAAAAAAAICQAAAAAACAgCAAAAAAAAAAAAAAAAAAAAAAAABwcCAgICAAACAggCAgIAAAcHAgAACAIACQgGCAcCAgAAAAgGAgAAAAAGBgYHAgIAAAIIAgIAAAAHAgIABgIABgcCAAAIBggAAAAIBwIAAAAHBgQHBwcCAAAGCAYIAAAAAAAAAAAJBwAACQYICAIAAAAAAAAAAAAGBwgICQYIAAAAAgIAAAAAAAAABwIAAAAAAAICAAACAgAAAgICAgIAAAAACAIAAAAAAAACAgICAAAAAAICAAAAAAACAAAAAgAAAgIAAAACAgAAAAACAgAAAAICAgICAgIAAAACAgICAAAAAAAAAAACAgAAAgICAgAAAAAAAAAAAAACAgICAgICAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgHAgAAAAAABgkAAAAABwgFCAcAAAAACAYHBwgAAAgGBQYIAAAACAcFBwcGAAAACAcGCQcAAAkIBggIAAAKBgAAAAYGAAAAAAcIAAAAAAAABwgAAAAABwcAAAAACAAJCQAAAAAABwcAAAAGCAAICQAAAAYAAAAIBwYJCAAAAAAHBgICAAAAAAcCCQoAAAAICAICBwcAAAcIAgICAgIABwcCAggGAAAIBwICAgICAAcIAgICAgIHCQICAgICAAcJAgAABgYCAAAABwYCAAAAAAAIBgIAAAAIBwIABwgCAAcIAgAAAAAIBwcACQgIAAkIBwAACgIACAkCAgIHBgAAAAACAgAAAAAABwIICQAAAAcIBQYHAgIACAgCAAAAAAAIBwIABwgCAAcIBwYAAAAACAcIBgAAAAkHAgAICAQABwcHBQYHCgIAAAAGCQIAAAAAAAgIAgAAAAcHBQgIAgAACQgCAAAAAAcGCAkIBwgCCAcIBgAJAgAICAIAAAYIAgAAAAAAAAAAAAcIBwgHCAAACAgCAgYGAAAIBgIAAAAAAAcIAgAGBgIACAcCAgIAAAAICAICAgAABwgCAAUIAgAJCAICAgoJAgAAAAgHAgAAAAAABggCAAAACAcCBAcHAAAICAIAAAgACAIGBwIICQIHAgcICAkCAAcGAgAACAcCAAAAAAAAAAAACAICAgYHAgAHCAUJCAICAAAIBwcICAAACAcFBgYCAgAABwUGBgcAAAYHAgAAAAAABgkJBggCAAgIAgAACQgCAAAABwgCAAAAAAgIAgIAAAAHCAIAAAQJAAgIBQcIBwAHAgAHAgkIAgcCAAYHCAIAAAcJBggHAgIAAAAAAAAAAAAAAgAAAAICAAACAgICAgAAAAACAgICAgAAAgICAgIAAAAAAgICAgIAAAICAAAAAAAAAgIIAgIAAAICAAAAAgIAAAAAAgIAAAAICAICAAAAAAACAgAAAAIAAAICAgICAgACAAACAAICAAIAAAQHAgAAAAICAgICAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABgkIAAgHAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIBggAAAAACggAAAAACAYIAAAAAAYIAgcICAICAAAAAAAAAAAACAYFBwcAAAAIAAAACAAAAAgIBgcHAAAAAAkIBggHAAAIBgcIBgkAAAkIAAAICQAACAcAAAkIAAYIAAcGAAYACQoAAAAHCAAAAAgAAAcJBgAHCAUFBwYAAAAACAYCAgIAAAAJCAIAAAAAAgkGAAAAAAICAAICAgAAAAAHCAAAAAAHBwICBwcABwQCAAAECgAACAgCAgcGAAAICAICAgICAAgCBwcCCAIACAcCAAkIAgAHCAIABwcCBgcCBwYCBwIACAcABQgCAgAAAAcACQUCAAACAggHAgIABggGAgAAAAAAAAgIAgAAAAAAAAgJCAAAAAAAAAAAAAAABwgCAgAAAAgHAgIHBwIGBgIIAAYJAgAHCAYJCgICAAAHBwgIAAAAAAIGBwIAAgAHBwIACAcCAAAHAgAHAgIGBgIFBwcIAgAABgYJAgIAAAAABwgFAgAAAAAHBwICAAAAAggIAAAAAAAAAAICAAAAAAAICAICAgAAAAAAAAAAAAcICAgIBgAABgYFBwgCAgAHBggGCQICAAgGAgIJCQAAAAACAgYHAAAAAAcHAgAAAAcIAgAHCAIAAAgHBgYCAAAGBwUGCAICAAYFAgcIAAAAAAAGBwIAAAAABwYCAgAAAAAACAcCAAAAAAAICAAAAAAAAAgHAgAAAAAAAAAAAAAAAAcIAgICAgAGBwICAgIAAAACCAICAgAABggCAAAIAgAICQYGCAICAAAACQgCAAAAAAcGBggCAgAAAAcHAgIAAAcEAgAHAgAGBgICAAcIAAAAAAYIAgAAAAcHBQUHCAAAAAAABwcJAAAAAAcIAgAAAAcIBwICAAAAAAAAAAAAAAAAAAgHAAAAAAACAgAAAAAAAAAIAgAAAAAAAgIAAAICAAACAgICAgAAAAAGAgIAAAAAAAICAgIAAAAAAAICAAAAAAIAAAICAAACAgAAAAICAAAAAAICAAAAAAICAgICAgAAAAAAAgICAAAABwcCAAAAAAICAgAAAAAAAAAAAAAAAAAAAAICAAAAAAAPDw8fHx8vLy8/Pz9LS0tbW1tra2t7e3uLi4ubm5urq6u7u7vLy8vb29vr6+sPCwcXDwsfFwsnGw8vIxM3Kxc/LxdLNxtTOxtbQx9jSx9rUx9zVx97XyODZyOPbyMLCw8TExsbGycnJzMvLz83N0s/P1dHR2dPT3NbW39jY4tra5dzc6N7e6+Dg7uLi8sAAAAHBwALCwATEwAbGwAjIwArKwcvLwc3Nwc/PwdHRwdLSwtTUwtbWwtjYwtraw8HAAAPAAAXAAAfAAAnAAAvAAA3AAA/AABHAABPAABXAABfAABnAABvAAB3AAB/AAATEwAbGwAjIwAvKwA3LwBDNwBLOwdXQwdfRwdrSwt3Uw+DVxOLWxOXXxujYx+vZyMjEwcvFws7Hw9LIxNXKxdjLx9zNyN/OyuPQzOfTzOvYy+/dy/Pjyvfqyfvyx//8xsLBwAbEwArIw83KxNHMxtTNyNjPytvRzN/Uz+LX0eba1One1+3h2vDk3vTo4vjs5eri6Off5eTc4eLZ3t/W293U2NrS1dfP0tXN0NLLzdDJy83HyMrFxsjExMXCwsPBwe7c5+va4+jX4OXV3eLT2t/S19zQ1NrO0tfMz9TKzdHIys7HyMvFxsjExMXCwsPBwfbw7vLs6e/o5uvl4ujh3uXe2+Hb197Y1NrV0dfSztTPzNDMyc3Kx8nHxcbEw8PCwdvg3tne29fc2dXa19PY1dHW08/U0c3Sz8vQzcrOy8jMycfKx8XIxcPGxMLEwsHCwf/8xvv3xfbyxPLtw+7pw+rlwubgweLcwd7YwdrUwBbRwBLNwA7KwArHwAbDwALBwAAAP8LC+8TE98bG88jI78rK68vL58vL48vL38vL28vL18rK08jIz8bGy8TEx8LCw8rAAA7AABLBwBfBwBvDwB/FweTHwejJwu3Mw/DSxvPYyvbfzvjl0/nq1/vv3f304unezu3mzfHwzfn41d/v/+r5//X//9nAACLAACzAADXAAD/AAD/85P/98f///+fW1M="
+)
+_qf = base64.b64decode(_QUAKE_FONT_B64)
+QUAKE_FONT = _qf[:128 * 64]          # glyph index bytes, ASCII 0..127
+QUAKE_FONT_PAL = _qf[128 * 64:]       # 256 x 3 palette bytes
+_quake_font_cache = {}                # scale -> the prebuilt sheet surface
+
+
+def quake_font_sheet(scale):
+    """The console-font sheet at an integer scale, cached: 128 glyphs in a
+    16x8 grid, palette-mapped, nearest-filtered so the bitmap stays crisp."""
+    surf = _quake_font_cache.get(scale)
+    if surf is None:
+        w, h = 16 * 8 * scale, 8 * 8 * scale
+        surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, w, h)
+        data, stride = surf.get_data(), surf.get_stride()
+        # the lump is ONE row-major 128x128 image (16x16 grid of 8x8
+        # glyphs) - the glyph block indexing here was the 94 fix: the
+        # first extraction read it as 256 sequential 64-byte blocks and
+        # the glyphs came out as noise (caught by the argon vision pass)
+        for g in range(128):
+            gx, gy = (g % 16) * 8 * scale, (g // 16) * 8 * scale
+            for y in range(8):
+                for x in range(8):
+                    i = QUAKE_FONT[((g // 16) * 8 + y) * 128 + (g % 16) * 8 + x]
+                    r, gg, b = (QUAKE_FONT_PAL[i * 3], QUAKE_FONT_PAL[i * 3 + 1],
+                                QUAKE_FONT_PAL[i * 3 + 2])
+                    for dy in range(scale):
+                        base = (gy + y * scale + dy) * stride
+                        for dx in range(scale):
+                            p = base + (gx + x * scale + dx) * 4
+                            data[p] = b; data[p + 1] = gg; data[p + 2] = r
+                            data[p + 3] = 255
+        surf.mark_dirty()      # the CPU wrote the bytes: without this cairo
+        _quake_font_cache[scale] = surf   # serves its empty creation snapshot
+    return surf
+
+
+def _quake_label_scale(ih, iw, n):
+    """The glyph scale that fits a cell: the label rule's 0.42-height
+    target rounded to an integer (the bitmap stays crisp), stepping down
+    while the row runs wide."""
+    scale = max(1, min(4, int(ih * 0.42 / 8 + 0.5)))
+    while scale > 1 and n * 8 * scale > iw - 6:
+        scale -= 1
+    return scale
 
 
 def glow_choice():
@@ -1727,6 +1807,26 @@ class App(Gtk.ApplicationWindow):
             return st.c_accent if st.red_labels else CHROMO_ICE
         return st.rgb
 
+    def draw_quake_label(self, cr, x, y, iw, ih, text):
+        """94: a label blitted in the Quake console font (embedded from the
+        operator's pak0.pak), nearest-scaled to the cell and centered.
+        chromo-quake only; the glyphs carry their own baked shadow, so no
+        halo pad rides under them."""
+        scale = _quake_label_scale(ih, iw, len(text))
+        gw, gh = len(text) * 8 * scale, 8 * scale
+        tx, ty = x + (iw - gw) / 2, y + (ih - gh) / 2
+        sheet = quake_font_sheet(scale)
+        cr.save()
+        for i, ch in enumerate(text):
+            g = ord(ch)
+            gxs, gys = (g % 16) * 8 * scale, (g // 16) * 8 * scale
+            cr.set_source_surface(sheet, tx + i * 8 * scale - gxs, ty - gys)
+            cr.get_source().set_filter(cairo.FILTER_NEAREST)
+            cr.new_path()
+            cr.rectangle(tx + i * 8 * scale, ty, 8 * scale, 8 * scale)
+            cr.fill()
+        cr.restore()
+
     def draw(self, area, cr, W, H):
         st = self.st
         if DEBUG and not getattr(self, "_draw_logged", False):
@@ -2015,14 +2115,27 @@ class App(Gtk.ApplicationWindow):
             tx = x + (iw - ext.width) / 2 - ext.x_bearing
             ty = y + (ih - ext.height) / 2 - ext.y_bearing
             halo = st.filled and kind in ("key", "pkey", "pbtn", "dir", "win")
-            font_rects.append((tx + ext.x_bearing - 3, ty + ext.y_bearing - 3,
-                               ext.width + 6, ext.height + 6))   # ink + halo, margin 3: the floor below which the dither would cut the halo stroke (operator pick (b) 2026-12-10)
-            overlays.append(("text", text, tx, ty, size, lc, halo))
+            if st.style == "chromo-quake" and text and all(32 <= ord(c) < 128 for c in text):
+                # 94: the Quake console font - the ink box is the glyph
+                # block, and the overlay blits the embedded glyphs
+                qsc = _quake_label_scale(ih, iw, len(text))
+                qw, qh = len(text) * 8 * qsc, 8 * qsc
+                font_rects.append((x + (iw - qw) / 2 - 3, y + (ih - qh) / 2 - 3,
+                                   qw + 6, qh + 6))   # margin 3, the dither's floor
+                overlays.append(("qfont", text, x, y, iw, ih, lc))
+            else:
+                font_rects.append((tx + ext.x_bearing - 3, ty + ext.y_bearing - 3,
+                                   ext.width + 6, ext.height + 6))   # ink + halo, margin 3: the floor below which the dither would cut the halo stroke (operator pick (b) 2026-12-10)
+                overlays.append(("text", text, tx, ty, size, lc, halo))
         def draw_overlays():
             for over in overlays:
                 if over[0] == "icon":
                     _, what, ox, oy, ow, oh, lc = over
                     self.draw_icon(cr, ox, oy, ow, oh, what, lc=lc)
+                elif over[0] == "qfont":
+                    # 94: chromo-quake's labels in the embedded console font
+                    _, text, ox, oy, ow, oh, lc = over
+                    self.draw_quake_label(cr, ox, oy, ow, oh, text)
                 else:
                     _, text, tx, ty, size, lc, halo = over
                     cr.select_font_face("Sans"); cr.set_font_size(size)
@@ -2399,13 +2512,17 @@ class App(Gtk.ApplicationWindow):
             rrect(cr, kx, y + 1, kw, kh - 2, min(6, kw / 4))
             cr.set_source_rgb(*edge); cr.set_line_width(1.5); cr.stroke()
             if lab:
-                cr.set_font_size(min(16, kh * 0.42))
-                ext = cr.text_extents(lab)
-                tx = kx + (kw - ext.width) / 2 - ext.x_bearing
-                ty = y + 1 + (kh - 2 - ext.height) / 2 - ext.y_bearing
-                cr.new_path(); cr.move_to(tx, ty); cr.text_path(lab)
-                cr.set_source_rgb(0, 0, 0); cr.set_line_width(2.5); cr.stroke()
-                cr.move_to(tx, ty); cr.set_source_rgb(*lc); cr.show_text(lab)
+                if st.style == "chromo-quake" and all(32 <= ord(c) < 128 for c in lab):
+                    # 94: the gradient preview shows the Quake console font
+                    self.draw_quake_label(cr, kx, y + 1, kw, kh - 2, lab)
+                else:
+                    cr.set_font_size(min(16, kh * 0.42))
+                    ext = cr.text_extents(lab)
+                    tx = kx + (kw - ext.width) / 2 - ext.x_bearing
+                    ty = y + 1 + (kh - 2 - ext.height) / 2 - ext.y_bearing
+                    cr.new_path(); cr.move_to(tx, ty); cr.text_path(lab)
+                    cr.set_source_rgb(0, 0, 0); cr.set_line_width(2.5); cr.stroke()
+                    cr.move_to(tx, ty); cr.set_source_rgb(*lc); cr.show_text(lab)
 
     def draw_theme_sample(self, cr, x, y, w, h):
         """A mini key row in the CURRENT style, mirroring draw()'s face/edge/
@@ -2523,16 +2640,26 @@ class App(Gtk.ApplicationWindow):
                 rrect(cr, kx, y + 1, kw, kh - 2, min(6, kw / 4)); cr.set_source_rgb(*fill); cr.fill()
             rrect(cr, kx, y + 1, kw, kh - 2, min(6, kw / 4))
             cr.set_source_rgb(*edge); cr.set_line_width(1.5); cr.stroke()
-            cr.set_font_size(min(16, kh * 0.42))
-            ext = cr.text_extents(lab)
-            tx = kx + (kw - ext.width) / 2 - ext.x_bearing
-            ty = y + 1 + (kh - 2 - ext.height) / 2 - ext.y_bearing
-            if st.filled:                          # the label halo the filled themes rely on
-                cr.new_path(); cr.move_to(tx, ty); cr.text_path(lab)
-                cr.set_source_rgb(0, 0, 0); cr.set_line_width(2.5); cr.stroke()
-            cr.move_to(tx, ty); cr.set_source_rgb(*lc); cr.show_text(lab)
-            cells_r.append((kx, y + 1, kw, kh - 2))
-            inks.append((tx + ext.x_bearing - 3, ty + ext.y_bearing - 3, ext.width + 6, ext.height + 6))
+            if st.style == "chromo-quake" and lab and all(32 <= ord(c) < 128 for c in lab):
+                # 94: the sample shows the Quake console font this theme
+                # carries (the glyphs carry their own baked shadow)
+                self.draw_quake_label(cr, kx, y + 1, kw, kh - 2, lab)
+                qsc = _quake_label_scale(kh - 2, kw, len(lab))
+                qw, qh = len(lab) * 8 * qsc, 8 * qsc
+                cells_r.append((kx, y + 1, kw, kh - 2))
+                inks.append((kx + (kw - qw) / 2 - 3, y + 1 + (kh - 2 - qh) / 2 - 3,
+                             qw + 6, qh + 6))
+            else:
+                cr.set_font_size(min(16, kh * 0.42))
+                ext = cr.text_extents(lab)
+                tx = kx + (kw - ext.width) / 2 - ext.x_bearing
+                ty = y + 1 + (kh - 2 - ext.height) / 2 - ext.y_bearing
+                if st.filled:                      # the label halo the filled themes rely on
+                    cr.new_path(); cr.move_to(tx, ty); cr.text_path(lab)
+                    cr.set_source_rgb(0, 0, 0); cr.set_line_width(2.5); cr.stroke()
+                cr.move_to(tx, ty); cr.set_source_rgb(*lc); cr.show_text(lab)
+                cells_r.append((kx, y + 1, kw, kh - 2))
+                inks.append((tx + ext.x_bearing - 3, ty + ext.y_bearing - 3, ext.width + 6, ext.height + 6))
 
         # The dither the board paints after Done, now in the preview too
         # (request 2026-12-10: 'the appearance preview does not show noise
