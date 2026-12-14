@@ -707,17 +707,19 @@ print("flip profile (was light, was dark):", ["%.0f" % v for v in fprof])
 assert fprof[0] < 50 and fprof[1] > 140, "the mirror: dark-to-light swapped"
 st.grad_flip = False
 
-# the invert toggle: the gradient's own colours complement (also not a
-# blend mode; the base fill untouched).  Exact arithmetic: light
-# (158,162,255) -> (97,93,0) amber, dark (0,15,255) -> (255,240,0) yellow,
-# so the RAMP inverts in place - the blue channel vanishes everywhere.
+# the invert toggle: the gradient's OWN FEATURES complement (the light
+# plateau and the trough) while the dark plateau - the BASE, the fill's
+# own colour - stays untouched (98: the 76 code complemented the dark stop
+# too, flipping the whole face, which read as 'inverting the fill' on
+# chromo-quake's raised rose).  Exact arithmetic on the tide base: light
+# (158,162,255) -> (97,93,0) amber, dark = the base (0,15,255) unchanged.
 st.grad_invert = True
 idata, istride = render_surface("off", "off")
 ipx = [_px_at(idata, istride, t) for t in (0.18, 0.8)]
 print("invert (light rgb, dark rgb):", ipx)
-assert ipx[0][2] < 20 and ipx[1][2] < 20, "no blue anywhere: the complement of a blue tide"
+assert ipx[0][2] < 20, "the light plateau complements: no blue left in it"
 assert 60 < 0.299 * ipx[0][0] + 0.587 * ipx[0][1] < 110, "the light stop's complement: dark amber"
-assert 0.299 * ipx[1][0] + 0.587 * ipx[1][1] > 200, "the dark stop's complement: bright yellow"
+assert ipx[1][2] > 200, "the dark plateau is the BASE: the fill stays blue"
 st.grad_invert = False
 st.grad_blend = "normal"
 st.grad_orient, st.grad_angle = "tide", 0.0

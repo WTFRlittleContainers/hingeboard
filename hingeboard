@@ -2793,7 +2793,26 @@ class App(Gtk.ApplicationWindow):
                                  cx + math.cos(rad) * r, cy + math.sin(rad) * r)
         stops = wave_flow_stops(base)
         if inv:
-            stops = [(p, tuple(1.0 - v for v in col)) for p, col in stops]
+            # 98: invert complements the GRADIENT'S OWN FEATURES only - the
+            # light plateau and the trough - rising smoothly back onto the
+            # BASE.  The dark plateau IS the fill colour (wave_flow_stops'
+            # own doc: 'the dark plateau is the base itself'), and the 76
+            # implementation complemented it too, flipping the whole face -
+            # which reads as 'inverting the fill' on a theme whose resting
+            # faces are its fill colour (the raised chromo-quake's rose).
+            # The rise-side mixes blend from the COMPLEMENTED trough onto
+            # the untouched base, so the ramp stays continuous - no seam.
+            light = _mixc(base, (1.0, 1.0, 1.0), 0.62)
+            trough = tuple(base[i] * 0.55 for i in range(3))
+            ilight = tuple(1.0 - v for v in light)
+            itrough = tuple(1.0 - v for v in trough)
+            stops = ((0.00, ilight), (0.37, ilight),
+                     (0.42, _mixc(ilight, itrough, 0.25)),
+                     (0.47, _mixc(ilight, itrough, 0.75)),
+                     (0.50, itrough),
+                     (0.53, _mixc(itrough, base, 0.75)),
+                     (0.58, _mixc(itrough, base, 0.93)),
+                     (0.63, base), (1.00, base))
         for pos, col in stops:
             g.add_color_stop_rgb(pos, *col)
         cr.set_source(g)

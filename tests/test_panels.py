@@ -1582,9 +1582,12 @@ class GradientPaneTests(unittest.TestCase):
         self.assertAlmostEqual(st.flow_phase(100, 60), 40.0)
 
     def test_invert_complements_colours(self):
-        """Invert flips the gradient's own colours (every stop its
-        per-channel complement) without touching blend, flip, or the
-        axis."""
+        """\u00a798: invert complements the gradient'S OWN FEATURES - the light
+        plateau and the trough - and rises back onto the UNTOUCHED base
+        (the dark plateau IS the fill: the \u00a776 code complemented it too,
+        which read as 'inverting the fill' on chromo-quake's raised rose
+        faces).  It still touches neither blend, flip, nor the axis."""
+        import cairo
         st = self.app.st
         st.grad_orient, st.grad_angle = "tide", 0.0
         self.app.open_panel("gradient")
@@ -1594,9 +1597,46 @@ class GradientPaneTests(unittest.TestCase):
         self.assertAlmostEqual(st.flow_phase(100, 60), 40.0)   # the axis is untouched
         self.assertEqual(self.word("grad-blend"), None)       # not a blend mode
         self.assertEqual(self.word("grad-flip"), None)        # nor the flip
-        self.release("invert")
-        self.assertEqual(self.word("grad-invert"), "0")
-        self.assertFalse(st.grad_invert)
+        old_rot, self.ns["ROT"] = self.ns["ROT"], 0
+        old_size = (self.app.area.w, self.app.area.h)
+        self.app.area.w, self.app.area.h = 654, 245
+        old_mode = (self.app.mode, self.app.pack_id, self.app.lrt)
+        self.app.mode, self.app.pack_id, self.app.lrt = "keys", None, None
+        old_latched, self.app.latched = self.app.latched, set()
+        old_caps, self.app.caps = self.app.caps, False
+        old_touch, self.app.touch = self.app.touch, {}
+        self.app.close_panel()          # items() is panel-only while open
+        try:
+            st.style, st.chromo, st.filled, st.raised = "chromo-tide", True, True, False
+            st.wave, st.flow_on, st.noise, st.erosion = "flow", True, 0, 0
+            st.glow_noise, st.font_mask, st.fill_mask = False, None, None
+            st.rgb, st.red_labels, st.bar_theme = (0.0, 0.06, 1.0), True, True
+            surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 654, 245)
+            self.app.draw(self.app.area, cairo.Context(surf), 654, 245)
+            data, stride = bytes(surf.get_data()), surf.get_stride()
+            qk = next(it for it in self.app.items()
+                      if it[0] == "key" and it[2] == "q")
+            x, y, iw, ih = [int(v) for v in qk[3:7]]
+            row = y + ih // 2
+            def px(fx):
+                j = row * stride + (x + 4 + int((iw - 8) * fx)) * 4
+                return tuple(data[j + k] for k in (2, 1, 0))
+            light, dark = px(0.18), px(0.8)
+            self.assertLess(light[2], 40,
+                            "the light plateau complements: no blue left in it")
+            self.assertGreater(dark[2], 200,
+                               "the dark plateau is the BASE - the fill stays blue")
+        finally:
+            self.release("invert")
+            self.assertEqual(self.word("grad-invert"), "0")
+            self.assertFalse(st.grad_invert)
+            self.ns["ROT"] = old_rot
+            self.app.area.w, self.app.area.h = old_size
+            self.app.mode, self.app.pack_id, self.app.lrt = old_mode
+            self.app.latched = old_latched
+            self.app.caps = old_caps
+            self.app.touch = old_touch
+            self.app.close_panel()
 
     def test_gradient_preview_shows_every_affected_element(self):
         """The pane's preview renders the flow on every element kind the

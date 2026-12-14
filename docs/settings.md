@@ -393,6 +393,23 @@ edges stay), and the Appearance pane's sample mirrors it.  At the canonical stat
 renders byte-identical — chromo-quake's hash `c689d5301fffe3bd` is unchanged, and the 16
 originals compare clean.
 
+**3.10m — §98: invert complements the gradient, not the fill** (2026-12-13; the operator: "why in
+chromo-quake theme is the invert toggle in gradient settings inverting fill color and not just
+the gradient as it does in all other themes?").
+The mechanism was actually IDENTICAL on every theme — and that was the bug: `paint_flow`
+complemented **every** ramp stop, including the dark plateau, and the dark plateau IS the anchor —
+the fill's own colour (`wave_flow_stops`'s doc: "the dark plateau is the base itself"; the §76
+landing's own words: "the base fill untouched").  On a flow theme like chromo-tide the flip reads
+as "the gradient" (its faces ARE the gradient), but chromo-quake's resting faces are its fill
+colour — the raised rose — so the complement read as "the fill inverted".  The semantics now match
+the original spec on EVERY theme: invert complements the light plateau and the trough (the
+gradient's own features), then rises smoothly back onto the **untouched base** — the rise-side
+mixes blend from the complemented trough onto the original base, so the ramp stays continuous with
+no seam.  chromo-quake + invert keeps its rose faces (4,039 → 3,806 rose-family px) while the
+gradient itself flips (16,196 px change); chromo-tide keeps its blue base (6,982 → 6,819) with the
+sheen complemented (20,841 px).  Invert OFF is untouched — the board renders byte-identical
+(chromo-quake's hash unchanged, the 16 originals clean).
+
 **3.10i — §93: the Gradient preview carries the Colors menu's changes** (2026-12-12; the
 operator: "gradient settings preview pane should display the changes active from the color
 settings menu. noise and erosion should be omitted from this preview (as it currently is)").
