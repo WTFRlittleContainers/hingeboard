@@ -220,6 +220,14 @@ rediscovers them the hard way:
 - **R2 — extraction:** `RenderContext` facade + pass modules (P0–P5) as pure
   code motion, previews riding the same engine.  Gate: full battery +
   BYTE-RENDER OK unchanged.
+  LANDED 2026-12-14: the `render/` package (board, context, flow, glow,
+  icons, quake, patterns, support) — the app file −1172/+60 (facade +
+  imports + one-line engine delegates; the probe/preview seams
+  `app.st`, `ns["ROT"]`, `ns["key_noise_pattern"]`, `app.paint_flow`
+  unchanged).  Battery: 62 OK ×3 · STYLE PROBE OK · SMOKE OK ·
+  BYTE-RENDER OK 15/15.  Pre-existing at the base (NOT R2's): the
+  layout checker's gradient-portrait readout graze, identical on a
+  clean 185ffee worktree.
 - **R3 — region invalidation:** per-knob region classes (§3) wired to
   `queue_draw_region`, per-pass clip culling.  Gate: battery + probe pins at
   localized states.
