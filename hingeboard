@@ -1796,13 +1796,18 @@ class App(Gtk.ApplicationWindow):
                   f"area={self.area.get_width()}x{self.area.get_height()}", flush=True)
         if not getattr(self, "_rd_logged", False) and os.environ.get("HINGEBOARD_RENDER_DEBUG"):
             self._rd_logged = True
+            tgt, ds = None, "unavailable"
             try:
                 tgt = cr.get_target()
-                print(f"hingeboard: render target device_scale={tgt.get_device_scale()} "
-                      f"buffer={tgt.get_width()}x{tgt.get_height()} widget_scale="
-                      f"{getattr(self, 'get_scale_factor', lambda: '?')()}", flush=True)
+                ds = tgt.get_device_scale()
             except Exception as ex:
-                print("hingeboard: render target probe failed:", ex, flush=True)
+                ds = "unavailable (%s)" % (ex,)
+            try:
+                ws = self.get_scale_factor()
+            except Exception:
+                ws = "?"
+            print(f"hingeboard: render target {type(tgt).__name__ if tgt is not None else '?'} "
+                  f"device_scale={ds} widget_scale={ws} draw={W}x{H}", flush=True)
         self._paint(cr, W, H)
 
     def _paint(self, cr, W, H):
@@ -1824,9 +1829,20 @@ class App(Gtk.ApplicationWindow):
         key = None
         try:
             tgt = cr.get_target()
-            key = (tgt.get_width(), tgt.get_height(), tgt.get_device_scale())
+            ds = tgt.get_device_scale()
+            if not hasattr(tgt, "get_width"):
+                # GTK4 records the draw func into a logical-coordinate
+                # RecordingSurface (device scale 1) and applies the real
+                # device scale at GSK replay time, out of the app's sight.
+                # The widget's scale factor IS that scale (measured live:
+                # niri 2.5 -> GDK renders at 3) - rasterizing the store at
+                # the same grid the replay would use keeps the blit 1:1 in
+                # device pixels and the strokes as crisp as the direct path.
+                ws = self.get_scale_factor()
+                ds = (float(ws), float(ws))
+            key = (W, H, ds)
         except Exception:
-            pass
+            key = (W, H, (1.0, 1.0))
         if store is not None and key is not None and key != self._store_key:
             store = None                   # a new target (a resize, a probe's own surface): rebuild
         if store is None or self._snap is None or snap[0] != self._snap[0]:
@@ -1858,16 +1874,22 @@ class App(Gtk.ApplicationWindow):
 
     def _new_store(self, cr, key):
         """The frame store mirroring the render target exactly - same
-        buffer, same device scale - so the store rasterizes on the same
-        grid the target would and the blit is 1:1 in device pixels (a
-        scale-1 probe target makes this the plain byte-identical path)."""
+        logical size, same device scale - so the store rasterizes on the
+        same grid the target replays at and the blit is 1:1 in device
+        pixels (a scale-1 probe target makes this the plain
+        byte-identical path)."""
         if key is not None:
-            bw, bh, ds = key
+            W, H, ds = key
         else:
-            bw, bh, ds = self.area.get_width(), self.area.get_height(), (1.0, 1.0)
-        store = cairo.ImageSurface(cairo.FORMAT_ARGB32, max(1, bw), max(1, bh))
+            W, H, ds = self.area.get_width(), self.area.get_height(), (1.0, 1.0)
         try:
-            store.set_device_scale(ds[0], ds[1])
+            sx, sy = ds
+        except Exception:
+            sx = sy = 1.0
+        store = cairo.ImageSurface(cairo.FORMAT_ARGB32,
+                                   max(1, int(round(W * sx))), max(1, int(round(H * sy))))
+        try:
+            store.set_device_scale(sx, sy)
         except Exception:
             pass
         return store
