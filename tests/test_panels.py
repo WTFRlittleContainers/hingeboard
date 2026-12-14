@@ -1487,9 +1487,9 @@ class GradientPaneTests(unittest.TestCase):
         ids = [it[1][1] for it in got]
         self.assertEqual(ids, ["pin", "title", "back", "revert", "done", "theme", "orient",
                                "blend", "flip", "invert", "adv", "rotate",
-                               "origin", "readout"])
+                               "origin", "spread", "readout"])
         self.assertLess(got[4][4], got[5][4])          # the preview row is above the knobs
-        for cid in ("rotate", "origin"):
+        for cid in ("rotate", "origin", "spread"):
             stick = next(it for it in got if it[1][1] == cid)
             self.assertGreater(min(stick[5], stick[6]), 40.0)
 
@@ -1834,6 +1834,61 @@ class GradientPaneTests(unittest.TestCase):
             self.app.latched = old_latched
             self.app.caps = old_caps
             self.app.touch = old_touch
+
+    def test_the_spread_stick_and_settleable_quantization(self):
+        """\u00a7106: Spread is a THIRD joystick beside angle and origin (the
+        steppers leave the Advanced row); its x-axis walks 50-200 in 10s
+        with a dead centre at the canonical 100, the release writes the
+        word (100 removes it), and every joystick QUANTIZES so values
+        settle - the angle in 5-degree steps, the origin in 0.05s."""
+        st = self.app.st
+        old_size = (self.app.area.w, self.app.area.h)
+        self.app.area.w, self.app.area.h = 654, 245
+        old_rot, self.ns["ROT"] = self.ns["ROT"], 0
+        try:
+            self.app.open_panel("gradient")
+            items = {it[1][1]: it for it in self.app.items()}
+            self.assertIn("spread", items, "the third stick")
+            sj = items["spread"]
+            x, y, w, h = sj[3], sj[4], sj[5], sj[6]
+            cx, cy, R = x + w / 2, y + h / 2, min(w, h) * 0.5
+            self.app.drag(sj, cx + 0.8 * R, cy)
+            self.assertEqual(st.grad_spread, 180, "the 10s, quantized")
+            self.app.drag(sj, cx + 0.05 * R, cy)
+            self.assertEqual(st.grad_spread, 100, "the dead centre")
+            self.app.drag(sj, cx - 1.5 * R, cy)
+            self.assertEqual(st.grad_spread, 50, "clamped at 50")
+            self.release("spread")
+            self.assertEqual(self.word("grad-spread"), "50")
+            self.app.drag(sj, cx, cy)
+            self.release("spread")
+            self.assertIsNone(self.word("grad-spread"), "100 removes the word")
+            rj = items["rotate"]
+            rx, ry, rw, rh = rj[3], rj[4], rj[5], rj[6]
+            self.app.drag(rj, rx + rw / 2 + 0.8 * min(rw, rh) * 0.5,
+                          ry + rh / 2 - 0.3 * min(rw, rh) * 0.5)
+            self.assertLess(abs(st.grad_angle / 5 - round(st.grad_angle / 5)), 1e-9,
+                            "the angle settles in 5-degree steps")
+            oj = items["origin"]
+            ox_, oy_, ow, oh = oj[3], oj[4], oj[5], oj[6]
+            oR = min(ow, oh) * 0.5
+            self.app.drag(oj, ox_ + ow / 2 + 0.6 * oR, oy_ + oh / 2 + 0.4 * oR)
+            self.assertLess(abs(st.grad_ox / 0.05 - round(st.grad_ox / 0.05)), 1e-9,
+                            "the origin settles in 0.05 steps")
+            self.assertLess(abs(st.grad_oy / 0.05 - round(st.grad_oy / 0.05)), 1e-9)
+            self.assertIn("Spread", self.app.panel_text("readout"))
+            self.release("adv")
+            ids = [it[1][1] for it in self.app.items()]
+            self.assertNotIn("spread-", ids, "the stepper is gone from the block")
+            self.assertIn("alpha-", ids)
+        finally:
+            self.app.close_panel()
+            self.ns["remove_word"]("grad-spread")
+            self.ns["remove_word"]("grad-angle")
+            self.ns["remove_word"]("grad-origin")
+            st.apply()
+            self.ns["ROT"] = old_rot
+            self.app.area.w, self.app.area.h = old_size
 
     def test_spread_scales_the_ramp_and_concentric_rides_inwards(self):
         """\u00a7105: the Advanced Spread scales every stop position around the

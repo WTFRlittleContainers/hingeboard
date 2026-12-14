@@ -465,6 +465,19 @@ rotates the same way (never complementing); zero restores byte-verbatim.  The kn
 Sheen/Trough/Alpha (the shared rebuilt-stops path) and join the §96 saved-mode marking via the
 pane-aware CONTROL_KNOBS/vk remap.
 
+**3.10u — §106: the Spread stick; settleable joysticks** (2026-12-14; the operator: "lets
+move the spread knob to a joystick alongside angle and origin. adjust the joystick sensitivity
+its hard to settle on specific values").
+**Spread becomes the third joystick** (rotate | origin | **spread**, the readout carrying all
+three): the x-axis walks 50–200 — left 50, centre 100 (a dead zone returns the Cornsweet
+canonical), right 200 — SNAPPED to the 10s the stepper walked; the release writes the word, 100
+removes it.  The steppers leave the Advanced row (Alpha | Trough | Sheen back at their §100
+widths).  **Every joystick now quantizes so a value settles under the finger**: the angle snaps to
+5-degree steps, the origin to 0.05 steps, the spread to 10s — the nub visibly snaps with them.
+Pinned: dx 0.8 → 180, dead centre → 100, far left clamped at 50, release "50" / centre removes
+the word; the angle and the origin land exactly on their steps; the readout reads
+"Angle: 20°  Origin: +0.30,+0.20  Spread: 100%".
+
 **3.10t — §105: Spread — the ramp's own tightness; the origin rides the rings inwards**
 (2026-12-14; the operator: "i imagined it would place the concentic gradient originating along a
 fills bounds and angle and origin could be used to move the gradient inwards. i did consider

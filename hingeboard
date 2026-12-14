@@ -1075,7 +1075,6 @@ CONTROL_KNOBS = {
     "alpha-": "grad-alpha", "alpha+": "grad-alpha",
     "trough-": "grad-trough", "trough+": "grad-trough",
     "sheen-": "grad-light", "sheen+": "grad-light",
-    "spread-": "grad-spread", "spread+": "grad-spread",
     "hue-": "hue", "hue+": "hue", "sat-": "sat", "sat+": "sat", "val-": "val", "val+": "val",
 }
 TOGGLE_BLUE = (0.30, 0.83, 1.00)      # the actively-set toggle stroke in live mode
@@ -1538,9 +1537,10 @@ PANELS = {
                 {"kind": "toggle", "id": "adv", "w": 0.18, "dyn": "adv"},
             ]},
             {"h": 0.29, "controls": [
-                {"kind": "joy", "id": "rotate", "w": 0.27, "label": ""},
-                {"kind": "joy", "id": "origin", "w": 0.27, "label": ""},
-                {"kind": "label", "id": "readout", "w": 0.46, "dyn": "readout"},
+                {"kind": "joy", "id": "rotate", "w": 0.19, "label": ""},
+                {"kind": "joy", "id": "origin", "w": 0.19, "label": ""},
+                {"kind": "joy", "id": "spread", "w": 0.19, "label": ""},
+                {"kind": "label", "id": "readout", "w": 0.43, "dyn": "readout"},
             ]},
         ],
     },
@@ -1596,22 +1596,18 @@ PANELS = {
 # so both panes read and edit the same shift.
 GRAD_ADV_ROWS = (
     {"h": 0.13, "controls": [
-        {"kind": "label", "id": "alpha-l", "w": 0.095, "dyn": "alpha-l"},
-        {"kind": "step", "id": "alpha-", "w": 0.048, "label": "-"},
-        {"kind": "label", "id": "alpha-v", "w": 0.075, "dyn": "alpha"},
-        {"kind": "step", "id": "alpha+", "w": 0.048, "label": "+"},
-        {"kind": "label", "id": "trough-l", "w": 0.095, "dyn": "trough-l"},
-        {"kind": "step", "id": "trough-", "w": 0.048, "label": "-"},
-        {"kind": "label", "id": "trough-v", "w": 0.075, "dyn": "trough"},
-        {"kind": "step", "id": "trough+", "w": 0.048, "label": "+"},
-        {"kind": "label", "id": "sheen-l", "w": 0.095, "dyn": "sheen-l"},
-        {"kind": "step", "id": "sheen-", "w": 0.048, "label": "-"},
-        {"kind": "label", "id": "sheen-v", "w": 0.075, "dyn": "sheen"},
-        {"kind": "step", "id": "sheen+", "w": 0.048, "label": "+"},
-        {"kind": "label", "id": "spread-l", "w": 0.095, "dyn": "spread-l"},
-        {"kind": "step", "id": "spread-", "w": 0.048, "label": "-"},
-        {"kind": "label", "id": "spread-v", "w": 0.075, "dyn": "spread"},
-        {"kind": "step", "id": "spread+", "w": 0.048, "label": "+"},
+        {"kind": "label", "id": "alpha-l", "w": 0.13, "dyn": "alpha-l"},
+        {"kind": "step", "id": "alpha-", "w": 0.055, "label": "-"},
+        {"kind": "label", "id": "alpha-v", "w": 0.09, "dyn": "alpha"},
+        {"kind": "step", "id": "alpha+", "w": 0.055, "label": "+"},
+        {"kind": "label", "id": "trough-l", "w": 0.13, "dyn": "trough-l"},
+        {"kind": "step", "id": "trough-", "w": 0.055, "label": "-"},
+        {"kind": "label", "id": "trough-v", "w": 0.09, "dyn": "trough"},
+        {"kind": "step", "id": "trough+", "w": 0.055, "label": "+"},
+        {"kind": "label", "id": "sheen-l", "w": 0.13, "dyn": "sheen-l"},
+        {"kind": "step", "id": "sheen-", "w": 0.055, "label": "-"},
+        {"kind": "label", "id": "sheen-v", "w": 0.09, "dyn": "sheen"},
+        {"kind": "step", "id": "sheen+", "w": 0.055, "label": "+"},
     ]},
     {"h": 0.13, "controls": [
         {"kind": "label", "id": "hue-l", "w": 0.11, "dyn": "hue-l"},
@@ -2528,7 +2524,7 @@ class App(Gtk.ApplicationWindow):
                 vk = {"noise-v": "noise", "erosion-v": "erosion",
                       "power-v": "glow-power", "size-v": "glow-size",
                       "alpha-v": "grad-alpha", "trough-v": "grad-trough",
-                      "sheen-v": "grad-light", "spread-v": "grad-spread",
+                      "sheen-v": "grad-light",
                       "hue-v": "hue", "sat-v": "sat", "val-v": "val"}.get(cid)
                 if vk and self.panel == "gradient" and vk in ("hue", "sat", "val"):
                     vk = {"hue": "grad-hue", "sat": "grad-sat", "val": "grad-val"}[vk]
@@ -2567,8 +2563,10 @@ class App(Gtk.ApplicationWindow):
                 st = self.st
                 R = max(6.0, min(iw, ih) * 0.5 - 6)
                 cx, cy = x + iw / 2, y + ih / 2
-                envk = "gradangle" if cid == "rotate" else "gradorigin"
-                knob = "grad-angle" if cid == "rotate" else "grad-origin"
+                envk = {"rotate": "gradangle", "origin": "gradorigin",
+                        "spread": "gradspread"}[cid]
+                knob = {"rotate": "grad-angle", "origin": "grad-origin",
+                        "spread": "grad-spread"}[cid]
                 dirty = mode_saved and knob in (DIRTY.get(glow_choice()) or {})
                 if env_override(envk) or dirty:
                     ring = DIRTY_ORANGE
@@ -2581,6 +2579,11 @@ class App(Gtk.ApplicationWindow):
                 if cid == "rotate":
                     rad = math.radians(st.grad_angle)
                     nx, ny = cx + math.cos(rad) * R * 0.72, cy - math.sin(rad) * R * 0.72
+                elif cid == "spread":
+                    # 106: the spread stick - the nub rides the horizontal
+                    # axis, centre = 100 (the Cornsweet tightness)
+                    nx = cx + ((st.grad_spread - 100) / 100.0) * R * 0.72
+                    ny = cy
                 else:
                     nx = cx + (st.grad_ox / 0.5) * R * 0.72
                     ny = cy + (st.grad_oy / 0.5) * R * 0.72
@@ -3461,13 +3464,13 @@ class App(Gtk.ApplicationWindow):
             self.touch[seq] = it; self.press(it)
             self.touch_t[seq] = time.monotonic()   # a long hold = a pane pin (2026-12-11)
             if it[0] in ("stickzone", "dpad", "pstick", "pzone"): self.drag(it, *self.to_frame(px, py))
-            elif it[0] == "panel" and it[1][0] == "gradient" and it[1][1] in ("rotate", "origin"):
+            elif it[0] == "panel" and it[1][0] == "gradient" and it[1][1] in ("rotate", "origin", "spread"):
                 self.drag(it, *self.to_frame(px, py))
         self.area.queue_draw()
     def t_move(self, seq, px, py):
         it = self.touch.get(seq)                  # the finger that grabbed the stick / D-pad keeps it
         if not it or it[0] not in ("stickzone", "dpad", "pstick", "pzone"):
-            if not (it and it[0] == "panel" and it[1][0] == "gradient" and it[1][1] in ("rotate", "origin")):
+            if not (it and it[0] == "panel" and it[1][0] == "gradient" and it[1][1] in ("rotate", "origin", "spread")):
                 return False
         self.drag(it, *self.to_frame(px, py)); return True
     def t_end(self, seq):
@@ -3953,7 +3956,8 @@ class App(Gtk.ApplicationWindow):
         if key == "readout":
             a = "(env)" if env_override("gradangle") else "%d\u00b0" % int(st.grad_angle)
             o = "(env)" if env_override("gradorigin") else "%+.2f,%+.2f" % (st.grad_ox, st.grad_oy)
-            return "Angle: %s  Origin: %s" % (a, o)
+            s = "(env)" if env_override("gradspread") else "%d%%" % st.grad_spread
+            return "Angle: %s  Origin: %s  Spread: %s" % (a, o, s)
         return ""
 
     def appearance_release(self, cid):
@@ -4182,6 +4186,16 @@ class App(Gtk.ApplicationWindow):
                 return
             write_word("grad-origin", "%g,%g" % (st.grad_ox, st.grad_oy))
             st.apply(); self.area.queue_draw()
+        elif cid == "spread":
+            # 106: the spread stick writes on release like the others;
+            # 100 - the dead centre - removes the word (the canonical)
+            if env_override("gradspread"):
+                return
+            if st.grad_spread == 100:
+                remove_word("grad-spread")
+            else:
+                write_word("grad-spread", "%d" % st.grad_spread)
+            st.apply(); self.area.queue_draw()
         elif cid == "orient":
             if env_override("gradorient"):
                 return
@@ -4227,9 +4241,13 @@ class App(Gtk.ApplicationWindow):
         """thumbstick: deflection from the ring's centre -> ABS_X/ABS_Y (full range at the ring edge, clamped);
         D-pad: direction from the cross's centre -> hat, 8 ways (a component counts when it is >= 40 % of the larger)"""
         kind, _, _, x, y, w, h = it
-        if kind == "panel" and it[1][0] == "gradient" and it[1][1] in ("rotate", "origin"):
-            # The Gradient pane's joysticks; both live during the drag (the
-            # preview follows the finger), written on release.
+        if kind == "panel" and it[1][0] == "gradient" and it[1][1] in ("rotate", "origin", "spread"):
+            # The Gradient pane's joysticks; all live during the drag (the
+            # preview follows the finger), written on release.  106: the
+            # outputs QUANTIZE so a value settles under the finger (the
+            # operator: 'adjust the joystick sensitivity its hard to
+            # settle on specific values') - the angle in 5-degree steps,
+            # the origin in 0.05 steps, the spread in 10s.
             if it[1][1] == "rotate":
                 # rotation: the stick vector's angle around the origin.  A
                 # dead centre keeps the current angle - a resting tap must
@@ -4240,8 +4258,25 @@ class App(Gtk.ApplicationWindow):
                 cx, cy = x + w / 2, y + h / 2
                 dx, dy = (fx - cx) / R, (fy - cy) / R
                 if math.hypot(dx, dy) > 0.25:
-                    self.st.grad_angle = math.degrees(math.atan2(-dy, dx)) % 360.0
+                    ang = math.degrees(math.atan2(-dy, dx)) % 360.0
+                    self.st.grad_angle = (round(ang / 5.0) * 5.0) % 360.0
                     self.area.queue_draw()
+                return
+            if it[1][1] == "spread":
+                # 106: the spread stick - the x axis carries it (left 50,
+                # centre 100, right 200), snapped to the 10s the stepper
+                # walked; a dead centre returns the Cornsweet tightness.
+                if env_override("gradspread"):
+                    return
+                R = min(w, h) * 0.5
+                cx, cy = x + w / 2, y + h / 2
+                dx = max(-1.0, min(1.0, (fx - cx) / R))
+                if abs(dx) < 0.1:
+                    self.st.grad_spread = 100
+                else:
+                    self.st.grad_spread = int(round((100 + dx * 100) / 10.0) * 10)
+                self.st.grad_spread = max(50, min(200, self.st.grad_spread))
+                self.area.queue_draw()
                 return
             # origin: the stick vector IS the offset (face-relative, full
             # deflection puts the gradient's centre on the face's edge); a
@@ -4253,7 +4288,8 @@ class App(Gtk.ApplicationWindow):
             dx, dy = (fx - cx) / R, (fy - cy) / R
             m = math.hypot(dx, dy)
             if m > 1: dx, dy = dx / m, dy / m
-            self.st.grad_ox, self.st.grad_oy = dx * 0.5, dy * 0.5
+            self.st.grad_ox = round(dx * 0.5 / 0.05) * 0.05
+            self.st.grad_oy = round(dy * 0.5 / 0.05) * 0.05
             self.area.queue_draw()
             return
         if kind == "pzone":                      # floating stick: origin = where the thumb landed
