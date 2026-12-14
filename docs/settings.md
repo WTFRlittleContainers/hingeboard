@@ -371,6 +371,28 @@ directions — `<`, `>`, `^`, `v` — blitted for the four arrow keys on chromo-
 other theme keeps its chevrons); the chevron ink box becomes the glyph box for the dither's
 floor.  Pinned: 11–22 silver + 14–21 shadow px inside each arrow key.
 
+**3.10l — §97: the Gradient preview anchors the raised look's faces; the face-fill knob works on
+raised themes** (2026-12-13; the operator: "chromo-raised (incomplete) shows as a blue theme in
+gradient settings preview pane. it should appear red as the theme is red. make certain the themes
+coloration is displayed correctly as it is in other preview panes.  also quake themes fill color
+does not behave like all other themes. is it store differently? it should be handled like other
+themes fills").
+- **The blue preview**: the Gradient pane's flow anchor (§93) read `c_base` for every chromo
+theme — the plain-chromo base.  The raised themes paint their resting faces in the ACCENT
+(chromo-raised's letters are red), which the Appearance pane's sample already mirrored
+correctly; the Gradient pane now anchors `c_accent`/`c_accent_dim` when `st.raised` —
+chromo-raised reads **red** (9,780 red-family px in the preview; the residual blue is the
+mode-key edge, the real raised look's own), chromo-quake the QUAKE rose (10,141 px, 0 blue).
+- **The quake fill**: NOT stored differently — same word, same routing, same store.  The bug was
+the paint: the board's `raised_chromo`/`raised` branches assigned the letter/mode-key faces
+unconditionally, so the §90 face-fill knob was inert on every raised theme
+(chromo-raised, chromo-vibrant-raised, chromo-quake).  The branches now gate on `st.filled`:
+the Face toggle's **off** drops the resting faces to the outline look (quake's rose faces
+8,773 → 229 px — the pressed faces keep their fill as press feedback — while the slab-brown
+edges stay), and the Appearance pane's sample mirrors it.  At the canonical state the board
+renders byte-identical — chromo-quake's hash `c689d5301fffe3bd` is unchanged, and the 16
+originals compare clean.
+
 **3.10i — §93: the Gradient preview carries the Colors menu's changes** (2026-12-12; the
 operator: "gradient settings preview pane should display the changes active from the color
 settings menu. noise and erosion should be omitted from this preview (as it currently is)").

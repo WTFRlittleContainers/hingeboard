@@ -1977,7 +1977,11 @@ class App(Gtk.ApplicationWindow):
             if st.chromo and kind != "pad":
                 edge = st.c_base_dim if dim else st.c_base
                 if on: edge = st.c_accent
-                if raised_chromo:
+                if raised_chromo and st.filled:
+                    # 97: the raised look's face fills obey the face-fill
+                    # knob like every other theme's - off means outline
+                    # (the pressed faces still paint: that is the press
+                    # feedback, not the fill)
                     if mode_key:                   # popped out when inactive; depressed in the letter-pressed look while active
                         fill = st.c_base if (on or down) else st.c_accent
                         edge = st.c_base
@@ -1985,7 +1989,7 @@ class App(Gtk.ApplicationWindow):
                         fill = st.c_accent_dim if not down else st.c_base_dim
                     else:                          # letters stay vibrant
                         fill = st.c_accent if not down else st.c_base
-                elif raised:
+                elif raised and st.filled:
                     fill = st.c_accent if not down else (st.c_base_dim if dim else st.c_base)
                 elif down:
                     fill = st.c_accent
@@ -2526,7 +2530,14 @@ class App(Gtk.ApplicationWindow):
             # shows the gradient and what it affects - confirmed
             # "as it currently is").
             if st.chromo:
-                fill = st.c_base_dim if dim else st.c_base
+                if st.raised:
+                    # 97: the raised look paints the ACCENT faces (letters
+                    # vibrant, non-letters dim) - chromo-raised is a RED
+                    # theme and its gradient preview must read red, as the
+                    # Appearance pane's sample already does
+                    fill = st.c_accent_dim if dim else st.c_accent
+                else:
+                    fill = st.c_base_dim if dim else st.c_base
             else:
                 fill = st.rgb
             edge = (st.c_base_dim if dim else st.c_base) if st.chromo else \
@@ -2601,14 +2612,17 @@ class App(Gtk.ApplicationWindow):
                 (0.62, 0.63, 0.66) if dim else (0.92, 0.93, 0.95)
             if st.chromo:
                 edge = st.c_base_dim if dim else st.c_base
-                if raised_chromo:
+                if raised_chromo and st.filled:
+                    # 97: the sample mirrors the board - the raised fills
+                    # obey the face-fill knob, off = outline, the pressed
+                    # cell keeps its face
                     if mode_key:            # popped out when inactive: vibrant red, blue edge
                         fill = st.c_base if down else st.c_accent
                     elif dim:               # other non-letters: lower-value red face
                         fill = st.c_base_dim if down else st.c_accent_dim
                     else:                   # letters stay vibrant
                         fill = st.c_base if down else st.c_accent
-                elif raised:
+                elif raised and st.filled:
                     fill = st.c_base if down else st.c_accent
                 elif down:
                     fill = st.c_accent

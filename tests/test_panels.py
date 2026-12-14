@@ -1002,6 +1002,54 @@ class AppearancePaneTests(unittest.TestCase):
                 self.ns["remove_word"](k)
             st.apply()
 
+    def test_face_fill_toggles_the_raised_look_too(self):
+        """\u00a797: the face-fill knob works on the RAISED themes like every
+        other theme - off means the outline look (the resting faces drop,
+        the edges stay, the pressed faces keep their fill as press
+        feedback), canonical restores the filled look.  chromo-quake is
+        the reported theme; the raised paint branches simply ignored
+        st.filled before."""
+        import cairo
+        st = self.app.st
+        self.ns["write_word"]("glow", "chromo-quake")
+        st.apply()
+        rose_fam = lambda r, g, b: r > 140 and r > g + 20 and r > b + 20 and g < 200 and b < 200
+        old_rot, self.ns["ROT"] = self.ns["ROT"], 0
+        old_size = (self.app.area.w, self.app.area.h)
+        old_mode = (self.app.mode, self.app.pack_id, self.app.lrt)
+        self.app.mode, self.app.pack_id, self.app.lrt = "keys", None, None
+        self.app.area.w, self.app.area.h = 654, 245
+        try:
+            def render():
+                surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 654, 245)
+                self.app.draw(self.app.area, cairo.Context(surf), 654, 245)
+                return bytes(surf.get_data())
+
+            def count(data, pred):
+                return sum(1 for j in range(0, len(data), 4)
+                           if pred(data[j + 2], data[j + 1], data[j]))
+
+            filled = render()
+            self.ns["write_word"]("face-fill", "off")
+            st.apply()
+            self.assertFalse(st.filled)
+            outline = render()
+            nf, no = count(filled, rose_fam), count(outline, rose_fam)
+            self.assertLess(no, nf * 0.2, "the resting faces drop (the outline look)")
+            slab = count(outline, lambda r, g, b: abs(r - 47) <= 8 and abs(g - 35) <= 8 and abs(b - 19) <= 8)
+            self.assertGreater(slab, 300, "the outline edges stay")
+            self.ns["remove_word"]("face-fill")
+            st.apply()
+            self.assertTrue(st.filled)
+            self.assertEqual(count(render(), rose_fam), nf, "canonical restores verbatim")
+        finally:
+            self.ns["remove_word"]("face-fill")
+            self.ns["write_word"]("glow", "chromo")
+            st.apply()
+            self.ns["ROT"] = old_rot
+            self.app.area.w, self.app.area.h = old_size
+            self.app.mode, self.app.pack_id, self.app.lrt = old_mode
+
     def test_saved_mode_targets_only_the_theme_being_adjusted(self):
         """§89 (1a): a saved-mode change targets ONLY the theme being
         adjusted - the dirty edit stays on that theme and the
@@ -1321,6 +1369,51 @@ class GradientPaneTests(unittest.TestCase):
             with open(os.path.join(self.cfg, "mode"), "w") as f:
                 f.write("live\n")
             st.apply()
+
+    def test_the_preview_mirrors_the_raised_faces(self):
+        """\u00a797: the Gradient pane's preview anchors the RAISED look's own
+        face colours - chromo-raised is a red theme and must read red
+        (the letters' vibrant accent), chromo-quake the QUAKE rose, not
+        the plain-chromo blue the preview anchored before."""
+        import cairo
+        st = self.app.st
+        old_rot, self.ns["ROT"] = self.ns["ROT"], 0
+        old_size = (self.app.area.w, self.app.area.h)
+        self.app.area.w, self.app.area.h = 654, 245
+        try:
+            def render():
+                surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 654, 245)
+                self.app.draw(self.app.area, cairo.Context(surf), 654, 245)
+                return bytes(surf.get_data())
+
+            def count(data, pred):
+                return sum(1 for j in range(0, len(data), 4)
+                           if pred(data[j + 2], data[j + 1], data[j]))
+
+            red = lambda r, g, b: r > 190 and g < 80 and b < 80
+            blue = lambda r, g, b: b > 190 and r < 90 and g < 90
+            rose_fam = lambda r, g, b: r > 140 and r > g + 20 and r > b + 20 and g < 200 and b < 200
+            self.ns["write_word"]("glow", "chromo-raised")
+            st.apply()
+            self.app.open_panel("gradient")
+            d = render()
+            self.app.close_panel()
+            self.assertGreater(count(d, red), 4000, "chromo-raised reads red here")
+            self.assertLess(count(d, blue), count(d, red) / 4.0,
+                            "not the plain-chromo blue anchor")
+            self.ns["write_word"]("glow", "chromo-quake")
+            st.apply()
+            self.app.open_panel("gradient")
+            d = render()
+            self.app.close_panel()
+            self.assertGreater(count(d, rose_fam), 4000, "chromo-quake reads the rose")
+            self.assertLess(count(d, blue), 200)
+        finally:
+            self.app.close_panel()
+            self.ns["write_word"]("glow", "chromo")
+            st.apply()
+            self.ns["ROT"] = old_rot
+            self.app.area.w, self.app.area.h = old_size
 
     def test_the_preview_carries_the_palette_and_omits_the_dither(self):
         """\u00a793: the Gradient pane's preview displays the Colors menu's
