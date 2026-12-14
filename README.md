@@ -192,7 +192,10 @@ Environment variables for `hingeboard` (defaults are the Surface Duo's):
 | `HINGEBOARD_GRAD_ORIGIN` | `0,0` | the origin joystick's offset of the gradient's centre, face-relative `x,y` fractions clamped to ±0.5 |
 | `HINGEBOARD_GRAD_BLEND` | `normal` | how the gradient composites over the flat base fill: `normal` (replaces), `multiply`, `overlay`, `screen`, `hue`, `hsl` (the HSL luminosity transfer), `hardmix`, `pinlight` (the last two per-pixel — cairo has no operator for them) |
 | `HINGEBOARD_GRAD_FLIP` | off | mirror every gradient unit: the ramp's polarity reverses ("dark to light" ↔ "light to dark"); not a blend mode |
-| `HINGEBOARD_GRAD_INVERT` | off | invert the gradient's own colours: every stop becomes its per-channel complement (the blue tide turns amber/yellow); the base fill and blend modes untouched — not a blend mode |
+| `HINGEBOARD_GRAD_INVERT` | off | §98: complement the gradient's OWN features — the light plateau and the trough — rising back onto the untouched base (the fill never flips); not a blend mode |
+| `HINGEBOARD_GRAD_ADV` | off | §99: `on` exposes the Gradient pane's Advanced block (Alpha, Trough, Hue/Sat/Val steppers) |
+| `HINGEBOARD_GRAD_ALPHA` | 100 | §99, Advanced: the whole gradient layer's transparency, 5–100% step 10 — a partial-alpha normal-mode flow reads as a tint over the base |
+| `HINGEBOARD_GRAD_TROUGH` | 100 | §99, Advanced: the dip's depth, 0–100% step 10 — 100 the canonical 0.55 trough, 0 no dip at all |
 | `HINGEBOARD_GLOW_POWER` | 1.0 | the pressed-key backlight's intensity, a multiplier on the glow presets' alphas: 0 (or `off`) kills the bleed entirely, 2.0 doubles it; the Appearance pane's Glow stepper |
 | `HINGEBOARD_GLOW_SIZE` | 1.0 | the pressed-key backlight's reach, a multiplier on the glow presets' spans: 0.5 hugs the key, 2.5 washes the neighbourhood; the Appearance pane's Size stepper |
 | `HINGEBOARD_GRAD_ORIENT` | `tide*` | the gradient's orientation and its switch: `tide` (chromo-tide's own), `horizontal`, `vertical` — or `off`, the gradient disabled for that theme (every theme can now switch gradients on and off; a theme that never had the flow starts `off`, rendering exactly as before); the Gradient pane's Orient cycle: tide → horizontal → vertical → off |
@@ -253,9 +256,17 @@ gradient's lightness painted in the theme's own colour**, hardmix posterizes (ov
 collapse to pure blue), pinlight clamps on the base's side (`min(src, 2·base)`). hardmix and pinlight
 have no cairo operator — they run per-pixel on a scratch pair. Beside Blend, **Flip** mirrors every
 unit (the ramp's polarity reverses, Kitaoka's "dark to light" ↔ "light to dark"; `grad-flip`) and
-**Invert** complements the gradient's own colours (every stop flipped per channel — the blue tide
-turns amber/yellow, the base fill untouched; `grad-invert`) — polarity and colour toggles, not blend
-modes. Revert cancels all six. The pane's preview is the engine's own: a letter, a dim key, a mode
+**Invert** complements the gradient's OWN features — the light plateau and the trough — rising
+smoothly back onto the **untouched base** (the dark plateau IS the fill; `grad-invert`) — polarity
+and colour toggles, not blend modes. Beside them sits **Adv** (§99): a tap exposes the pane's
+**Advanced block** (the `grad-adv` word persists the reveal) — the joystick row steps aside and
+two dense rows appear: **Alpha** (`grad-alpha`, 5–100%) — the whole gradient layer's transparency,
+so a normal-mode flow reads as a tint instead of the stark complement — and **Trough**
+(`grad-trough`, 0–100%) — the dip's depth scaled toward the base, 0 = no dip at all; then
+**Hue/Sat/Val** steppers writing the very words the Colors pane owns (§92's HSV, one store, two
+panes). One more tap hides the block and the stick returns; the absent words are the canonical
+look, byte-for-byte. Revert cancels the pane's edits including these. The pane's preview is the
+engine's own: a letter, a dim key, a mode
 key and a wide (space-like) face, each rendered exactly as the board renders it — every element the
 gradient affects, and nothing it does not (no pressed cell, no dither). The Appearance pane's preview,
 in turn, renders the full theme *including* both dither layers — Noise and Erosion live through the

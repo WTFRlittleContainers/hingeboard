@@ -410,6 +410,30 @@ gradient itself flips (16,196 px change); chromo-tide keeps its blue base (6,982
 sheen complemented (20,841 px).  Invert OFF is untouched — the board renders byte-identical
 (chromo-quake's hash unchanged, the 16 originals clean).
 
+**3.10n — §99: the Gradient pane's Advanced block** (2026-12-13; the operator: "give me a advanced
+mode in gradient settings to address these concerns. this advanced user control will be hidden in
+the gradient menu until the user taps to expose. alpha transparency / transparency of the
+gradients 'parts'. maybe hsv here too. if this will add performance overhead focus on the most
+important components to allow user to adjust to taste").
+An **Adv** toggle joins the pane's toggle row (orient/blend/flip/invert/adv); a tap writes the
+`grad-adv` word and the block appears — the joystick row steps aside so the two dense rows fit
+WITHOUT any row-shrink (the freed stick row pays for the space; every row keeps its exact height,
+both orientations, the layout checker clean at the 30px tap floor):
+- **Alpha** (`grad-alpha`, 5–100% step 10, default 100) — the whole gradient layer's transparency:
+`paint_flow` ends in `paint_with_alpha` below 100, so a normal-mode flow reads as a tint over the
+base instead of the stark complement, and the blend modes soften the same way.  Zero per-pixel
+cost.
+- **Trough** (`grad-trough`, 0–100% step 10, default 100) — the dip's depth scaled toward the base
+(0.55 + 0.45·(1−k)): 100 rebuilds `wave_flow_stops`' own table verbatim, 0 is no dip at all — a
+smooth light-to-base ramp, and the inverted mode's bright complement band goes with it.  The
+rebuild shares the §98 invert block's light/trough computation, so the two knobs compose.
+- **Hue/Sat/Val** steppers — the very ids and words the Colors pane owns (`hue`/`sat`/`val`), one
+store, two panes; the Gradient pane's Revert now also carries them.
+Both knobs join MODE_KNOBS/CONTROL_KNOBS and the stepper value-label dirty map, so the §96/§88
+saved-mode orange semantics cover them; envs `HINGEBOARD_GRAD_ADV/_ALPHA/_TROUGH` badge and block.
+The absent words render the canonical flow byte-for-byte — the 16 originals compare clean and
+chromo-quake's hash is unchanged.
+
 **3.10i — §93: the Gradient preview carries the Colors menu's changes** (2026-12-12; the
 operator: "gradient settings preview pane should display the changes active from the color
 settings menu. noise and erosion should be omitted from this preview (as it currently is)").

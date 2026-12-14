@@ -1486,7 +1486,7 @@ class GradientPaneTests(unittest.TestCase):
         got = self.app.panel_items(654.0, 245.0)
         ids = [it[1][1] for it in got]
         self.assertEqual(ids, ["pin", "title", "back", "revert", "done", "theme", "orient",
-                               "blend", "flip", "invert", "rotate",
+                               "blend", "flip", "invert", "adv", "rotate",
                                "origin", "readout"])
         self.assertLess(got[4][4], got[5][4])          # the preview row is above the knobs
         for cid in ("rotate", "origin"):
@@ -1637,6 +1637,120 @@ class GradientPaneTests(unittest.TestCase):
             self.app.caps = old_caps
             self.app.touch = old_touch
             self.app.close_panel()
+
+    def test_the_advanced_block_hides_until_tapped(self):
+        """\u00a799: the Gradient pane's Advanced block is hidden until the
+        user taps to expose it - the adv toggle writes the grad-adv word,
+        the block (Alpha, Trough, Hue/Sat/Val) appears in place of the
+        joystick row, and one more tap hides it again.  The hsv steppers
+        write the very words the Colors pane owns."""
+        st = self.app.st
+        self.app.open_panel("gradient")
+        ids = [it[1][1] for it in self.app.items()]
+        self.assertNotIn("alpha-", ids, "hidden by default")
+        self.assertIn("rotate", ids)
+        self.release("adv")
+        ids = [it[1][1] for it in self.app.items()]
+        for want in ("alpha-", "alpha+", "trough-", "hue-", "sat-", "val+"):
+            self.assertIn(want, ids, "the block is exposed")
+        self.assertNotIn("rotate", ids, "the stick steps aside while exposed")
+        self.assertEqual(self.word("grad-adv"), "on")
+        self.release("hue+")                       # the same store the Colors pane owns
+        self.assertEqual(self.word("hue"), "15")
+        self.release("adv")
+        ids = [it[1][1] for it in self.app.items()]
+        self.assertNotIn("alpha-", ids, "hidden again")
+        self.assertIn("rotate", ids, "the stick returns")
+        self.assertIsNone(self.word("grad-adv"))
+        self.app.close_panel()
+        self.ns["remove_word"]("hue")
+        self.app.st.apply()
+
+    def test_alpha_and_trough_tune_the_flow(self):
+        """\u00a799: the Advanced knobs reach the engine - Trough 0 lifts the
+        dip (the face's band brightens), Alpha 50 thins the whole gradient
+        layer (the face darkens toward what is under it), and the absent
+        words render byte-identically to the canonical flow."""
+        import cairo
+        st = self.app.st
+        old_rot, self.ns["ROT"] = self.ns["ROT"], 0
+        old_size = (self.app.area.w, self.app.area.h)
+        self.app.area.w, self.app.area.h = 654, 245
+        old_mode = (self.app.mode, self.app.pack_id, self.app.lrt)
+        self.app.mode, self.app.pack_id, self.app.lrt = "keys", None, None
+        old_latched, self.app.latched = self.app.latched, set()
+        old_caps, self.app.caps = self.app.caps, False
+        old_touch, self.app.touch = self.app.touch, {}
+        try:
+            st.style, st.chromo, st.filled, st.raised = "chromo-tide", True, True, False
+            st.wave, st.flow_on, st.noise, st.erosion = "flow", True, 0, 0
+            st.glow_noise, st.font_mask, st.fill_mask = False, None, None
+            st.rgb, st.red_labels, st.bar_theme = (0.0, 0.06, 1.0), True, True
+            st.grad_orient, st.grad_angle = "tide", 0.0
+
+            def render():
+                surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 654, 245)
+                self.app.draw(self.app.area, cairo.Context(surf), 654, 245)
+                return bytes(surf.get_data())
+
+            def qlum(d):
+                qk = next(it for it in self.app.items()
+                          if it[0] == "key" and it[2] == "q")
+                x, y, iw, ih = [int(v) for v in qk[3:7]]
+                stride = 654 * 4
+                n = t = 0
+                for yy in range(y, y + ih):
+                    for xx in range(x, x + iw):
+                        j = yy * stride + xx * 4
+                        t += d[j + 2] + d[j + 1] + d[j]
+                        n += 1
+                return t / n
+
+            base = render()
+            self.ns["write_word"]("grad-trough", "0")
+            st.apply()
+            st.style, st.chromo, st.filled, st.raised = "chromo-tide", True, True, False
+            st.wave, st.flow_on, st.noise, st.erosion = "flow", True, 0, 0
+            st.glow_noise, st.font_mask, st.fill_mask = False, None, None
+            st.rgb, st.red_labels, st.bar_theme = (0.0, 0.06, 1.0), True, True
+            st.grad_orient, st.grad_angle = "tide", 0.0
+            self.assertGreater(qlum(render()), qlum(base),
+                               "Trough 0 lifts the dip: the band brightens")
+            self.ns["remove_word"]("grad-trough")
+            st.apply()
+            st.style, st.chromo, st.filled, st.raised = "chromo-tide", True, True, False
+            st.wave, st.flow_on, st.noise, st.erosion = "flow", True, 0, 0
+            st.glow_noise, st.font_mask, st.fill_mask = False, None, None
+            st.rgb, st.red_labels, st.bar_theme = (0.0, 0.06, 1.0), True, True
+            st.grad_orient, st.grad_angle = "tide", 0.0
+            self.assertEqual(render(), base, "the canonical restores verbatim")
+            self.ns["write_word"]("grad-alpha", "50")
+            st.apply()
+            st.style, st.chromo, st.filled, st.raised = "chromo-tide", True, True, False
+            st.wave, st.flow_on, st.noise, st.erosion = "flow", True, 0, 0
+            st.glow_noise, st.font_mask, st.fill_mask = False, None, None
+            st.rgb, st.red_labels, st.bar_theme = (0.0, 0.06, 1.0), True, True
+            st.grad_orient, st.grad_angle = "tide", 0.0
+            self.assertLess(qlum(render()), qlum(base),
+                            "Alpha 50 thins the gradient layer")
+            self.ns["remove_word"]("grad-alpha")
+            st.apply()
+            st.style, st.chromo, st.filled, st.raised = "chromo-tide", True, True, False
+            st.wave, st.flow_on, st.noise, st.erosion = "flow", True, 0, 0
+            st.glow_noise, st.font_mask, st.fill_mask = False, None, None
+            st.rgb, st.red_labels, st.bar_theme = (0.0, 0.06, 1.0), True, True
+            st.grad_orient, st.grad_angle = "tide", 0.0
+            self.assertEqual(render(), base, "absent words are the canonical")
+        finally:
+            self.ns["remove_word"]("grad-trough")
+            self.ns["remove_word"]("grad-alpha")
+            st.apply()
+            self.ns["ROT"] = old_rot
+            self.app.area.w, self.app.area.h = old_size
+            self.app.mode, self.app.pack_id, self.app.lrt = old_mode
+            self.app.latched = old_latched
+            self.app.caps = old_caps
+            self.app.touch = old_touch
 
     def test_gradient_preview_shows_every_affected_element(self):
         """The pane's preview renders the flow on every element kind the
