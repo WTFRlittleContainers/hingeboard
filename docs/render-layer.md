@@ -188,6 +188,13 @@ Argon verifies against the pinned byte hashes (canonical) and the probe's
 pixel pins (non-default states); the original draw code path lines above are
 the ground truth for any divergence.
 
+**FINAL ROLLING ENTRY (R5, 2026-12-14):** rows 1, 2, 4-8, 10-19 verified by
+the final pass over `2026-12-14-r5-final-*.png` (eight sheets; the R2
+extraction ground truths composited in); rows 3 and 9 by dispatch-1 (R4's
+sheets).  All verdicts pending at dispatch.  Cross-round byte proof:
+`r5-final-flows-new` == `r5-final-flows-prior` (sha256 `99fb6c01…`) — the
+flow states render to identical bytes from R2's extraction through R4.
+
 ## 7. Byte-identity architecture findings
 
 These decide the whole optimization strategy — recorded so no later round
@@ -286,3 +293,19 @@ rediscovers them the hard way:
 - **R5 — the final Argon vision pass** over the finished artifact + full
   §5 checklist — under the rolling protocol this is the LAST rolling entry,
   not a separate big-bang.
+  LANDED 2026-12-14 as the final rolling entry (no code motion — the round
+  is the verification itself; the board already runs HEAD).  §5
+  mechanically confirmed at the finished state `aaa89a6`: BYTE-RENDER OK
+  15/15 PINNED · 62 OK ×3 · STYLE PROBE OK 12/12 damage parity · SMOKE OK.
+  Eight evidence sheets cover every manifest cluster not yet
+  vision-verified (rows 1, 2, 4-8, 10-19): faces across the glow presets,
+  the radial glow + wave bands, the three flow orientations, the
+  label/halo/caps/latched states + the quake console, the dither noise /
+  erosion / mask matrix, pad + bar chrome, and the Appearance pane with
+  both sample previews — with the R2 extraction ground truths composited
+  into the same sheets where they exist.  An independent cross-round byte
+  proof fell out of the sheet build: `r5-final-flows-new` (rendered on the
+  R4 tree) is sha256-IDENTICAL to `r5-final-flows-prior` (the R2
+  post-extraction renders) — `99fb6c01…` — the store and the caches changed
+  not one byte across R2→R3→R4.  The final Argon dispatch went out over
+  all eight sheets; verdicts pending (rows 3 and 9 with dispatch-1).
