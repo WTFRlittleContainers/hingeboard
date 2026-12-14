@@ -276,6 +276,25 @@ def paint_grad(cr, x, y, w, h, base, phase, ox, oy, st):
         cr.set_operator(cairo.OPERATOR_OVER)
 
 
+_MANUAL_SCRATCH = {}          # R4: (ws, hs) -> (dsts, srcs).  Both members are FULLY
+_MANUAL_SCRATCH_MAX = 4       # overwritten every call (the base fill covers dsts; the
+                              # flow's own rim/paint covers srcs), so reuse is byte-safe;
+                              # a board carries 2-4 distinct face sizes, so a frame's
+                              # manual-mode allocations go from 2/face to 0 steady-state
+
+
+def _manual_scratch(ws, hs):
+    key = (ws, hs)
+    pair = _MANUAL_SCRATCH.get(key)
+    if pair is None:
+        pair = (cairo.ImageSurface(cairo.FORMAT_ARGB32, ws, hs),
+                cairo.ImageSurface(cairo.FORMAT_ARGB32, ws, hs))
+        _MANUAL_SCRATCH[key] = pair
+        while len(_MANUAL_SCRATCH) > _MANUAL_SCRATCH_MAX:
+            _MANUAL_SCRATCH.pop(next(iter(_MANUAL_SCRATCH)))
+    return pair
+
+
 def paint_flow_manual(cr, x, y, w, h, base, phase, ox, oy, mode, st):
     """hardmix/pinlight - the blend modes cairo ships no operator for
     (request 2026-12-10).  The base (dst) and the flow (src) render to
@@ -287,11 +306,10 @@ def paint_flow_manual(cr, x, y, w, h, base, phase, ox, oy, mode, st):
     side: dst < 0.5 multiplies (min(src, 2*dst)), else screens
     (max(src, 2*dst - 1))."""
     ws, hs = max(2, int(w)), max(2, int(h))
-    dsts = cairo.ImageSurface(cairo.FORMAT_ARGB32, ws, hs)
+    dsts, srcs = _manual_scratch(ws, hs)
     dc = cairo.Context(dsts)
     dc.set_source_rgb(*base)
     dc.paint()
-    srcs = cairo.ImageSurface(cairo.FORMAT_ARGB32, ws, hs)
     paint_flow(cairo.Context(srcs), 0, 0, ws, hs, base, phase, ox, oy, st.grad_invert, st)
     dsts.flush()
     srcs.flush()

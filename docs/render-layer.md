@@ -117,8 +117,8 @@ a drag on tide repaints ~10 ms per event, contour ~19 ms.
 | Localized knob-change repaint (P2/P3/P4 classes) | ≤ 2 ms CPU | knobs are pane-mediated: a pane interaction repaints the pane (cheap full-area), the board change lands at close_panel as one full raster — the localized class that physically exists is touch (below); an external word-watcher, if ever wanted, would use the same `_state_region` machinery |
 | Touch drag repaint (press-state region only) | ≤ 3 ms at tide (R1: 10.31) | **R3, measured 2026-12-14 (654×245, mean 30): tide press patch 3.16 · contour 4.55 · quake 2.37 · same-cell motion 0.09 (pure blit) · cross-cell ≈ 2.3/event** |
 | Full-board repaint (theme swap) | unchanged (4–19 ms — irreducible raster) | R3 full = R1 full + ≤ 0.2 ms (the store clear + blit) |
-| Surface allocations per steady frame | 0 (today: 0 canonical; 1 group/press on grain-glow drags; 2/face on hardmix) | R4 scratch reuse |
-| Pattern cache ceiling | ≤ 1 MB, ≤ 8 entries LRU (today unbounded: `_KEY_NOISE` never evicts, 64 KB per distinct float scale) | R4 |
+| Surface allocations per steady frame | 0 (today: 0 canonical; 1 group/press on grain-glow drags; 2/face on hardmix) | **R4: 0 everywhere** - manual-blend scratch (4 sizes, full-overwrite reuse), glow bands cached per pressed position (the 18 fills render once, a press blits), measured: hardmix full 37.9→35.5, quake press 2.37→2.11 |
+| Pattern cache ceiling | ≤ 1 MB, ≤ 8 entries LRU (today unbounded: `_KEY_NOISE` never evicts, 64 KB per distinct float scale) | **R4: hit** - `_KEY_NOISE` 8-entry LRU (512 KB, deterministic regeneration); band cache 6-entry position-keyed LRU (≤ ~1 MB) |
 | Frame-store memory | the R3 store ≈ one board image (0.64 MB at the probe geometry; live = allocation × device scale) | landed with R3; the scale mirrors the target exactly |
 | `Style.apply()` per knob change | ≤ 1.2 ms (measured 0.7–1.2; not a bottleneck) | no change |
 
@@ -166,13 +166,13 @@ Battery state at cut: 62 OK ×3 · STYLE PROBE OK · BYTE-RENDER OK (§111).
 |---|---|---|---|---|---|
 | 1 | Backdrop (flat/composite) | P0 | opacity, composite | all | draw 2063–2079 + PINNED |
 | 2 | Glow radial | P1 | glow-power/-size, palette HSV | non-grain themes | draw_glow 3227 |
-| 3 | Glow bands (grain) | P1 | + glow_noise presets | chromo family | draw_glow_bands 3255 |
+| 3 | Glow bands (grain) | P1 | + glow_noise presets | chromo family | draw_glow_bands 3255 — **R4 restructured: the 18-band stack renders once per pressed position into a phase-exact cached surface (`glow._BAND_CACHE`), a press blits it through the noise mask; sheets `2026-12-14-r4-bands-*.png`, Argon verdict PENDING** |
 | 4 | Faces: outline/filled/raised/quake | P2 | glow, face-fill, hue/sat/val | all | draw 2159–2292 + PINNED |
 | 5 | Wave bands (Type IV steps) | P2 | glow=chromo-wave | chromo-wave | paint_wave 2985 |
 | 6 | Flow linear (Cornsweet unit) | P2/P3 | all grad-* | tide, key, red | paint_flow 2993–3169 |
 | 7 | Concentric rings | P2/P3 | grad-orient=concentric + grad-* | any (knob state) | paint_flow 3007–3114 |
 | 8 | Contour rings | P2/P3 | grad-orient=contour + grad-* | any (knob state) | paint_flow 3115–3160 (§107's PASS state) |
-| 9 | Blend compositing (incl. manual) | P2 | grad-blend | any | paint_grad 3171 + paint_flow_manual 3189 |
+| 9 | Blend compositing (incl. manual) | P2 | grad-blend | any | paint_grad 3171 + paint_flow_manual 3189 — **R4 restructured: the manual scratch pair is a (ws,hs)-keyed full-overwrite cache (`flow._MANUAL_SCRATCH`, ≤ 4); hardmix full 37.9→35.5 ms, 0 steady-state allocations; sheets `2026-12-14-r4-hardmix/pinlight-*.png`, Argon verdict PENDING** |
 | 10 | Labels + halo | P4 | glow (red_labels/ice), caps/latched | all | draw 2298–2391 |
 | 11 | Quake console labels | P4 | chromo-quake | chromo-quake | draw_quake_label 2037, sheet 191 |
 | 12 | Dither noise | P5 | noise, masks | chromo family + knob | dither_paint 2392 + key_noise_pattern 840 |
@@ -266,6 +266,23 @@ rediscovers them the hard way:
   semantic drift at states the sampled pins do not reach.
 - **R4 — allocations/ceiling:** manual-blend scratch reuse, glow-band group
   reuse, `_KEY_NOISE` LRU ceiling; budget re-measured against §4.2.
+  LANDED 2026-12-14.  Three caches, all byte-safe by construction and pinned
+  by the R3 damage-parity battery (the quake/erosion cases exercise the band
+  cache through the patch path, hardmix the scratch pair): (1)
+  `flow._MANUAL_SCRATCH` - (ws, hs)-keyed, ≤ 4 entries, both members fully
+  overwritten per call (base fill + the flow's own full-coverage rim), so a
+  hardmix frame's ~120 ImageSurface allocations went to 0 steady-state;
+  (2) `glow._BAND_CACHE` - keyed on the ABSOLUTE pressed position (a
+  fractional translate would shift the AA phase; the position in the key
+  makes the cached raster carry the live phase exactly), ≤ 6 entries, the
+  18-band stack renders once and a press blits one surface through the
+  noise mask; (3) `patterns._KEY_NOISE` LRU ceiling 8 (plain-dict pop+
+  reinsert; regeneration is deterministic - evicted entries rebuild
+  byte-identically).  Measured: quake press patch 2.37 → 2.11 ms, hardmix
+  full 37.9 → 35.5 ms, hardmix press patch 7.86 ms, pinlight 42.4
+  unchanged.  The FIRST rolling Argon dispatch rode this round: the
+  glow-band and manual-blend manifest entries updated below, evidence
+  sheets rendered to the vault assets, verdict pending.
 - **R5 — the final Argon vision pass** over the finished artifact + full
   §5 checklist — under the rolling protocol this is the LAST rolling entry,
   not a separate big-bang.
