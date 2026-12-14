@@ -713,6 +713,20 @@ class AppearancePaneTests(unittest.TestCase):
             # (123,123,123) with the baked (31,31,31) drop shadow
             self.assertGreater(near(data, (123, 123, 123), 10), 300,
                                "the console font's silver strokes must paint the labels")
+            # 96: the ARROWS render in the font too (< > ^ v), not chevrons
+            K = self.ns["K"]
+            surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 654, 245)
+            self.app.draw(self.app.area, cairo.Context(surf), 654, 245)
+            data, stride = bytes(surf.get_data()), surf.get_stride()
+            for it in self.app.items():
+                if it[0] == "key" and it[1] in (K.KEY_LEFT, K.KEY_UP, K.KEY_DOWN, K.KEY_RIGHT):
+                    ax, ay, aw, ah = [int(v) for v in it[3:7]]
+                    found = sum(1 for yy in range(ay, ay + ah) for xx in range(ax, ax + aw)
+                                if abs(data[yy * stride + xx * 4 + 2] - 123) <= 10
+                                and abs(data[yy * stride + xx * 4 + 1] - 123) <= 10
+                                and abs(data[yy * stride + xx * 4] - 123) <= 10)
+                    self.assertGreater(found, 4,
+                                       "the arrow keys must carry the font's glyphs")
             self.assertGreater(near(data, (31, 31, 31), 5), 300,
                                "the glyphs' baked shadow must ride along")
             # only this theme: chromo-raised carries none of the glyphs'
@@ -1254,6 +1268,59 @@ class GradientPaneTests(unittest.TestCase):
 
     def release(self, cid):
         self.app.release(("panel", ("gradient", cid), "", 0, 0, 10, 10))
+
+    def test_saved_mode_dirty_means_differs_from_the_store(self):
+        """\u00a796: in saved mode a knob is dirty only while it DIFFERS from
+        the written store - an edit stepped back to the stored value leaves
+        the buffer (the operator: 'when the default value for the theme is
+        returned to (The one in the written file) it still displays orange
+        it should not'), a removal against a stored word is a pending
+        change, and only the genuinely changed knobs light - no group
+        firing across noise/erosion/gradient."""
+        import os
+        st = self.app.st
+        DIRTY = self.ns["DIRTY"]
+        saved = os.path.join(self.cfg, "saved", "chromo-quake")
+        os.makedirs(saved, exist_ok=True)
+        with open(os.path.join(saved, "noise"), "w") as f:
+            f.write("0.5\n")
+        with open(os.path.join(saved, "erosion"), "w") as f:
+            f.write("1\n")
+        with open(os.path.join(self.cfg, "glow"), "w") as f:
+            f.write("chromo-quake\n")
+        with open(os.path.join(self.cfg, "mode"), "w") as f:
+            f.write("saved\n")
+        st.apply()
+        self.assertEqual(self.ns["glow_choice"](), "chromo-quake")
+        try:
+            # one edit: only that knob is dirty
+            self.ns["write_word"]("noise", "0.9")
+            self.assertEqual(DIRTY.get("chromo-quake"), {"noise": "0.9"})
+            # back at the written store: not dirty
+            self.ns["write_word"]("noise", "0.5")
+            self.assertFalse(DIRTY.get("chromo-quake"),
+                             "a value returned to the store is not a change")
+            # a removal against a stored word is a pending change
+            self.ns["remove_word"]("erosion")
+            self.assertEqual(DIRTY.get("chromo-quake"), {"erosion": ""})
+            # a removal with no stored word is canonical
+            self.ns["remove_word"]("sat")
+            self.assertEqual(DIRTY.get("chromo-quake"), {"erosion": ""})
+            # the save gesture writes the removal itself
+            app = self.app
+            app.last_hold = 0.0; self.release("pin")
+            app.last_hold = 0.0; self.release("pin")
+            app.last_hold = 1.0; self.release("pin")
+            self.assertFalse(os.path.exists(os.path.join(saved, "erosion")),
+                             "the save must write the removal")
+            self.assertNotIn("chromo-quake", DIRTY)
+        finally:
+            self.app.close_panel()
+            self.ns["remove_word"]("noise")
+            DIRTY.clear()
+            with open(os.path.join(self.cfg, "mode"), "w") as f:
+                f.write("live\n")
+            st.apply()
 
     def test_the_preview_carries_the_palette_and_omits_the_dither(self):
         """\u00a793: the Gradient pane's preview displays the Colors menu's

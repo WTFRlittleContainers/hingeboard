@@ -970,6 +970,17 @@ def saved_word_path(name, theme=None):
                                            theme or glow_choice(), name))
 
 
+def saved_store_word(name, theme=None):
+    """96: the theme's saved-store word, IGNORING the dirty buffer - the
+    written 'default' a saved-mode edit is measured against.  Absent store
+    = '' (the shipped canonical)."""
+    try:
+        with open(saved_word_path(name, theme or glow_choice()), encoding="utf-8") as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
 def knob_file_word(name):
     """The knob's word from its CURRENT MODE's store.  Saved mode: the
     ACTIVE THEME's dirty buffer first, then that theme's saved file.  Live
@@ -1001,7 +1012,18 @@ def write_word(name, value):
     store."""
     value = str(value).strip()
     if mode_choice() == "saved":
-        DIRTY.setdefault(glow_choice(), {})[name] = value
+        # 96: dirty means DIFFERS FROM THE WRITTEN STORE.  An edit that
+        # steps a knob back to its stored value leaves the buffer (the
+        # operator: 'when the default value for the theme is returned to
+        # (The one in the written file) it still displays orange it
+        # should not. that non orange coloration denotes the default
+        # value. check this across all settings') - and so only the
+        # genuinely changed knobs light, not every one ever touched.
+        buf = DIRTY.setdefault(glow_choice(), {})
+        if value == saved_store_word(name):
+            buf.pop(name, None)          # back at the written default
+        else:
+            buf[name] = value
         return
     try:
         path = config_word_path(name)
@@ -1020,7 +1042,13 @@ def remove_word(name):
     word); live mode unlinks the shared file (the theme default then
     applies)."""
     if mode_choice() == "saved":
-        DIRTY.get(glow_choice(), {}).pop(name, None)
+        # 96: turning a knob off is a change when the store holds a word
+        # (the buffer keeps a '' marker for it), canonical when it does
+        # not - and the SAVE gesture then writes the removal itself
+        if saved_store_word(name):
+            DIRTY.setdefault(glow_choice(), {})[name] = ""
+        else:
+            DIRTY.get(glow_choice(), {}).pop(name, None)
         return
     try:
         os.unlink(config_word_path(name))
@@ -2097,6 +2125,21 @@ class App(Gtk.ApplicationWindow):
                 else:
                     lc = st.c_accent if st.red_labels else CHROMO_ICE
             if kind == "key" and code in (K.KEY_LEFT, K.KEY_UP, K.KEY_DOWN, K.KEY_RIGHT):
+                if st.style == "chromo-quake":
+                    # 96: the arrows in the Quake console font too (the
+                    # operator: 'chromo-quake should use the quake font on
+                    # all keys. the arrows are chevrons fom the other
+                    # non-quake font') - CONCHARS carries no arrow glyphs,
+                    # so the console's own punctuation reads the
+                    # directions: < > ^ v
+                    gl = {K.KEY_LEFT: "<", K.KEY_UP: "^",
+                          K.KEY_DOWN: "v", K.KEY_RIGHT: ">"}[code]
+                    qsc = _quake_label_scale(ih, iw, 1)
+                    qw, qh = 8 * qsc, 8 * qsc
+                    font_rects.append((x + (iw - qw) / 2 - 3, y + (ih - qh) / 2 - 3,
+                                       qw + 6, qh + 6))
+                    overlays.append(("qfont", gl, x, y, iw, ih, lc))
+                    continue
                 cs = min(iw, ih) * 0.62          # the chevron ink box the font mask protects
                 font_rects.append((x + (iw - cs) / 2, y + (ih - cs) / 2, cs, cs))
                 overlays.append(("icon", {K.KEY_LEFT: "left", K.KEY_UP: "up",
@@ -3340,14 +3383,21 @@ class App(Gtk.ApplicationWindow):
             # a hold counts as the save only when two rapid taps armed it
             buf = DIRTY.get(glow_choice()) or {}
             if len([t for t in taps if now - t < 0.6]) >= 2 and buf:
-                # §89: the save writes only the theme being adjusted
+                # §89: the save writes only the theme being adjusted;
+                # §96: a '' entry is a REMOVAL against the store
                 for knob, word in buf.items():
                     try:
-                        os.makedirs(os.path.dirname(saved_word_path(knob)), exist_ok=True)
-                        tmp = saved_word_path(knob) + ".tmp"
-                        with open(tmp, "w") as f:
-                            f.write(word + "\n")
-                        os.replace(tmp, saved_word_path(knob))
+                        if word:
+                            os.makedirs(os.path.dirname(saved_word_path(knob)), exist_ok=True)
+                            tmp = saved_word_path(knob) + ".tmp"
+                            with open(tmp, "w") as f:
+                                f.write(word + "\n")
+                            os.replace(tmp, saved_word_path(knob))
+                        else:
+                            try:
+                                os.unlink(saved_word_path(knob))
+                            except OSError:
+                                pass
                     except OSError:
                         pass
                 DIRTY.pop(glow_choice(), None)

@@ -347,6 +347,30 @@ pak1.pak i have that installed as well as ironwail. name the new theme chromo-qu
   intentionally paints the rose as FACES (the chromo-raised copy's nature), and the OSK's
   true-black surround is the AMOLED backdrop by design, not palette drift.
 
+**3.10k — §96: dirty means differs from the written store; the quake arrows join the font**
+(2026-12-13; the operator: "the orange coloration that appears to denote a change fires on all
+noise erosion and gradient buttons again. also, when the default value for the theme is returned
+to (The one in the written file) it still displays orange it should not. that non orange
+coloration denotes the default value. check this across all settings.  oh and chromo-quake should
+use the quake font on all keys. the arrows are chevrons fom the other non-quake font").
+Both orange reports were one root: **the dirty buffer never pruned.**  Every knob ever touched
+stayed in the buffer — so a saved-mode session of experimenting lit the whole group at once, and
+stepping a value back to the store's written word kept it orange.  The fix is a store comparison
+at every write (`saved_store_word`, the buffer-ignoring read of the theme's saved file):
+- `write_word` in saved mode: the value equals the store's word → the buffer entry is dropped
+  (back at the written default, not a change); differs → dirty.  **Only genuinely changed knobs
+  light.**
+- `remove_word` in saved mode: a removal against a stored word is a pending change (the buffer
+  keeps a `""` marker); with no stored word it is canonical and the buffer entry drops.
+- The double-tap-hold save writes `""` entries as the REMOVAL itself (the store file is
+  unlinked), so an off that was a real change saves as off.
+- Verified end to end: one edit lights only its own control (noise 122 orange px, erosion 0);
+  returned to the store, 0 orange px anywhere; the removal-save deletes the stored word.
+**The arrows:** CONCHARS carries no arrow glyphs, so the console's own punctuation reads the
+directions — `<`, `>`, `^`, `v` — blitted for the four arrow keys on chromo-quake only (every
+other theme keeps its chevrons); the chevron ink box becomes the glyph box for the dither's
+floor.  Pinned: 11–22 silver + 14–21 shadow px inside each arrow key.
+
 **3.10i — §93: the Gradient preview carries the Colors menu's changes** (2026-12-12; the
 operator: "gradient settings preview pane should display the changes active from the color
 settings menu. noise and erosion should be omitted from this preview (as it currently is)").
