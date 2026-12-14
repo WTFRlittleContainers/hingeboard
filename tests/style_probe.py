@@ -901,4 +901,40 @@ ns["ROT"] = old_rot3
 app.area.w, app.area.h = W3, H3
 app.touch = {}
 
+# ---- the opt-in rotorelief flair (render/flair.py): the byte contract.
+# Knob absent/0 must be the canonical bytes verbatim; a live shift must be
+# deterministic and visible; the regional patch must stay parity-clean
+# under a shift; and the knob's return must leave zero residue.
+_w3({"glow": "chromo-quake"})              # canonical, no parallax word
+app.touch = {}
+app._snap = None
+canonical = _b3()
+
+_w3({"glow": "chromo-quake", "parallax": 0})
+app.touch = {}
+app._snap = None
+assert _b3() == canonical, "flair: the knob at 0 is not the canonical byte path"
+print("  %-40s OK" % "flair: knob 0 == canonical bytes")
+
+for _ in range(80):                        # converge the low-pass on a hard tilt
+    app.flair.feed(5.0, 0.0, 0.0, 100)
+app.st.parallax = 40                      # the probe's direct-field pattern: the knob is on
+assert app.flair.shifts(ns["ROT"])[1] != (0.0, 0.0), "flair: the tilt moved nothing"
+app._snap = None
+a = _b3()
+app._snap = None
+b = _b3()
+assert a == b, "flair: the shifted render is not deterministic"
+assert b != canonical, "flair: the shift left the bytes unchanged"
+print("  %-40s OK" % "flair: shift deterministic, nonzero")
+
+_case3("flair: press under a live shift", lambda: app.touch.update({"t": space3}))
+_case3("flair: release under a live shift", lambda: app.touch.clear())
+
+_w3({"glow": "chromo-quake"})              # the word gone: the draw path itself must reset
+app.touch = {}
+app._snap = None
+assert _b3() == canonical, "flair: returning to the byte path left residue"
+print("  %-40s OK" % "flair: knob off returns to canonical")
+
 print("STYLE PROBE OK")

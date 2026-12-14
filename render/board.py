@@ -7,6 +7,7 @@ import math
 
 import cairo
 
+from . import flair as _flair
 from . import flow, glow, icons, patterns, quake
 from .quake import _quake_label_scale
 from .support import CHROMO_ICE, CHROMO_ICE_DIM, glow_reach, mask_has, merge_rects, rrect
@@ -71,6 +72,12 @@ def render_board(ctx, cr, W, H, clip=None):
     the closure region, and only units whose extents intersect it paint -
     a patch is byte-identical, inside the closure, to a full render."""
     st = ctx.st
+    # the opt-in rotorelief flair: zero triples when off, and then NO
+    # translate is applied anywhere below - the byte path verbatim
+    fl = getattr(ctx, "flair", None)
+    caps_s, label_s, over_s = _flair.pass_shifts(fl, ctx.rot)
+    fl_on = (caps_s != (0.0, 0.0) or label_s != (0.0, 0.0)
+             or over_s != (0.0, 0.0))
     if clip is not None:
         if ctx.panel:
             clip = None                   # the pane branch is pane-owned full-area
@@ -80,7 +87,8 @@ def render_board(ctx, cr, W, H, clip=None):
     # the raw damage: a straddling neighbour joins BEFORE anything paints,
     # so every repaint lands on reset pixels (its AA fringes included).
     if clip is not None:
-        exts = _item_extents(ctx.items, ctx.pressed, st, ctx.glow_kinds)
+        exts = _flair.inflate(_item_extents(ctx.items, ctx.pressed, st, ctx.glow_kinds),
+                              fl, ctx.rot)
         clip = _closure(exts, clip)
         if not clip:
             return
@@ -153,7 +161,8 @@ def render_board(ctx, cr, W, H, clip=None):
     items = ctx.items
     pressed = ctx.pressed
     if clip is None:
-        exts = _item_extents(items, pressed, st, ctx.glow_kinds)
+        exts = _flair.inflate(_item_extents(items, pressed, st, ctx.glow_kinds),
+                              fl, ctx.rot)
     if clip is not None:
         def hits(r, _region=clip):
             return any(_inter(r, c) for c in _region)
@@ -162,6 +171,9 @@ def render_board(ctx, cr, W, H, clip=None):
     fills = []                            # key-like cell rects: the fill mask occludes whole cells
     flows = []                           # deferred gradient faces: a mask names the layer (parity rules below)
     press_carve = []                      # merged per frame: the pressed cells + their bleed (the coarse-erosion carve below)
+    if fl_on:
+        cr.save()
+        cr.translate(*caps_s)   # the caps' parallax: glows and faces drift as one raised layer over the anchored board
     for i, it in enumerate(items):
         kind, code, lab, x, y, iw, ih = it
         if kind in ("key", "pkey", "pbtn", "dir", "win"):
@@ -447,6 +459,8 @@ def render_board(ctx, cr, W, H, clip=None):
             font_rects.append((tx + ext.x_bearing - 3, ty + ext.y_bearing - 3,
                                ext.width + 6, ext.height + 6))   # ink + halo, margin 3: the floor below which the dither would cut the halo stroke (operator pick (b) 2026-12-10)
             overlays.append(("text", text, tx, ty, size, lc, halo))
+    if fl_on:
+        cr.restore()                      # the caps' layer ends; the labels own their deeper shift
     def draw_overlays():
         # overlays and font_rects are appended in lockstep (the arrow, quake
         # and text branches pair them); on any mismatch the pass paints all
@@ -571,11 +585,27 @@ def render_board(ctx, cr, W, H, clip=None):
 
     active = st.noise or st.erosion
     if flows:
+        if fl_on:
+            cr.save(); cr.translate(*caps_s)   # the flows decorate the faces: caps depth
         masked_flow_paint()        # under the labels; the masks carved their regions above
+        if fl_on:
+            cr.restore()
+    if fl_on:
+        cr.save(); cr.translate(*label_s)      # the labels ride deepest: the keys' crowns
     draw_overlays()                # labels/chevrons under the dither; the font mask clips its layers out of their ink
+    if fl_on:
+        cr.restore()
     if active:
         if st.noise:
+            if fl_on:
+                cr.save(); cr.translate(*over_s)   # the dither overlays drift slightest
             dither_paint(st.noise, mask_has(st.fill_mask, "noise"), mask_has(st.font_mask, "noise"))
+            if fl_on:
+                cr.restore()
         if st.erosion:
+            if fl_on:
+                cr.save(); cr.translate(*over_s)
             dither_paint(st.erosion, mask_has(st.fill_mask, "erosion"), mask_has(st.font_mask, "erosion"), True)
+            if fl_on:
+                cr.restore()
     cr.restore()

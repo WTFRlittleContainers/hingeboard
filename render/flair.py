@@ -1,0 +1,118 @@
+"""The opt-in gyroscope rotorelief flair (docs/render-layer.md; the
+operator's demo-scene authorization, 2026-12-14 evening).
+
+Concept (Kitaoka's rotoreliefs, the stereokinetic principle):
+https://www.psy.ritsumei.ac.jp/akitaoka/rotorelief21.html - layered
+elements shifting a fraction of a pixel at different rates read as
+physical depth.  The device's in-plane gravity vector (iio-sensor-proxy's
+accelerometer, net.hadess.SensorProxy on the system bus - the Duo's
+sensor rides the Hexagon SSC chain) drives a low-passed, quantized
+shift.  The backdrop stays anchored; the dither overlays drift slightly;
+the key caps more; the labels most - 'the keys are 2mm above the board.'
+
+Contract: zero-cost and BYTE-IDENTICAL when off.  The knob absent, 0, or
+no sensor data leaves the quantized shift at (0, 0) and render_board
+applies no translate anywhere - the exact pre-flair op sequence.  The
+D-Bus claim is made only while the knob is on and released when it
+returns to 0 (the sensor client lives in the app; this module is pure
+state the render side reads).
+
+The perceptual tuning the operator owns: MAX_SHIFT (subtle at max tilt),
+ALPHA (heavy object settling - no tremor), the depth weights, and SIGN
+(whether the raised layers settle downhill or lag the tilt).  All are
+single constants; the live feel decides them.
+"""
+
+MAX_SHIFT = 2.2          # px at amount=100 and full tilt, the labels' depth
+DEPTH_CAPS = 0.62        # faces, glows, flows, bar chrome
+DEPTH_LABELS = 1.0       # labels + the quake console text - most
+DEPTH_OVERLAY = 0.30     # the dither overlays - slight
+ALPHA = 0.14             # the low-pass: heavy object settling, no tremor
+QUANTUM = 1.0 / 16.0     # shift resolution: a repaint only on a step
+GRAVITY = 9.80665        # the accelerometer's m/s^2 reference
+SIGN = 1.0               # +1: the raised layers settle downhill with the
+                         # tilt; flip if the live parallax reads inverted
+
+
+def _board_vec(nx, ny, rot):
+    """accel frame (y toward the device's top) -> board frame at rot,
+    the same convention the app's own _abs_pos maps window vectors."""
+    x, y = nx, -ny                       # window y grows downward
+    if rot == 90:
+        return (y, -x)
+    if rot == 180:
+        return (-x, -y)
+    if rot == 270:
+        return (-y, x)
+    return (x, y)
+
+
+class Flair:
+    """The low-passed, quantized parallax state.  Deterministic and
+    injectable: no sensor leaves it at zero; tests feed synthetic
+    accelerations directly."""
+
+    __slots__ = ("tx", "ty", "qx", "qy")
+
+    def __init__(self):
+        self.tx = self.ty = 0.0
+        self.qx = self.qy = 0.0
+
+    def reset(self):
+        """Back to the canonical zero state (knob off): the next frame
+        renders the exact pre-flair bytes."""
+        self.tx = self.ty = 0.0
+        self.qx = self.qy = 0.0
+
+    def feed(self, ax, ay, az, amount):
+        """One accelerometer sample (m/s^2, device frame) -> the low-passed,
+        quantized shift at the knob's amount (0-100).  Returns True when
+        the quantized shift changed - a repaint is due.  az is accepted
+        and ignored: only the in-plane component drives the illusion."""
+        self.tx += ALPHA * (max(-1.0, min(1.0, ax / GRAVITY)) - self.tx)
+        self.ty += ALPHA * (max(-1.0, min(1.0, ay / GRAVITY)) - self.ty)
+        k = SIGN * MAX_SHIFT * (amount / 100.0)
+        nq = (round(self.tx * k / QUANTUM) * QUANTUM,
+              round(self.ty * k / QUANTUM) * QUANTUM)
+        if nq == (self.qx, self.qy):
+            return False
+        self.qx, self.qy = nq
+        return True
+
+    def shifts(self, rot=0):
+        """Per-pass (dx, dy) in the board frame: (caps, labels, overlay).
+        The zero state returns exact zero tuples, so render_board applies
+        no translate at all - the byte path."""
+        if self.qx == 0.0 and self.qy == 0.0:
+            return ((0.0, 0.0), (0.0, 0.0), (0.0, 0.0))
+        bx, by = _board_vec(self.qx, self.qy, rot)
+        return ((bx * DEPTH_CAPS, by * DEPTH_CAPS),
+                (bx * DEPTH_LABELS, by * DEPTH_LABELS),
+                (bx * DEPTH_OVERLAY, by * DEPTH_OVERLAY))
+
+
+def pass_shifts(fl, rot=0):
+    """The per-pass shifts for a frame: zero triples when the flair is
+    absent or resting - the no-op the render path checks first."""
+    if fl is None:
+        return ((0.0, 0.0), (0.0, 0.0), (0.0, 0.0))
+    return fl.shifts(rot)
+
+
+def margin(fl, rot=0):
+    """The conservative per-axis inflation a damage region needs while the
+    flair is on: the labels' reach beyond the caps' paint, plus the
+    overlays' drift.  Zero when off - the R3 damage math is untouched."""
+    caps_s, label_s, over_s = pass_shifts(fl, rot)
+    return (abs(label_s[0]) + abs(over_s[0]) + abs(label_s[0] - caps_s[0]),
+            abs(label_s[1]) + abs(over_s[1]) + abs(label_s[1] - caps_s[1]))
+
+
+def inflate(exts, fl, rot=0):
+    """Item paint extents grown to cover every shifted reach of a cell -
+    the closure and the paint gates then stay conservative while the
+    flair is on.  The list is returned verbatim when off."""
+    mx, my = margin(fl, rot)
+    if mx == 0.0 and my == 0.0:
+        return exts
+    return [(x - mx, y - my, w + 2 * mx, h + 2 * my) for (x, y, w, h) in exts]

@@ -14,7 +14,7 @@ class RenderContext:
                  "composite_surface", "frame_dims", "letters", "mode_keys",
                  "shifted", "pad_colors", "glow_kinds", "arrow_names",
                  "quake_arrows", "arrow_codes", "capslock_code", "shift_codes",
-                 "btn_select_code")
+                 "btn_select_code", "flair")
 
     def __init__(self, **kw):
         for k, v in kw.items():

@@ -701,6 +701,24 @@ def glow_size_choice():
         return 1.0
 
 
+def parallax_choice():
+    """The opt-in rotorelief depth flair's amount (the operator's demo-scene
+    authorization, 2026-12-14 evening): HINGEBOARD_PARALLAX, then
+    ~/.config/hingeboard/parallax, then 0 - the canonical byte path, the
+    flair fully inert.  100 is the full 2.2 px labels' shift at 90 deg
+    tilt; the first degrees sit below perception by construction (the
+    shift is proportional to the in-plane gravity, zero at flat)."""
+    word = os.environ.get("HINGEBOARD_PARALLAX", "").strip()
+    if not word:
+        word = knob_file_word("parallax")
+    if not word or word in ("off", "0"):
+        return 0                     # absent, 'off' and '0' are all the byte path
+    try:
+        return int(min(100.0, max(1.0, float(word))))
+    except ValueError:
+        return 0
+
+
 class Style:
     """Live appearance state (docs/settings.md): everything the draw path needs
     for looks, re-appliable without a restart.  A settings pane calls apply() to
@@ -714,7 +732,8 @@ class Style:
                  "grad_alpha", "grad_trough", "grad_light",
                  "grad_hue_off", "grad_sat_off", "grad_val_off", "grad_spread",
                  "composite", "hue_off", "sat_off", "val_off",
-                 "c_base", "c_base_dim", "c_accent", "c_accent_dim")
+                 "c_base", "c_base_dim", "c_accent", "c_accent_dim",
+                 "parallax")
 
     def apply(self):
         """Re-read every choice with the same env-then-file order as startup."""
@@ -770,6 +789,7 @@ class Style:
                                           self.hue_off, self.sat_off, self.val_off))
         self.glow_power = glow_power_choice()
         self.glow_size = glow_size_choice()
+        self.parallax = parallax_choice()    # the rotorelief flair's amount; 0 = the byte path
         # the §88 one-time seed: a pre-§88 config's tuned look becomes the
         # saved store, so the saved mode opens on what the operator sees
         saved_seed()
@@ -858,6 +878,7 @@ MODE_KNOBS = ("noise", "erosion", "glow-power", "glow-size", "bar-theme",
               "face-fill", "opacity", "composite",
               "hue", "sat", "val",
               "font-mask", "fill-mask", "grad-orient", "grad-angle", "grad-origin",
+              "parallax",
               "grad-blend", "grad-flip", "grad-invert",
               "grad-alpha", "grad-trough", "grad-light",
               "grad-hue", "grad-sat", "grad-val", "grad-spread")
@@ -1418,6 +1439,10 @@ class App(Gtk.ApplicationWindow):
         self.stick_origin = {}
         self.touch = {}                    # sequence -> pressed item
         self.touch_t = {}                   # sequence -> press time: a long hold pins (2026-12-11)
+        self.flair = _render.Flair()       # the opt-in rotorelief parallax state; zero = the byte path
+        self._flair_proxy = None           # net.hadess.SensorProxy while the parallax knob is on
+        self._flair_claimed = False
+        self._flair_retry = 0
         self.mouse_owner = {}              # stateful bar control (lclick/rclick/hover) -> touch sequence holding it
         self.hover = False                 # bar hover held: touchpad moves the pointer without buttons
         self.hover_timer = None
@@ -1825,6 +1850,16 @@ class App(Gtk.ApplicationWindow):
         runtime - is covered without the render layer touching the input
         stack."""
         snap = self._frame_state()
+        # the flair's sensor lifecycle rides the knob: claim once while
+        # the amount is on, release the moment it returns to 0 - absent
+        # or zero never reaches this branch, so the byte path pays one
+        # attribute read per frame
+        if self.st.parallax > 0:
+            self._flair_ensure()
+        elif self._flair_claimed:
+            self._flair_release()
+        elif self.flair.qx or self.flair.qy:
+            self.flair.reset()   # no stale shift may outlive the knob (a forced/probe feed)
         store = self._store
         key = None
         try:
@@ -1912,7 +1947,90 @@ class App(Gtk.ApplicationWindow):
                 (self.screens_mode() if self.ext else ""),
                 tp, (touchpad_mode() if tp else ""),
                 tuple(map(tuple, getattr(self, "windows", []) or [])),
-                ROT)                      # the tests override it via ns["ROT"]; a flip is a full frame
+                ROT,                      # the tests override it via ns["ROT"]; a flip is a full frame
+                (self.flair.qx, self.flair.qy))   # a parallax quantum step moves every layer: full frame
+
+    # ---- the opt-in rotorelief flair's sensor client (render/flair.py owns
+    # the physics; this is the only bridge and it lives outside the render
+    # package: the render layer stays pure state)
+    def _flair_ensure(self):
+        """Claim the accelerometer while the parallax knob is on - the
+        flair's only running cost.  The Duo's sensor chain rides
+        iio-sensor-proxy on the system bus (the Hexagon SSC behind it);
+        if the name is absent the chain is not up yet, and a quiet 60 s
+        retry waits for it while the flair idles at zero shift - still
+        the byte path.  Headless probes: no session bus, the claim
+        raises, the retry timer never fires without a main loop."""
+        if self._flair_claimed or self._flair_proxy is not None:
+            return
+        try:
+            from gi.repository import Gio   # lazy: a headless harness fakes
+        except ImportError:                # gi.repository - no bus stack, the
+            return                          # flair idles at zero, still the byte path
+        try:
+            bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+            proxy = Gio.DBusProxy.new_sync(
+                bus, Gio.DBusProxyFlags.NONE, None,
+                "net.hadess.SensorProxy", "/net/hadess/SensorProxy",
+                "net.hadess.SensorProxy", None)
+            proxy.call_sync("ClaimAccelerometer", None,
+                            Gio.DBusCallFlags.NONE, -1, None)
+            proxy.connect("g-properties-changed", self._on_flair_props)
+            self._flair_proxy, self._flair_claimed = proxy, True
+            print("hingeboard: flair: accelerometer claimed (parallax %d)" % (self.st.parallax,), flush=True)
+        except Exception as ex:
+            print("hingeboard: flair: SensorProxy unavailable (%s); quiet retry" % (ex,), flush=True)
+            if not self._flair_retry:
+                self._flair_retry = GLib.timeout_add_seconds(60, self._flair_retry_tick)
+
+    def _flair_retry_tick(self):
+        self._flair_retry = 0
+        self._flair_ensure()
+        return False                       # one shot: a success cancels, a failure re-arms
+
+    def _flair_release(self):
+        """Knob back to 0: release the claim (the sensor sleeps again -
+        true zero cost when disabled) and reset the shift so the very
+        next frame is the canonical byte path, no residue."""
+        if not self._flair_claimed:
+            return
+        proxy, self._flair_proxy, self._flair_claimed = self._flair_proxy, None, False
+        try:
+            proxy.call_sync("ReleaseAccelerometer", None,
+                            Gio.DBusCallFlags.NONE, -1, None)
+        except Exception:
+            pass
+        if self._flair_retry:
+            GLib.source_remove(self._flair_retry)
+            self._flair_retry = 0
+        self.flair.reset()
+        self.area.queue_draw()
+
+    def _on_flair_props(self, proxy, changed, invalidated):
+        """One accelerometer sample -> the low-passed, quantized shift;
+        a quantum step is one full-frame repaint (every layer moved)."""
+        st = self.st
+        if st.parallax <= 0:
+            return
+        v = None
+        try:
+            v = changed.lookup_value("Accelerometer", None)
+            if v is None:
+                v = proxy.get_cached_property("Accelerometer")
+        except Exception:
+            v = None
+        if v is None:
+            return
+        try:
+            ax, ay, az = v.unpack()             # the (ddd) form
+        except Exception:
+            try:
+                d = v.unpack()                    # the older a{sv} form
+                ax, ay, az = float(d["x"]), float(d["y"]), float(d["z"])
+            except Exception:
+                return
+        if self.flair.feed(float(ax), float(ay), float(az), st.parallax):
+            self.area.queue_draw()
 
     def _state_region(self, old, new):
         """The localized damage class (docs/render-layer.md 3): a touch-set
@@ -1934,7 +2052,9 @@ class App(Gtk.ApplicationWindow):
             if kind in ("pzone", "stickzone", "pstick"):
                 return None               # a zone carries a full-zone translucent wash
             dx, dy = glow_reach(iw, ih, st)
-            rects.append((x - dx, y - dy, iw + 2 * dx, ih + 2 * dy))
+            fx, fy = _render.flair.margin(self.flair, ROT)
+            rects.append((x - dx - fx, y - dy - fy,
+                          iw + 2 * dx + 2 * fx, ih + 2 * dy + 2 * fy))
         return rects
 
     def _render_ctx(self):
@@ -1968,7 +2088,7 @@ class App(Gtk.ApplicationWindow):
             arrow_codes={K.KEY_LEFT, K.KEY_UP, K.KEY_DOWN, K.KEY_RIGHT},
             capslock_code=K.KEY_CAPSLOCK,
             shift_codes={K.KEY_LEFTSHIFT, K.KEY_RIGHTSHIFT},
-            btn_select_code=K.BTN_SELECT)
+            btn_select_code=K.BTN_SELECT, flair=self.flair)
 
     def bar_icon_color(self, active=False):
         return _render.icons.bar_icon_color(active, self.st)

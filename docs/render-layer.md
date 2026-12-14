@@ -121,6 +121,7 @@ a drag on tide repaints ~10 ms per event, contour ~19 ms.
 | Pattern cache ceiling | ≤ 1 MB, ≤ 8 entries LRU (today unbounded: `_KEY_NOISE` never evicts, 64 KB per distinct float scale) | **R4: hit** - `_KEY_NOISE` 8-entry LRU (512 KB, deterministic regeneration); band cache 6-entry position-keyed LRU (≤ ~1 MB) |
 | Frame-store memory | the R3 store ≈ one board image (0.64 MB at the probe geometry; live = allocation × device scale) | landed with R3; the scale mirrors the target exactly |
 | `Style.apply()` per knob change | ≤ 1.2 ms (measured 0.7–1.2; not a bottleneck) | no change |
+| The flair (parallax) enabled | a full raster per quantum step (4.89 ms quake); typing press patches 4.01 ms under a live shift; static samples absorbed (200 → 0 repaints); off = the canonical numbers verbatim (4.66/2.12) | **R6: hit** - the low-pass + 1/16 px quantizer bound the update rate; the sensor claim exists only while the knob is on |
 
 The R3 state snapshot (`_frame_state`, 21 fields + the 38-slot Style
 signature) costs 0.027 ms per frame — noise against every raster class.
@@ -183,6 +184,7 @@ Battery state at cut: 62 OK ×3 · STYLE PROBE OK · BYTE-RENDER OK (§111).
 | 17 | Theme sample preview | pane | all knobs | all | draw_theme_sample 2797 + test_panels parity pins |
 | 18 | Gradient sample preview | pane | grad-*, masks | all | draw_gradient_sample 2677 |
 | 19 | Panel rows chrome | pane | mode, dirty marks | — | draw_panel_rows 2486 |
+| 20 | Rotorelief flair (parallax) | all passes | parallax (0-100) | any, opt-in | render/flair.py — **R6: per-pass translates (caps 0.62 / labels 1.0 / overlays 0.30, backdrop anchored), low-pass + 1/16 px quantizer; 4 byte pins in style_probe incl. press-parity under a live shift; sheet `2026-12-14-r6-flair-tilt-ladder.png`, Argon verdict PENDING; the live FEEL is the operator's** |
 
 Argon verifies against the pinned byte hashes (canonical) and the probe's
 pixel pins (non-default states); the original draw code path lines above are
@@ -309,3 +311,36 @@ rediscovers them the hard way:
   post-extraction renders) — `99fb6c01…` — the store and the caches changed
   not one byte across R2→R3→R4.  The final Argon dispatch went out over
   all eight sheets; verdicts pending (rows 3 and 9 with dispatch-1).
+- **R6 — the rotorelief flair** (the operator's explicit authorization,
+  2026-12-14 evening: "yes i want the flair" — the charter's bonus layer,
+  fully opt-in, zero-cost when disabled).
+  LANDED 2026-12-14.  `render/flair.py`: the in-plane gravity vector
+  (iio-sensor-proxy's accelerometer, net.hadess.SensorProxy on the system
+  bus — the Duo's sensor rides the Hexagon SSC chain) low-passed at
+  alpha 0.14 (heavy object settling), quantized to 1/16 px (a repaint
+  only on a quantum step), mapped to per-pass translates: backdrop
+  anchored 0, dither overlays 0.30, key caps/glows/flows/bar 0.62,
+  labels + quake console 1.0, MAX_SHIFT 2.2 px at amount 100 - the
+  shift is proportional to the in-plane gravity, so zero at flat and
+  sub-perceptual at the first degrees by construction.  The knob:
+  `parallax` (0-100; env HINGEBOARD_PARALLAX then the word; absent/0 =
+  the canonical byte path, no translate op executed anywhere).  The
+  app owns the only bridge: a lazy-Gio D-Bus client claiming the
+  accelerometer while the knob is on and releasing it the moment the
+  knob drops (the sensor sleeps - true zero cost), feeding the pure
+  Flair state; a missing SensorProxy (this device today: the package is
+  installed but the chain is not up) leaves the flair idling at zero.
+  Damage integration: item extents and touch regions inflate by the
+  flair margin while shifted; a quantum step is a full frame (the
+  snapshot carries the shift); the pane never shifts.  Gate: 4 new
+  style_probe pins - knob-0 == canonical bytes verbatim; the shifted
+  render deterministic and nonzero; the regional press patch
+  byte-identical to the full render UNDER a live shift; knob-off
+  returns to the canonical bytes with zero residue.  Battery 62 x3 -
+  SMOKE OK - BYTE-RENDER OK 15/15 PINNED (the canonical themes carry
+  no parallax word; the flair is invisible to the byte gate by
+  machine proof).  Measured: off 4.66/2.12 (the canonical numbers),
+  on 4.89 full / 4.01 press-under-shift, 200 static samples -> 0
+  repaints.  Perceptual tuning remains the operator's live call:
+  MAX_SHIFT, ALPHA, the depth weights, and SIGN (do the raised layers
+  settle downhill or lag) are single constants in flair.py.
