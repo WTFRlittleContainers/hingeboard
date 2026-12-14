@@ -63,7 +63,7 @@ import render as _render
 from render.flow import BLEND_WORDS, _BLEND_OPS, _BLEND_MANUAL
 from render.patterns import key_noise_pattern
 from render.quake import _quake_label_scale
-from render.support import (CHROMO_ICE, CHROMO_ICE_DIM, GLOW_KINDS, hsv_shift,
+from render.support import (CHROMO_ICE, CHROMO_ICE_DIM, GLOW_KINDS, glow_reach, hsv_shift,
                             mask_has, mask_layers, rrect)
 OUT = os.environ.get("HINGEBOARD_OUTPUT", "DSI-1")             # the keyboard screen
 OTHER = os.environ.get("HINGEBOARD_OTHER", "DSI-2")            # the screen the mode switch acts on
@@ -1430,6 +1430,9 @@ class App(Gtk.ApplicationWindow):
         ev = Gtk.EventControllerLegacy(); ev.connect("event", self.on_event); self.area.add_controller(ev)
         self.set_child(self.area)
         self.ext = False                   # an external display (TV / monitor) is connected: the screens button shows
+        self._store = None                 # R3: the frame store (docs/render-layer.md 4) + its mirror key
+        self._store_key = None             # (buffer w, h, device scale) of the target it was built against
+        self._snap = None                  # the last frame's observable render state
         if IN_DESKTOP:
             GLib.timeout_add(2000, self.poll_ext)
         self.lpack_startup()
@@ -1791,7 +1794,126 @@ class App(Gtk.ApplicationWindow):
             self._draw_logged = True
             print(f"hingeboard: first draw {W}x{H} mode={self.mode} pack={self.pack_id} "
                   f"area={self.area.get_width()}x{self.area.get_height()}", flush=True)
-        _render.board.render_board(self._render_ctx(), cr, W, H)
+        if not getattr(self, "_rd_logged", False) and os.environ.get("HINGEBOARD_RENDER_DEBUG"):
+            self._rd_logged = True
+            try:
+                tgt = cr.get_target()
+                print(f"hingeboard: render target device_scale={tgt.get_device_scale()} "
+                      f"buffer={tgt.get_width()}x{tgt.get_height()} widget_scale="
+                      f"{getattr(self, 'get_scale_factor', lambda: '?')()}", flush=True)
+            except Exception as ex:
+                print("hingeboard: render target probe failed:", ex, flush=True)
+        self._paint(cr, W, H)
+
+    def _paint(self, cr, W, H):
+        """R3 (docs/render-layer.md 4): the board raster lives in a frame
+        store this method owns, mirroring the current render target's
+        buffer size and device scale exactly; each frame rasterizes only
+        what the observable state diff says changed, then blits the store
+        1:1.  Full (first frame, a new target, any style change): the
+        whole board - a fresh store raster plus a 1:1 blit is
+        byte-identical to the direct paint, which is what the probes and
+        byte-render compare.  Regional: a touch-set diff patches the
+        closure (render/board.py).  Nothing changed: blit only.  The diff
+        is taken on observable state (the Style fields, the touch set,
+        latches, pane dirty marks), so every writer - handler, probe, pack
+        runtime - is covered without the render layer touching the input
+        stack."""
+        snap = self._frame_state()
+        store = self._store
+        key = None
+        try:
+            tgt = cr.get_target()
+            key = (tgt.get_width(), tgt.get_height(), tgt.get_device_scale())
+        except Exception:
+            pass
+        if store is not None and key is not None and key != self._store_key:
+            store = None                   # a new target (a resize, a probe's own surface): rebuild
+        if store is None or self._snap is None or snap[0] != self._snap[0]:
+            region = None                 # first frame / new target / any style change: full
+        elif snap == self._snap:
+            region = []                   # nothing changed: blit only
+        else:
+            region = self._state_region(self._snap, snap)
+        if region is not None and self.lrt is not None:
+            region = None                 # a pack runtime owns per-button visuals: full while packed
+        if region is None:
+            if store is None:
+                store = self._new_store(cr, key)
+            sctx = cairo.Context(store)
+            # a full raster starts from a CLEAN store: the old direct path
+            # always painted onto a fresh frame surface, and a translucent
+            # backdrop (opacity < 100) is not idempotent over the previous
+            # frame's content (caught by the opacity pane pin, 90 D).
+            sctx.set_operator(cairo.OPERATOR_SOURCE)
+            sctx.set_source_rgba(0.0, 0.0, 0.0, 0.0)
+            sctx.paint()
+            sctx.set_operator(cairo.OPERATOR_OVER)
+            _render.board.render_board(self._render_ctx(), sctx, W, H, None)
+        elif region:
+            _render.board.render_board(self._render_ctx(), cairo.Context(store), W, H, region)
+        self._store, self._store_key, self._snap = store, key, snap
+        cr.set_source_surface(store, 0, 0)
+        cr.paint()
+
+    def _new_store(self, cr, key):
+        """The frame store mirroring the render target exactly - same
+        buffer, same device scale - so the store rasterizes on the same
+        grid the target would and the blit is 1:1 in device pixels (a
+        scale-1 probe target makes this the plain byte-identical path)."""
+        if key is not None:
+            bw, bh, ds = key
+        else:
+            bw, bh, ds = self.area.get_width(), self.area.get_height(), (1.0, 1.0)
+        store = cairo.ImageSurface(cairo.FORMAT_ARGB32, max(1, bw), max(1, bh))
+        try:
+            store.set_device_scale(ds[0], ds[1])
+        except Exception:
+            pass
+        return store
+
+    def _frame_state(self):
+        """The observable render state, snapshotted per frame; any field
+        that differs drives the next frame's damage class.  The Style
+        signature leads - a probe's direct field writes land here exactly
+        like a pane's apply()."""
+        st = self.st
+        tp = touchpad_on()
+        return (tuple(getattr(st, f) for f in Style.__slots__),
+                tuple(sorted((k, tuple(sorted(v.items()))) for k, v in DIRTY.items())),
+                mode_choice(), self.panel, self.mode, self.pack_id,
+                frozenset(self.touch.values()), frozenset(self.latched), self.caps,
+                self.dpad, tuple(sorted(self.sticks.items())), self.stick,
+                tuple(sorted((k, tuple(v)) for k, v in self.stick_origin.items())),
+                getattr(self, "dict_state", None), self.hover,
+                getattr(self, "notouch", False), self.ext,
+                (self.screens_mode() if self.ext else ""),
+                tp, (touchpad_mode() if tp else ""),
+                tuple(map(tuple, getattr(self, "windows", []) or [])),
+                ROT)                      # the tests override it via ns["ROT"]; a flip is a full frame
+
+    def _state_region(self, old, new):
+        """The localized damage class (docs/render-layer.md 3): a touch-set
+        diff patches the affected cells' paint extents - frame coords,
+        the closure in render/board.py grows them to the straddling
+        neighbours.  Everything else (pane dirty marks, mode or pane
+        switches, latch/caps flips, pad sticks, dictation, windows, the
+        external-display state) is a full frame; the Style signature was
+        already handled by the caller."""
+        if old[:6] != new[:6] or old[7:] != new[7:]:
+            return None
+        otouch, ntouch = old[6], new[6]
+        if otouch == ntouch:
+            return None
+        rects = []
+        st = self.st
+        for it in (otouch ^ ntouch):
+            kind, code, lab, x, y, iw, ih = it
+            if kind in ("pzone", "stickzone", "pstick"):
+                return None               # a zone carries a full-zone translucent wash
+            dx, dy = glow_reach(iw, ih, st)
+            rects.append((x - dx, y - dy, iw + 2 * dx, ih + 2 * dy))
+        return rects
 
     def _render_ctx(self):
         """The render facade (docs/render-layer.md 1.4): everything the pass

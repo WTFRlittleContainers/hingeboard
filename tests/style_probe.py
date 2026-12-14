@@ -818,4 +818,87 @@ if out:
     except ImportError:
         print("PIL unavailable; skipped the sheet")
 
+# ---- R3: the frame store's regional patch is byte-identical ----------
+# The patch route is driven exactly the way the live board drives it:
+# mutate the observable state, call draw, let _paint's state diff pick the
+# region - then compare against a forced full render of the same state.
+print()
+print("R3 damage parity (the frame store):")
+st3, K3 = app.st, K
+W3, H3 = 720, 474
+app.area.w, app.area.h = W3, H3
+cfg3 = os.path.join(os.environ["HOME"], ".config/hingeboard")
+os.makedirs(cfg3, exist_ok=True)
+
+
+def _w3(w):
+    for root, dirs, files in os.walk(cfg3, topdown=False):
+        for f in files:
+            os.unlink(os.path.join(root, f))
+        for d in dirs:
+            os.rmdir(os.path.join(root, d))
+    for k, v in w.items():
+        with open(os.path.join(cfg3, k), "w") as fh:
+            fh.write(str(v) + "\n")
+    st3.apply()
+
+
+def _b3(w=W3, h=H3):
+    surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, w, h)
+    app.draw(app.area, cairo.Context(surf), w, h)
+    surf.flush()
+    return bytes(surf.get_data())
+
+
+def _case3(label, mutate):
+    mutate()
+    patched = _b3()                     # the state diff drives the region
+    app._snap = None
+    forced = _b3()                      # a reset snap forces the full path
+    assert patched == forced, label + ": the patch is not byte-identical to the full render"
+    print("  %-40s OK" % label)
+
+
+space3 = next(it for it in app.items() if it[0] == "key" and it[1] == K3.KEY_SPACE)
+nbr3 = next(it for it in app.items() if it[0] == "key" and it[1] == K3.KEY_X)
+
+_w3({"glow": "chromo-quake"})
+app.touch = {}
+_b3()                                   # establish the store at this style
+_case3("no-op redraw (blit only)", lambda: None)
+_case3("quake: press the space key", lambda: app.touch.update({"t": space3}))
+_case3("quake: release", lambda: app.touch.clear())
+
+_w3({"glow": "chromo", "erosion": 8})    # the coarse carve rides the press
+app.touch = {}
+_b3()
+_case3("chromo erosion8: press", lambda: app.touch.update({"t": space3}))
+_case3("chromo erosion8: release", lambda: app.touch.clear())
+
+_w3({"glow": "chromo-tide", "grad-orient": "contour"})
+app.touch = {}
+_b3()
+_case3("contour: press", lambda: app.touch.update({"t": space3}))
+_case3("contour: drag onto a neighbour", lambda: app.touch.update({"t": nbr3}))
+_case3("contour: release", lambda: app.touch.clear())
+
+_w3({"glow": "chromo-tide", "grad-blend": "hardmix"})
+app.touch = {}
+_b3()
+_case3("hardmix: press", lambda: app.touch.update({"t": space3}))
+_case3("hardmix: release", lambda: app.touch.clear())
+
+# the rotated frame: _rot_rect carries the closure into widget coords
+old_rot3 = ns["ROT"]
+ns["ROT"] = 90
+app.area.w, app.area.h = H3, W3
+_w3({"glow": "chromo-quake"})
+app.touch = {}
+_b3(H3, W3)
+_case3("rot90: press", lambda: app.touch.update({"t": space3}))
+_case3("rot90: release", lambda: app.touch.clear())
+ns["ROT"] = old_rot3
+app.area.w, app.area.h = W3, H3
+app.touch = {}
+
 print("STYLE PROBE OK")

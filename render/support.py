@@ -78,3 +78,21 @@ def rrect(cr, x0, y0, w, h, r):
     cr.arc(x0 + w - r, y0 + r, r, -math.pi / 2, 0); cr.arc(x0 + w - r, y0 + h - r, r, 0, math.pi / 2)
     cr.arc(x0 + r, y0 + h - r, r, math.pi / 2, math.pi); cr.arc(x0 + r, y0 + r, r, math.pi, 1.5 * math.pi)
     cr.close_path()
+
+
+def glow_reach(iw, ih, st):
+    """A pressed glow item's paint inflation (dx, dy) beyond its cell
+    (R3): the smooth preset is a radial STRETCHED by max(1, iw/ih) along X
+    (draw_glow's cr.scale), the grain preset is shape-following bands -
+    and an item that the glow spills onto must itself repaint, because
+    its opaque face covers the spill exactly as a full render would.  The
+    coarse-erosion carve's 10px ring plus a margin is the floor."""
+    half = min(iw, ih) / 2
+    if st.glow_power <= 0:
+        return 3.0, 3.0                       # no glow: the carve hugs the cell
+    if st.glow_noise:
+        d = 2.0 + half * 1.05 * st.glow_size
+        return d + 11.0, d + 11.0
+    sx = max(1.0, iw / ih)
+    dy = 2.0 + half * 2.1 * st.glow_size
+    return dy * sx + 11.0, dy + 11.0

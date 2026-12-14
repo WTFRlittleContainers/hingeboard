@@ -114,12 +114,16 @@ a drag on tide repaints ~10 ms per event, contour ~19 ms.
 
 | Metric | Target | Where hit |
 |---|---|---|
-| Localized knob-change repaint (P2/P3/P4 classes) | ≤ 2 ms CPU | R3 region invalidation + clip culling |
-| Touch drag repaint (press-state region only) | ≤ 3 ms at tide (today 10.3) | R3 |
-| Full-board repaint (theme swap) | unchanged (4–19 ms — irreducible raster) | n/a |
+| Localized knob-change repaint (P2/P3/P4 classes) | ≤ 2 ms CPU | knobs are pane-mediated: a pane interaction repaints the pane (cheap full-area), the board change lands at close_panel as one full raster — the localized class that physically exists is touch (below); an external word-watcher, if ever wanted, would use the same `_state_region` machinery |
+| Touch drag repaint (press-state region only) | ≤ 3 ms at tide (R1: 10.31) | **R3, measured 2026-12-14 (654×245, mean 30): tide press patch 3.16 · contour 4.55 · quake 2.37 · same-cell motion 0.09 (pure blit) · cross-cell ≈ 2.3/event** |
+| Full-board repaint (theme swap) | unchanged (4–19 ms — irreducible raster) | R3 full = R1 full + ≤ 0.2 ms (the store clear + blit) |
 | Surface allocations per steady frame | 0 (today: 0 canonical; 1 group/press on grain-glow drags; 2/face on hardmix) | R4 scratch reuse |
 | Pattern cache ceiling | ≤ 1 MB, ≤ 8 entries LRU (today unbounded: `_KEY_NOISE` never evicts, 64 KB per distinct float scale) | R4 |
+| Frame-store memory | the R3 store ≈ one board image (0.64 MB at the probe geometry; live = allocation × device scale) | landed with R3; the scale mirrors the target exactly |
 | `Style.apply()` per knob change | ≤ 1.2 ms (measured 0.7–1.2; not a bottleneck) | no change |
+
+The R3 state snapshot (`_frame_state`, 21 fields + the 38-slot Style
+signature) costs 0.027 ms per frame — noise against every raster class.
 
 ### 4.3 Allocation audit (code-verified; `ImageSurface` unpatchable in pycairo)
 
@@ -231,6 +235,37 @@ rediscovers them the hard way:
 - **R3 — region invalidation:** per-knob region classes (§3) wired to
   `queue_draw_region`, per-pass clip culling.  Gate: battery + probe pins at
   localized states.
+  LANDED 2026-12-14 as the **frame store + state-diff damage** (a deliberate
+  deviation from `queue_draw_region`: GTK4 hands a DrawingArea one CairoNode
+  per snapshot, so a region queue saves nothing — the raster region is what
+  pays, and it is controlled by the store patch).  `App._paint` owns a
+  persistent frame store mirroring the render target's buffer + device scale;
+  each frame rasterizes only what the observable state diff says changed
+  (Style signature, touch set, latches, pane dirty marks, ROT) and blits.
+  Regional class: touch diffs patch the affected cells' extents grown to the
+  item-extent closure (`render/board.py`); pane/mode/latch/pad-zone changes
+  are full frames; knobs stay pane-mediated (full at close).  Zero
+  input-handler edits — the damage is derived from observable state, so the
+  frozen boundary is untouched and the probe seams hold by construction.
+  Gate: 12 damage-parity pins in style_probe (press/release across bands,
+  the erosion carve, contour, hardmix, rot90) — the pins caught three real
+  bugs before landing: the closure computed after P0, the glow's true reach
+  (the radial stretches ×iw/ih — covering items must join), and the dither's
+  closure clip inheriting even-odd (overlapping rects cancel); plus the
+  opacity pane pin caught the store needing a clear before every full
+  raster (a translucent backdrop is not idempotent over the prior frame).
+  Measured: same-cell drag 10.31 → **0.09 ms**; press patches 2.4–4.6 ms.
+- **R3+ (operator protocol, standing):** each pass restructured from here
+  on gets a ROLLING Argon verification — an updated manifest entry for that
+  component, dispatched while the next pass is restructured, so component
+  N is verified before N+1 moves.  Pixel-identity itself stays with the
+  byte gate (sha256 over every canonical theme — strictly stronger than
+  vision for that claim); Argon's brief per component is the VISUAL
+  CHARACTER an evidence sheet carries (the component across its knob/theme
+  matrix, checked against the vault's prior evidence renders) — catching
+  semantic drift at states the sampled pins do not reach.
 - **R4 — allocations/ceiling:** manual-blend scratch reuse, glow-band group
   reuse, `_KEY_NOISE` LRU ceiling; budget re-measured against §4.2.
-- **R5 — Argon vision pass** over the finished artifact + full §5 checklist.
+- **R5 — the final Argon vision pass** over the finished artifact + full
+  §5 checklist — under the rolling protocol this is the LAST rolling entry,
+  not a separate big-bang.
