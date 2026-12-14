@@ -465,6 +465,22 @@ rotates the same way (never complementing); zero restores byte-verbatim.  The kn
 Sheen/Trough/Alpha (the shared rebuilt-stops path) and join the §96 saved-mode marking via the
 pane-aware CONTROL_KNOBS/vk remap.
 
+**3.10r — §103: concentric — the glow's shape as a gradient mode** (2026-12-14; the
+operator: "reference glow for any of the chromo themes for 'shape' then provide a gradient
+settings gradient with the same frequency all gradients have. the 'shape' reference is to help
+obtain a concentric look on all keys no matter the shape").
+The Orient cycle gains `concentric` (tide → horizontal → vertical → **concentric** → off):
+`paint_flow` builds a `RadialGradient` from the face's own centre — the pressed-key glow's
+circular geometry as the reference — carrying the VERY SAME ramp stops (the same frequency every
+gradient has), with **r1 = the face's short half-axis** so the full ramp completes inside every
+key: a letter key reads the whole ring set, a wide key reads the rings clipped with the far
+corners extending onto the base plateau (cairo's clamp past the last stop) — the concentric look
+on every key no matter its shape.  The per-key phase (the tide's diagonal step) offsets each
+key's ring START radius, so the rings drift across the board like the tide's wave; the origin
+joystick still rides the centre; every existing knob (blend, flip, invert, Alpha, Trough, Sheen,
+the sheen HSV) composes because they all act on the shared stop table.  Unselected themes render
+byte-identically — all 14 canonical hashes and chromo-quake's unchanged.
+
 **3.10o — §100: Sheen — control over the light plateau, the hue-shifting section** (2026-12-13;
 the operator: "how can we control the section of the gradient that is causing the hue of shift in
 normal blend mode?").

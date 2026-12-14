@@ -1155,7 +1155,7 @@ class AppearancePaneTests(unittest.TestCase):
             self.assertGreater(b, 200)             # the light plateau: lerp(blue -> white, 0.62)
 
             # back to off: flat again, the theme's own look
-            for _ in range(3):                     # tide -> horizontal -> vertical -> off
+            for _ in range(4):        # tide -> horizontal -> vertical -> concentric -> off
                 self.app.open_panel("gradient")
                 self.app.gradient_release("orient")
                 self.app.close_panel()
@@ -1535,6 +1535,10 @@ class GradientPaneTests(unittest.TestCase):
         self.assertEqual(self.word("grad-origin"), "0,0")
         self.assertEqual(st.grad_orient, "vertical")
         self.release("orient")
+        self.assertEqual(self.word("grad-orient"), "concentric",
+                         "103: the radial mode sits before the switch")
+        self.assertEqual(st.grad_orient, "concentric")
+        self.release("orient")
         self.assertEqual(self.word("grad-orient"), "off")   # the switch: gradients disabled
         self.assertEqual(st.grad_orient, "off")
         self.assertFalse(st.flow_on)
@@ -1692,6 +1696,62 @@ class GradientPaneTests(unittest.TestCase):
         self.app.close_panel()
         self.ns["remove_word"]("grad-hue")
         self.app.st.apply()
+
+    def test_concentric_rings_on_every_face(self):
+        """\u00a7103: the 'concentric' orient maps the SAME ramp stops radially
+        from each face's own centre - the pressed-key glow's circular
+        shape as the reference - so every key reads rings no matter its
+        shape: bright centre, the base at ALL four edges (a linear ramp
+        cannot do that), the full ramp completing inside the face, and the
+        per-key phase stepping the ring's start like the tide's drift.
+        The Orient cycle passes through it; unselected themes render
+        byte-identically."""
+        import cairo
+        st = self.app.st
+        self.ns["write_word"]("grad-orient", "concentric")
+        st.apply()
+        base = (0.0, 0.06, 1.0)
+        try:
+            surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 200, 80)
+            cr = cairo.Context(surf)
+
+            def ring(phase):
+                cr.set_source_rgb(*base); cr.paint()
+                self.app.paint_flow(cr, 0, 0, 200, 80, base, phase)
+                d, stride = bytes(surf.get_data()), surf.get_stride()
+                def px(x, y):
+                    j = int(y) * stride + int(x) * 4
+                    return tuple(d[j + k] for k in (2, 1, 0))
+                return px, d, stride
+
+            px, d, stride = ring(0.0)
+            c, l, r = px(100, 40), px(8, 40), px(192, 40)
+            t_, b = px(100, 6), px(100, 74)
+            self.assertGreater(sum(c), sum(l) + 60,
+                               "bright centre, dark both x-ends")
+            self.assertGreater(sum(c), sum(t_) + 60,
+                               "dark above - the full ramp inside the face")
+            self.assertLess(abs(sum(l) - sum(r)), 30, "x-symmetric rings")
+            self.assertEqual((0, 15, 255), l, "the rim reads the base")
+            # the phase steps the ring's start: the mid-ring radius moves
+            _, d180, _ = ring(180.0)
+            j = 40 * stride + 130 * 4
+            self.assertNotEqual(tuple(d[j + k] for k in (2, 1, 0)),
+                                tuple(d180[j + k] for k in (2, 1, 0)),
+                                "the per-key phase steps the ring's start")
+            # the Orient cycle passes through it
+            self.app.open_panel("gradient")
+            seen = []
+            for _ in range(6):
+                self.release("orient")
+                seen.append(self.word("grad-orient"))
+            self.assertEqual(seen, ["off", "tide", "horizontal",
+                                     "vertical", "concentric", "off"],
+                             "the full cycle from concentric, wrapping home")
+            self.app.close_panel()
+        finally:
+            self.ns["remove_word"]("grad-orient")
+            st.apply()
 
     def test_the_advanced_hue_tunes_only_the_sheen(self):
         """\u00a7102: the Gradient pane's Hue/Sat/Val steppers tune ONLY the

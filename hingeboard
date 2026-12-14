@@ -511,13 +511,17 @@ def grad_orient_choice(default="tide"):
     exactly horizontal / vertical, the angle and origin zeroed on entry (the
     operator's request 2026-12-10: 'horizontal and vertical should start
     exactly horizontal and vertical').  'off' is the switch: no gradient
-    paints anywhere until the user cycles the Orient toggle."""
+    paints anywhere until the user cycles the Orient toggle.  'concentric'
+    (103) maps the very same ramp stops radially from each face's own
+    centre - the pressed-key glow's circular shape as the reference - so
+    every key reads concentric rings no matter its shape."""
     word = os.environ.get("HINGEBOARD_GRAD_ORIENT", "").strip().lower()
     if not word:
         word = knob_file_word("grad-orient").lower()
     if word == "wave":
         return "tide"                     # the pre-rename word, if a file carries it
-    return word if word in ("tide", "horizontal", "vertical", "off") else default
+    return word if word in ("tide", "horizontal", "vertical", "concentric", "off") \
+        else default
 
 
 def _grad_pair(word):
@@ -967,6 +971,9 @@ class Style:
         elif self.grad_orient == "vertical":
             deg += 90.0
         else:
+            # 'tide' and 'concentric' alike: the diagonal phase step - under
+            # concentric the phase steps each key's ring START radius, so
+            # the rings drift across the board like the tide's wave
             deg += (x + y) * 0.25
         if self.grad_flip:
             deg += 180.0
@@ -2954,11 +2961,25 @@ class App(Gtk.ApplicationWindow):
         the gradient's own colours - every stop its per-channel complement,
         the base fill untouched (request 2026-12-10: color inversion
         outside of blend mode).  The caller clips to the face."""
-        rad = math.radians(phase_deg % 360.0)
         cx, cy = x + w / 2 + ox * w, y + h / 2 + oy * h
-        r = (abs(w * math.cos(rad)) + abs(h * math.sin(rad))) / 2
-        g = cairo.LinearGradient(cx - math.cos(rad) * r, cy - math.sin(rad) * r,
-                                 cx + math.cos(rad) * r, cy + math.sin(rad) * r)
+        if self.st.grad_orient == "concentric":
+            # 103: the glow's radial shape as the reference - the SAME ramp
+            # stops (the same frequency every gradient has), mapped from
+            # the face's own centre: concentric rings on every key no
+            # matter its shape.  r1 = the face's SHORT half-axis, so the
+            # full ramp completes inside every key (a wide face reads the
+            # rings clipped; the far corners extend past the last stop,
+            # the base, by cairo's clamp).  The per-key phase steps the
+            # ring's start radius, so the ensemble drifts like the tide's
+            # wave; the origin offsets still ride the centre.
+            r1 = max(2.0, min(w, h) / 2.0)
+            r0 = ((phase_deg % 360.0) / 360.0) * r1
+            g = cairo.RadialGradient(cx, cy, r0, cx, cy, r1)
+        else:
+            rad = math.radians(phase_deg % 360.0)
+            r = (abs(w * math.cos(rad)) + abs(h * math.sin(rad))) / 2
+            g = cairo.LinearGradient(cx - math.cos(rad) * r, cy - math.sin(rad) * r,
+                                     cx + math.cos(rad) * r, cy + math.sin(rad) * r)
         stops = wave_flow_stops(base)
         kt = self.st.grad_trough / 100.0      # 99: the dip's depth, 100 = canonical
         kl = self.st.grad_light / 100.0       # 100: the light plateau's wash toward white
@@ -4098,7 +4119,7 @@ class App(Gtk.ApplicationWindow):
             # gradient switch (request 2026-12-11: 'all themes should be able
             # to have gradients enabled and disabled') - every non-flow theme
             # starts there, so the engine waits for this tap
-            order = ("tide", "horizontal", "vertical", "off")
+            order = ("tide", "horizontal", "vertical", "concentric", "off")
             w = order[(order.index(st.grad_orient) + 1) % len(order)] if st.grad_orient in order else "tide"
             write_word("grad-orient", w)
             if w in ("horizontal", "vertical"):
