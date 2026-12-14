@@ -465,6 +465,28 @@ rotates the same way (never complementing); zero restores byte-verbatim.  The kn
 Sheen/Trough/Alpha (the shared rebuilt-stops path) and join the §96 saved-mode marking via the
 pane-aware CONTROL_KNOBS/vk remap.
 
+**3.10x — §107: contour — the Cornsweet center on the fill's boundary** (2026-12-14; the
+operator: "shadowbox may not be appropriate. keep it as concentric and name the fixed gradient im
+requesting something else. both gradients should reach the boundry of the fill", after the
+interrupted first draft of the same geometry).
+The banded rings STAY as `concentric` (104/106c verbatim — the doubled origin included); the
+fixed geometry is its own mode, `contour`, in the cycle beside it (tide → horizontal → vertical →
+concentric → **contour** → off).  The Cornsweet ramp's CENTER — the trough — lands directly on
+the fill's boundary edge: the rim band is the dip, the interior rising smoothly onto the plateau
+on ~26 interpolated inset fills (the earlier 9-stop fills read as harsh bands — the operator's
+complaint), so the character matches the linear styles.  **Flip mirrors the polarity exactly as
+the other gradients' toggle** — the interior rises onto the LIGHT plateau while the trough stays
+on the boundary (the inset follows the inward progression; only the colour mirrors).  **Both
+modes reach the fill's boundary**: the rings' rim is the base, the contour's rim is the trough.
+The angle's phase and the origin move the landing inward at single weight (the 106c doubling was
+the operator's 'wrong move' and stays with the banded rings only).  Pinned: the edge (1px in)
+reads (0,9,166) rising monotonically (0,13,233) → the base (0,15,255) at the core; flipped the
+edge reads the exact trough (0,8,140) with the light plateau at the core; the origin 0.25 moves
+8,216 px; the smooth monotonic rise on all four edges (the dip reaches the boundary, corners
+included).  Two build bugs caught by the probe before landing: the interpolated fills painted
+inside-out (the later, larger fills erased the deeper ones — everything read the trough), and
+the flip mirrored the INSET along with the colour (the anchor slid off the boundary).
+
 **3.10w — §106c: the origin's concentric weight doubled** (2026-12-14; the operator: "can we
 increase the affect origin has on the concentric gradient (only) 2x the affect").
 One line: `r0 += 2.0·(ox+oy)·r1` — the origin stick's push on the concentric ring start carries

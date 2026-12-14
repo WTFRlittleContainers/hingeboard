@@ -514,13 +514,20 @@ def grad_orient_choice(default="tide"):
     paints anywhere until the user cycles the Orient toggle.  'concentric'
     (103) maps the very same ramp stops radially from each face's own
     centre - the pressed-key glow's circular shape as the reference - so
-    every key reads concentric rings no matter its shape."""
+    every key reads concentric rings no matter its shape.  'contour'
+    (107) is the companion mode the operator requested: the Cornsweet
+    ramp's CENTER - the trough - landing directly on the fill's boundary
+    edge, the interior rising smoothly onto the plateau, smooth as the
+    linear styles, flip and invert behaving exactly as they do everywhere
+    else; BOTH modes reach the fill's boundary - the rings' rim is the
+    base, the contour's rim is the trough."""
     word = os.environ.get("HINGEBOARD_GRAD_ORIENT", "").strip().lower()
     if not word:
         word = knob_file_word("grad-orient").lower()
     if word == "wave":
         return "tide"                     # the pre-rename word, if a file carries it
-    return word if word in ("tide", "horizontal", "vertical", "concentric", "off") \
+    return word if word in ("tide", "horizontal", "vertical",
+                            "concentric", "contour", "off") \
         else default
 
 
@@ -2996,23 +3003,31 @@ class App(Gtk.ApplicationWindow):
         the base fill untouched (request 2026-12-10: color inversion
         outside of blend mode).  The caller clips to the face."""
         cx, cy = x + w / 2 + ox * w, y + h / 2 + oy * h
-        concentric = self.st.grad_orient == "concentric"
-        if concentric:
-            # 103/104/106c: the glow's shape as the reference, but the rings
-            # FOLLOW THE FACE - inset rounded-rect fills, not a clipped
-            # circle (the operator: 'it looks like a perfect circle inside
-            # of the rectangular buttons i imagined it would follow the
-            # shape of the key').  r1 = the face's SHORT half-axis so the
-            # full ramp completes inside every key.  The joysticks move
-            # the gradient INWARDS: the angle's phase steps the ring
-            # start, and the origin's stick adds to it at DOUBLE weight
-            # (106c: 'increase the affect origin has on the concentric
-            # gradient (only) 2x the affect' - the linear modes' origin
-            # keeps its own single-weight centre shift), so the whole
-            # ring set rides deeper into the face.
+        rings = self.st.grad_orient in ("concentric", "contour")
+        if rings:
+            # 103/104/107: the rings FOLLOW THE FACE - inset rounded-rect
+            # fills, never a clipped circle.  r1 = the face's SHORT
+            # half-axis so the full ramp completes inside every key.
+            # CONCENTRIC is 104/106c verbatim - the banded rings, their
+            # start stepped by the angle's phase and pushed by the origin
+            # at the doubled weight.  CONTOUR (107) is the companion the
+            # operator requested: the Cornsweet ramp's CENTER - the
+            # trough - lands directly on the fill's boundary edge (the
+            # anchor, moved inward by the angle's phase and the origin at
+            # single weight), the interior rising smoothly onto the
+            # plateau on ~26 interpolated fills; flip mirrors the polarity
+            # exactly as the other gradients' toggle, and invert/Sheen/
+            # Trough/Spread/Alpha compose on the shared stop table.  BOTH
+            # modes reach the boundary: the rings' rim is the base, the
+            # contour's rim is the trough.
             r1 = max(2.0, min(w, h) / 2.0)
-            r0 = ((phase_deg % 360.0) / 360.0) * r1 + 2.0 * (ox + oy) * r1
-            r0 = max(0.0, min(0.95 * r1, r0))
+            if self.st.grad_orient == "concentric":
+                r0 = ((phase_deg % 360.0) / 360.0) * r1 + 2.0 * (ox + oy) * r1
+                r0 = max(0.0, min(0.95 * r1, r0))
+            else:
+                phase0 = (phase_deg - (180.0 if self.st.grad_flip else 0.0)) % 360.0
+                r0 = (phase0 / 360.0) * r1 + (ox + oy) * r1
+                r0 = max(0.0, min(0.95 * r1, r0))
         else:
             rad = math.radians(phase_deg % 360.0)
             r = (abs(w * math.cos(rad)) + abs(h * math.sin(rad))) / 2
@@ -3076,27 +3091,71 @@ class App(Gtk.ApplicationWindow):
             # guard keeps the canonical float-exact)
             stops = tuple((min(1.0, max(0.0, 0.5 + (p - 0.5) * ks)), col)
                           for p, col in stops)
-        if concentric:
-            # 104: the rings painted as inset fills - outermost first, each
-            # smaller shape on top, so the bands keep the earlier colours
-            # and the ramp reads light-core -> dip band -> base-rim, the
-            # very same stops and positions the linear modes carry.  The
-            # corner radius shrinks with the inset, so the rings follow
-            # the face's own rounded shape.
+        if rings:
+            # 104/107: the rings painted as inset fills - outermost first,
+            # each smaller shape on top, the corner radius shrinking with
+            # the inset so the rings follow the face's own rounded shape.
             alpha = self.st.grad_alpha
             frad = max(2.0, min(8.0, w / 4, h / 4) - 2.5)
-            cr.set_source_rgba(*base, alpha)
+            if self.st.grad_orient == "concentric":
+                cr.set_source_rgba(*base, alpha)
+                rrect(cr, x, y, w, h, frad)
+                cr.fill()                   # the rim: the base (the last stop)
+                for pos, col in reversed(stops):
+                    if pos >= 1.0:
+                        continue            # the rim fill already carries it
+                    i = r0 + (1.0 - pos) * (r1 - r0)
+                    fw, fh = w - 2 * i, h - 2 * i
+                    if fw < 2.0 or fh < 2.0:
+                        continue
+                    rrect(cr, x + i, y + i, fw, fh, max(0.0, frad - i))
+                    cr.set_source_rgba(*col, alpha)
+                    cr.fill()
+                return
+            # 107: CONTOUR - the trough ON the boundary edge (the anchor),
+            # the interior rising smoothly onto the plateau; flip mirrors
+            # which half shows, exactly the other gradients' polarity toggle
+            anchor = r0
+            pts = [p for p, _ in stops]
+
+            def ramp_at(p):
+                # the stop table's colour at an arbitrary position
+                if p <= pts[0]:
+                    return stops[0][1]
+                for k in range(len(pts) - 1):
+                    if pts[k] <= p <= pts[k + 1]:
+                        a0, c0 = stops[k]
+                        a1, c1 = stops[k + 1]
+                        t = (p - a0) / (a1 - a0) if a1 > a0 else 0.0
+                        return tuple(c0[j] + (c1[j] - c0[j]) * t for j in range(3))
+                return stops[-1][1]
+            half = 0.5
+            lo = half                        # the trough end of the visible half
+            cr.set_source_rgba(*ramp_at(lo), alpha)
             rrect(cr, x, y, w, h, frad)
-            cr.fill()                       # the rim: the base (the last stop)
-            for pos, col in reversed(stops):
-                if pos >= 1.0:
-                    continue                # the rim fill already carries it
-                i = r0 + (1.0 - pos) * (r1 - r0)
+            cr.fill()                       # the rim band: the trough, at the anchor
+            N = 26
+            for k in range(1, N + 1):
+                t = k / float(N)                 # the inward progression (the inset)
+                p = half + (1.0 - half) * t       # the ramp position
+                if self.st.grad_flip:
+                    p = 1.0 - p                  # the polarity mirror - COLOUR only;
+                                                # the trough stays on the boundary
+                col = ramp_at(p)
+                i = anchor + t * (r1 - anchor)
                 fw, fh = w - 2 * i, h - 2 * i
                 if fw < 2.0 or fh < 2.0:
                     continue
                 rrect(cr, x + i, y + i, fw, fh, max(0.0, frad - i))
                 cr.set_source_rgba(*col, alpha)
+                cr.fill()
+            # the innermost core: the plateau the rise lands on
+            core = ramp_at(1.0 if not self.st.grad_flip else 0.0)
+            ic = anchor + (1.0 - half) / (1.0 - half) * (r1 - anchor)
+            fw, fh = w - 2 * r1, h - 2 * r1
+            if fw >= 2.0 and fh >= 2.0:
+                rrect(cr, x + r1, y + r1, fw, fh, max(0.0, frad - r1))
+                cr.set_source_rgba(*core, alpha)
                 cr.fill()
             return
         for pos, col in stops:
@@ -4211,7 +4270,7 @@ class App(Gtk.ApplicationWindow):
             # gradient switch (request 2026-12-11: 'all themes should be able
             # to have gradients enabled and disabled') - every non-flow theme
             # starts there, so the engine waits for this tap
-            order = ("tide", "horizontal", "vertical", "concentric", "off")
+            order = ("tide", "horizontal", "vertical", "concentric", "contour", "off")
             w = order[(order.index(st.grad_orient) + 1) % len(order)] if st.grad_orient in order else "tide"
             write_word("grad-orient", w)
             if w in ("horizontal", "vertical"):

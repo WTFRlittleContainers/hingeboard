@@ -1155,7 +1155,7 @@ class AppearancePaneTests(unittest.TestCase):
             self.assertGreater(b, 200)             # the light plateau: lerp(blue -> white, 0.62)
 
             # back to off: flat again, the theme's own look
-            for _ in range(4):        # tide -> horizontal -> vertical -> concentric -> off
+            for _ in range(5):   # tide->horizontal->vertical->concentric->contour->off
                 self.app.open_panel("gradient")
                 self.app.gradient_release("orient")
                 self.app.close_panel()
@@ -1536,8 +1536,12 @@ class GradientPaneTests(unittest.TestCase):
         self.assertEqual(st.grad_orient, "vertical")
         self.release("orient")
         self.assertEqual(self.word("grad-orient"), "concentric",
-                         "103: the radial mode sits before the switch")
+                         "103: the banded rings sit before the contour")
         self.assertEqual(st.grad_orient, "concentric")
+        self.release("orient")
+        self.assertEqual(self.word("grad-orient"), "contour",
+                         "107: the edge-anchored companion")
+        self.assertEqual(st.grad_orient, "contour")
         self.release("orient")
         self.assertEqual(self.word("grad-orient"), "off")   # the switch: gradients disabled
         self.assertEqual(st.grad_orient, "off")
@@ -1753,8 +1757,8 @@ class GradientPaneTests(unittest.TestCase):
             for _ in range(6):
                 self.release("orient")
                 seen.append(self.word("grad-orient"))
-            self.assertEqual(seen, ["off", "tide", "horizontal",
-                                     "vertical", "concentric", "off"],
+            self.assertEqual(seen, ["contour", "off", "tide", "horizontal",
+                                     "vertical", "concentric"],
                              "the full cycle from concentric, wrapping home")
             self.app.close_panel()
         finally:
@@ -1834,6 +1838,81 @@ class GradientPaneTests(unittest.TestCase):
             self.app.latched = old_latched
             self.app.caps = old_caps
             self.app.touch = old_touch
+
+    def test_contour_lands_the_cornsweet_center_on_the_boundary(self):
+        """\u00a7107: 'contour' - the companion to the banded concentric rings
+        (the operator: 'keep it as concentric and name the fixed gradient
+        im requesting something else. both gradients should reach the
+        boundry of the fill').  The Cornsweet ramp's CENTER - the trough -
+        lands directly on the fill's boundary edge; the interior rises
+        smoothly onto the plateau (the base unflipped, the LIGHT plateau
+        flipped - the polarity mirror behaving exactly as the other
+        gradients' toggle); both modes reach the boundary; the origin
+        moves the landing inward at single weight; the cycle carries
+        both."""
+        import cairo
+        st = self.app.st
+        base = (0.0, 0.06, 1.0)
+        surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 200, 80)
+        cr = cairo.Context(surf)
+        stride = surf.get_stride()
+
+        def px(d, x, y):
+            j = int(y) * stride + int(x) * 4
+            return tuple(d[j + k] for k in (2, 1, 0))
+
+        def render(orient, flip=False, ox=0.0):
+            self.ns["write_word"]("grad-orient", orient)
+            if flip:
+                self.ns["write_word"]("grad-flip", "1")
+            else:
+                self.ns["remove_word"]("grad-flip")
+            st.apply()
+            st.grad_angle = 0.0
+            cr.set_source_rgb(*base); cr.paint()
+            self.app.paint_grad(cr, 0, 0, 200, 80, base, 0.0, ox, 0.0)
+            return bytes(surf.get_data())
+        try:
+            dc = render("concentric")
+            self.assertEqual(px(dc, 8, 40), (0, 15, 255),
+                             "concentric verbatim: the rim is the base")
+            self.assertEqual(px(dc, 100, 40), (158, 164, 255),
+                             "concentric verbatim: the light core")
+            dt = render("contour")
+            edge, dip, mid, core = px(dt, 1, 40), px(dt, 4, 40), px(dt, 100, 26), px(dt, 100, 40)
+            self.assertLessEqual(edge[2], 170,
+                                 "the trough lands on the boundary")
+            self.assertLess(edge[2], dip[2],
+                            "and the interior rises monotonically")
+            self.assertLess(dip[2], mid[2])
+            self.assertEqual(core, (0, 15, 255),
+                             "the core is the base plateau")
+            self.assertLessEqual(px(dt, 100, 1)[2], 170,
+                                 "all four edges carry the dip - it reaches the boundary")
+            self.assertLessEqual(px(dt, 100, 79)[2], 170)
+            df = render("contour", flip=True)
+            edgef, coref = px(df, 1, 40), px(df, 100, 40)
+            self.assertLessEqual(edgef[2], 170,
+                                 "flipped: the trough still on the boundary")
+            self.assertGreater(sum(coref), 350,
+                               "flipped: the interior rises onto the LIGHT plateau")
+            d25 = render("contour", ox=0.25)
+            moved = sum(1 for j in range(0, len(dt), 4)
+                        if dt[j:j + 3] != d25[j:j + 3])
+            self.assertGreater(moved, 300, "the origin moves the landing inward")
+            self.app.open_panel("gradient")
+            seen = []
+            for _ in range(7):
+                self.release("orient")
+                seen.append(self.word("grad-orient"))
+            self.assertIn("contour", seen)
+            self.assertIn("concentric", seen)
+            self.assertEqual(seen[-1], "off", "the cycle wraps through both")
+            self.app.close_panel()
+        finally:
+            self.ns["remove_word"]("grad-orient")
+            self.ns["remove_word"]("grad-flip")
+            st.apply()
 
     def test_the_spread_stick_and_settleable_quantization(self):
         """\u00a7106/\u00a7106b: Spread is a THIRD joystick beside angle and origin
