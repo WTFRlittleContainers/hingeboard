@@ -434,6 +434,22 @@ saved-mode orange semantics cover them; envs `HINGEBOARD_GRAD_ADV/_ALPHA/_TROUGH
 The absent words render the canonical flow byte-for-byte — the 16 originals compare clean and
 chromo-quake's hash is unchanged.
 
+**3.10o — §100: Sheen — control over the light plateau, the hue-shifting section** (2026-12-13;
+the operator: "how can we control the section of the gradient that is causing the hue of shift in
+normal blend mode?").
+That section is the **light plateau** — the top 37% of every ramp, whose colour is the base lerped
+62% toward white; that lerp is what washes the theme's hue pale in normal blend (and under §98's
+invert its complement is what flips the hue outright).  The deferred third knob joins the Advanced
+block's first row (Alpha | Trough | Sheen, the HSV row's 12-control shape): **Sheen**
+(`grad-light`, 0–100% step 10, default 100) scales the lerp — `light = _mixc(base, white,
+0.62·k)`: 100 is the canonical wash, 0 lands the plateau AT the base — the theme's own colour
+exactly, no hue shift at all (chromo-quake's face reads (159,91,83) end to end at 0 vs the
+canonical (219,193,190)→(159,91,83)).  The knob shares the §98/§99 light/trough computation, so it
+composes with Trough and with invert.  Byte-identity: the absent word renders the canonical ramp
+verbatim — the 16 originals compare clean, chromo-quake's hash unchanged, the canonical restores
+byte-for-byte after the knob.  Both orientations pass the layout checker with the row re-split
+(0.13/0.055/0.09 — the first 12-control split grazed 'Trough' in portrait at 39px).
+
 **3.10i — §93: the Gradient preview carries the Colors menu's changes** (2026-12-12; the
 operator: "gradient settings preview pane should display the changes active from the color
 settings menu. noise and erosion should be omitted from this preview (as it currently is)").

@@ -647,6 +647,22 @@ def grad_trough_choice():
         return 100
 
 
+def grad_light_choice():
+    """The light plateau's wash (100, the Advanced block): HINGEBOARD_GRAD_LIGHT,
+    then the grad-light word, then 100 - the canonical 0.62 lerp toward
+    white.  0-100 in steps of 10; 0 is the plateau AT the base - the
+    theme's own colour exactly, no hue shift in normal blend at all."""
+    word = os.environ.get("HINGEBOARD_GRAD_LIGHT", "").strip()
+    if not word:
+        word = knob_file_word("grad-light")
+    if not word:
+        return 100
+    try:
+        return min(100, max(0, int(word)))
+    except ValueError:
+        return 100
+
+
 def grad_adv_choice():
     """The Gradient pane's Advanced block (99): hidden until the user
     taps to expose it - HINGEBOARD_GRAD_ADV, then the grad-adv word, then
@@ -836,7 +852,7 @@ class Style:
                  "filled", "raised", "wave", "noise", "erosion", "bar_theme", "font_mask", "fill_mask",
                  "grad_orient", "grad_angle", "grad_ox", "grad_oy", "grad_blend", "grad_flip",
                  "grad_invert", "glow_power", "glow_size", "flow_on", "osk_alpha",
-                 "grad_alpha", "grad_trough",
+                 "grad_alpha", "grad_trough", "grad_light",
                  "composite", "hue_off", "sat_off", "val_off",
                  "c_base", "c_base_dim", "c_accent", "c_accent_dim")
 
@@ -862,6 +878,7 @@ class Style:
         self.grad_ox, self.grad_oy = grad_origin_choice()
         self.grad_alpha = grad_alpha_choice()      # 99: the flow layer's transparency
         self.grad_trough = grad_trough_choice()    # 99: the dip's depth
+        self.grad_light = grad_light_choice()      # 100: the light plateau's wash
         self.grad_blend = grad_blend_choice()
         self.grad_flip = grad_flip_choice()
         self.grad_invert = grad_invert_choice()
@@ -975,7 +992,7 @@ MODE_KNOBS = ("noise", "erosion", "glow-power", "glow-size", "bar-theme",
               "hue", "sat", "val",
               "font-mask", "fill-mask", "grad-orient", "grad-angle", "grad-origin",
               "grad-blend", "grad-flip", "grad-invert",
-              "grad-alpha", "grad-trough")
+              "grad-alpha", "grad-trough", "grad-light")
 # pane control id -> the knob it edits (the dirty marking keys on this)
 CONTROL_KNOBS = {
     "noise-": "noise", "noise+": "noise",
@@ -989,6 +1006,7 @@ CONTROL_KNOBS = {
     "adv": "grad-adv",
     "alpha-": "grad-alpha", "alpha+": "grad-alpha",
     "trough-": "grad-trough", "trough+": "grad-trough",
+    "sheen-": "grad-light", "sheen+": "grad-light",
     "hue-": "hue", "hue+": "hue", "sat-": "sat", "sat+": "sat", "val-": "val", "val+": "val",
 }
 TOGGLE_BLUE = (0.30, 0.83, 1.00)      # the actively-set toggle stroke in live mode
@@ -1179,6 +1197,7 @@ ENV_FOR = {"glow": ("HINGEBOARD_GLOW",),
            "val": ("HINGEBOARD_VAL",),
            "gradalpha": ("HINGEBOARD_GRAD_ALPHA",),
            "gradtrough": ("HINGEBOARD_GRAD_TROUGH",),
+           "gradlight": ("HINGEBOARD_GRAD_LIGHT",),
            "gradadv": ("HINGEBOARD_GRAD_ADV",)}
 
 
@@ -1425,7 +1444,8 @@ PANELS = {
     # horizontal / vertical: the angle and origin are zeroed on entry).
     "gradient": {
         "undo": ("grad-orient", "grad-angle", "grad-origin", "grad-blend", "grad-flip",
-                 "grad-invert", "grad-alpha", "grad-trough", "hue", "sat", "val"),
+                 "grad-invert", "grad-alpha", "grad-trough", "grad-light",
+                 "hue", "sat", "val"),
         "rows": [
             {"h": 0.15, "controls": [
                 {"kind": "pin", "id": "pin", "w": 0.07},
@@ -1503,14 +1523,18 @@ PANELS = {
 # so both panes read and edit the same shift.
 GRAD_ADV_ROWS = (
     {"h": 0.13, "controls": [
-        {"kind": "label", "id": "alpha-l", "w": 0.17, "dyn": "alpha-l"},
-        {"kind": "step", "id": "alpha-", "w": 0.09, "label": "-"},
-        {"kind": "label", "id": "alpha-v", "w": 0.15, "dyn": "alpha"},
-        {"kind": "step", "id": "alpha+", "w": 0.09, "label": "+"},
-        {"kind": "label", "id": "trough-l", "w": 0.17, "dyn": "trough-l"},
-        {"kind": "step", "id": "trough-", "w": 0.09, "label": "-"},
-        {"kind": "label", "id": "trough-v", "w": 0.15, "dyn": "trough"},
-        {"kind": "step", "id": "trough+", "w": 0.09, "label": "+"},
+        {"kind": "label", "id": "alpha-l", "w": 0.13, "dyn": "alpha-l"},
+        {"kind": "step", "id": "alpha-", "w": 0.055, "label": "-"},
+        {"kind": "label", "id": "alpha-v", "w": 0.09, "dyn": "alpha"},
+        {"kind": "step", "id": "alpha+", "w": 0.055, "label": "+"},
+        {"kind": "label", "id": "trough-l", "w": 0.13, "dyn": "trough-l"},
+        {"kind": "step", "id": "trough-", "w": 0.055, "label": "-"},
+        {"kind": "label", "id": "trough-v", "w": 0.09, "dyn": "trough"},
+        {"kind": "step", "id": "trough+", "w": 0.055, "label": "+"},
+        {"kind": "label", "id": "sheen-l", "w": 0.13, "dyn": "sheen-l"},
+        {"kind": "step", "id": "sheen-", "w": 0.055, "label": "-"},
+        {"kind": "label", "id": "sheen-v", "w": 0.09, "dyn": "sheen"},
+        {"kind": "step", "id": "sheen+", "w": 0.055, "label": "+"},
     ]},
     {"h": 0.13, "controls": [
         {"kind": "label", "id": "hue-l", "w": 0.11, "dyn": "hue-l"},
@@ -2427,6 +2451,7 @@ class App(Gtk.ApplicationWindow):
                 vk = {"noise-v": "noise", "erosion-v": "erosion",
                       "power-v": "glow-power", "size-v": "glow-size",
                       "alpha-v": "grad-alpha", "trough-v": "grad-trough",
+                      "sheen-v": "grad-light",
                       "hue-v": "hue", "sat-v": "sat", "val-v": "val"}.get(cid)
                 if mode_saved and vk and vk in (DIRTY.get(glow_choice()) or {}):
                     cr.set_source_rgb(*DIRTY_ORANGE)
@@ -2887,8 +2912,11 @@ class App(Gtk.ApplicationWindow):
                                  cx + math.cos(rad) * r, cy + math.sin(rad) * r)
         stops = wave_flow_stops(base)
         kt = self.st.grad_trough / 100.0      # 99: the dip's depth, 100 = canonical
-        if inv or kt < 1.0:
-            light = _mixc(base, (1.0, 1.0, 1.0), 0.62)
+        kl = self.st.grad_light / 100.0       # 100: the light plateau's wash toward white
+        if inv or kt < 1.0 or kl < 1.0:
+            # 100: the lerp factor scales with the Sheen knob - 0 lands the
+            # plateau AT the base (no hue shift); 100 is the canonical 0.62
+            light = _mixc(base, (1.0, 1.0, 1.0), 0.62 * kl)
             trough = tuple(base[i] * (0.55 + 0.45 * (1.0 - kt)) for i in range(3))
         if inv:
             # 98: invert complements the GRADIENT'S OWN FEATURES only - the
@@ -2909,10 +2937,11 @@ class App(Gtk.ApplicationWindow):
                      (0.53, _mixc(itrough, base, 0.75)),
                      (0.58, _mixc(itrough, base, 0.93)),
                      (0.63, base), (1.00, base))
-        elif kt < 1.0:
-            # 99: the Advanced block's Trough knob - the dip scaled toward
-            # the base (0 = no dip, a smooth light-to-base ramp); 100 is
-            # wave_flow_stops' own table verbatim (byte-identical)
+        elif kt < 1.0 or kl < 1.0:
+            # 99/100: the Advanced block's Trough and Sheen knobs - the dip
+            # scaled toward the base (0 = no dip) and the light plateau's
+            # wash scaled with the Sheen knob (0 = the plateau AT the base);
+            # both at 100 rebuild wave_flow_stops' own table verbatim
             stops = ((0.00, light), (0.37, light),
                      (0.42, _mixc(light, trough, 0.25)),
                      (0.47, _mixc(light, trough, 0.75)),
@@ -3757,6 +3786,12 @@ class App(Gtk.ApplicationWindow):
             if env_override("gradtrough"):
                 return "(env override)"
             return "%d%%" % st.grad_trough
+        if key == "sheen-l":
+            return "Sheen"
+        if key == "sheen":
+            if env_override("gradlight"):
+                return "(env override)"
+            return "%d%%" % st.grad_light
         if key == "readout":
             a = "(env)" if env_override("gradangle") else "%d\u00b0" % int(st.grad_angle)
             o = "(env)" if env_override("gradorigin") else "%+.2f,%+.2f" % (st.grad_ox, st.grad_oy)
@@ -3945,6 +3980,12 @@ class App(Gtk.ApplicationWindow):
                 return
             v = max(0, min(100, st.grad_trough + (10 if cid == "trough+" else -10)))
             (write_word("grad-trough", "%d" % v) if v != 100 else remove_word("grad-trough"))
+            st.apply(); self.area.queue_draw()
+        elif cid in ("sheen-", "sheen+"):
+            if env_override("gradlight"):
+                return
+            v = max(0, min(100, st.grad_light + (10 if cid == "sheen+" else -10)))
+            (write_word("grad-light", "%d" % v) if v != 100 else remove_word("grad-light"))
             st.apply(); self.area.queue_draw()
         elif cid in ("hue-", "hue+", "sat-", "sat+", "val-", "val+"):
             self.hsv_release(cid)          # the same words the Colors pane owns

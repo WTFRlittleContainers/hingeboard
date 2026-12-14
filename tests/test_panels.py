@@ -1651,7 +1651,8 @@ class GradientPaneTests(unittest.TestCase):
         self.assertIn("rotate", ids)
         self.release("adv")
         ids = [it[1][1] for it in self.app.items()]
-        for want in ("alpha-", "alpha+", "trough-", "hue-", "sat-", "val+"):
+        for want in ("alpha-", "alpha+", "trough-", "sheen-", "sheen+",
+                     "hue-", "sat-", "val+"):
             self.assertIn(want, ids, "the block is exposed")
         self.assertNotIn("rotate", ids, "the stick steps aside while exposed")
         self.assertEqual(self.word("grad-adv"), "on")
@@ -1724,6 +1725,35 @@ class GradientPaneTests(unittest.TestCase):
             st.rgb, st.red_labels, st.bar_theme = (0.0, 0.06, 1.0), True, True
             st.grad_orient, st.grad_angle = "tide", 0.0
             self.assertEqual(render(), base, "the canonical restores verbatim")
+            self.ns["write_word"]("grad-light", "0")
+            st.apply()
+            st.style, st.chromo, st.filled, st.raised = "chromo-tide", True, True, False
+            st.wave, st.flow_on, st.noise, st.erosion = "flow", True, 0, 0
+            st.glow_noise, st.font_mask, st.fill_mask = False, None, None
+            st.rgb, st.red_labels, st.bar_theme = (0.0, 0.06, 1.0), True, True
+            st.grad_orient, st.grad_angle = "tide", 0.0
+            sheen0 = render()
+            qk = next(it for it in self.app.items()
+                      if it[0] == "key" and it[2] == "q")
+            x, y, iw, ih = [int(v) for v in qk[3:7]]
+            stride = 654 * 4
+            row = y + ih // 3
+            j = row * stride + (x + 4 + int((iw - 8) * 0.05)) * 4
+            end = tuple(sheen0[j + k] for k in (2, 1, 0))
+            self.assertLess(abs(end[0] - 0), 60,
+                            "Sheen 0 lands the plateau AT the base's own colour")
+            j2 = row * stride + (x + 4 + int((iw - 8) * 0.95)) * 4
+            end2 = tuple(sheen0[j2 + k] for k in (2, 1, 0))
+            self.assertEqual(end, end2,
+                             "no hue shift: the light end equals the dark end")
+            self.ns["remove_word"]("grad-light")
+            st.apply()
+            st.style, st.chromo, st.filled, st.raised = "chromo-tide", True, True, False
+            st.wave, st.flow_on, st.noise, st.erosion = "flow", True, 0, 0
+            st.glow_noise, st.font_mask, st.fill_mask = False, None, None
+            st.rgb, st.red_labels, st.bar_theme = (0.0, 0.06, 1.0), True, True
+            st.grad_orient, st.grad_angle = "tide", 0.0
+            self.assertEqual(render(), base, "the canonical restores verbatim")
             self.ns["write_word"]("grad-alpha", "50")
             st.apply()
             st.style, st.chromo, st.filled, st.raised = "chromo-tide", True, True, False
@@ -1743,6 +1773,7 @@ class GradientPaneTests(unittest.TestCase):
             self.assertEqual(render(), base, "absent words are the canonical")
         finally:
             self.ns["remove_word"]("grad-trough")
+            self.ns["remove_word"]("grad-light")
             self.ns["remove_word"]("grad-alpha")
             st.apply()
             self.ns["ROT"] = old_rot

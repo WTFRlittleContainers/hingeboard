@@ -196,6 +196,7 @@ Environment variables for `hingeboard` (defaults are the Surface Duo's):
 | `HINGEBOARD_GRAD_ADV` | off | §99: `on` exposes the Gradient pane's Advanced block (Alpha, Trough, Hue/Sat/Val steppers) |
 | `HINGEBOARD_GRAD_ALPHA` | 100 | §99, Advanced: the whole gradient layer's transparency, 5–100% step 10 — a partial-alpha normal-mode flow reads as a tint over the base |
 | `HINGEBOARD_GRAD_TROUGH` | 100 | §99, Advanced: the dip's depth, 0–100% step 10 — 100 the canonical 0.55 trough, 0 no dip at all |
+| `HINGEBOARD_GRAD_LIGHT` | 100 | §100, Advanced: the light plateau's wash toward white, 0–100% step 10 — 100 the canonical 0.62 lerp (the section whose pale tint reads as the normal-mode hue shift), 0 the plateau AT the theme's own colour: no hue shift at all |
 | `HINGEBOARD_GLOW_POWER` | 1.0 | the pressed-key backlight's intensity, a multiplier on the glow presets' alphas: 0 (or `off`) kills the bleed entirely, 2.0 doubles it; the Appearance pane's Glow stepper |
 | `HINGEBOARD_GLOW_SIZE` | 1.0 | the pressed-key backlight's reach, a multiplier on the glow presets' spans: 0.5 hugs the key, 2.5 washes the neighbourhood; the Appearance pane's Size stepper |
 | `HINGEBOARD_GRAD_ORIENT` | `tide*` | the gradient's orientation and its switch: `tide` (chromo-tide's own), `horizontal`, `vertical` — or `off`, the gradient disabled for that theme (every theme can now switch gradients on and off; a theme that never had the flow starts `off`, rendering exactly as before); the Gradient pane's Orient cycle: tide → horizontal → vertical → off |
@@ -261,10 +262,12 @@ smoothly back onto the **untouched base** (the dark plateau IS the fill; `grad-i
 and colour toggles, not blend modes. Beside them sits **Adv** (§99): a tap exposes the pane's
 **Advanced block** (the `grad-adv` word persists the reveal) — the joystick row steps aside and
 two dense rows appear: **Alpha** (`grad-alpha`, 5–100%) — the whole gradient layer's transparency,
-so a normal-mode flow reads as a tint instead of the stark complement — and **Trough**
-(`grad-trough`, 0–100%) — the dip's depth scaled toward the base, 0 = no dip at all; then
-**Hue/Sat/Val** steppers writing the very words the Colors pane owns (§92's HSV, one store, two
-panes). One more tap hides the block and the stick returns; the absent words are the canonical
+so a normal-mode flow reads as a tint instead of the stark complement — **Trough**
+(`grad-trough`, 0–100%) — the dip's depth scaled toward the base, 0 = no dip at all — and **Sheen**
+(`grad-light`, 0–100%) — the light plateau's wash toward white, the very section whose pale tint
+reads as the normal-mode hue shift: 100 is the canonical 0.62 lerp, 0 lands the plateau AT the
+theme's own colour (§100).  Then **Hue/Sat/Val** steppers writing the very words the Colors pane
+owns (§92's HSV, one store, two panes). One more tap hides the block and the stick returns; the absent words are the canonical
 look, byte-for-byte. Revert cancels the pane's edits including these. The pane's preview is the
 engine's own: a letter, a dim key, a mode
 key and a wide (space-like) face, each rendered exactly as the board renders it — every element the
