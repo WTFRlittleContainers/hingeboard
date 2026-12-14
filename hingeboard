@@ -2919,17 +2919,20 @@ class App(Gtk.ApplicationWindow):
             light = _mixc(base, (1.0, 1.0, 1.0), 0.62 * kl)
             trough = tuple(base[i] * (0.55 + 0.45 * (1.0 - kt)) for i in range(3))
         if inv:
-            # 98: invert complements the GRADIENT'S OWN FEATURES only - the
-            # light plateau and the trough - rising smoothly back onto the
-            # BASE.  The dark plateau IS the fill colour (wave_flow_stops'
-            # own doc: 'the dark plateau is the base itself'), and the 76
-            # implementation complemented it too, flipping the whole face -
-            # which reads as 'inverting the fill' on a theme whose resting
-            # faces are its fill colour (the raised chromo-quake's rose).
-            # The rise-side mixes blend from the COMPLEMENTED trough onto
-            # the untouched base, so the ramp stays continuous - no seam.
-            ilight = tuple(1.0 - v for v in light)
-            itrough = tuple(1.0 - v for v in trough)
+            # 98/101: invert mirrors the gradient's OWN FEATURES within the
+            # BASE'S OWN HUE - the sheen becomes a SHADE (base scaled down,
+            # hue verbatim), the dip's floor a HIGHLIGHT toward white - and
+            # the rise blends back onto the untouched base, so the ramp
+            # stays continuous.  No per-channel complement anywhere: the 76
+            # amber flip (and 98's complemented sheen, which the Sheen knob
+            # could only SHARPEN - stepping it down drove 1-light toward the
+            # pure base complement, the most saturated yellow) read as 'the
+            # color shift from the base color of the fill'.  With the mirror,
+            # the hue cannot leave the fill's colour at any setting, and
+            # stepping Sheen or Trough toward 0 flattens the feature toward
+            # the base under invert exactly as it does without.
+            ilight = tuple(base[i] * (1.0 - 0.62 * kl) for i in range(3))
+            itrough = _mixc(base, (1.0, 1.0, 1.0), 0.45 * kt)
             stops = ((0.00, ilight), (0.37, ilight),
                      (0.42, _mixc(ilight, itrough, 0.25)),
                      (0.47, _mixc(ilight, itrough, 0.75)),

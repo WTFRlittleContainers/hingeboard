@@ -434,6 +434,24 @@ saved-mode orange semantics cover them; envs `HINGEBOARD_GRAD_ADV/_ALPHA/_TROUGH
 The absent words render the canonical flow byte-for-byte — the 16 originals compare clean and
 chromo-quake's hash is unchanged.
 
+**3.10p — §101: the inverted sheen mirrors within the base's hue — no amber, ever**
+(2026-12-13; the operator: "the offending part is the sheen. with invert on blue turns yellow. i
+need a way to adjust this part if i dont want the color shift from the base color of the fill.
+right now sheen stepper just sharpens the sheen").
+The Sheen knob's direction under invert was indeed backwards: `ilight = 1 − light`, so stepping
+Sheen DOWN drove light toward the base — driving its complement toward the PURE base complement,
+the most saturated yellow.  The knob could only sharpen what the operator wanted removed.  §101
+replaces the per-channel complement for the inverted features entirely: the inverted sheen is a
+**shade** — `base × (1 − 0.62·k)`, the hue verbatim — and the dip's floor a **highlight toward
+white** — `lerp(base→white, 0.45·k)`.  Both mirror the features' brightness excursions within the
+base's own hue; the rise blends back onto the untouched base as before.  Consequences: the blue
+tide inverts to a dark-blue sheen + bright-blue band + the blue base — zero yellow pixels
+anywhere on the face at any Sheen/Trough setting (pinned: 391 in-hue px, 0 yellow; Sheen 0 under
+invert reads the base flat, 0 yellow); the §76/§98 amber look is REPLACED (recoverable later as
+an option if ever wanted).  Sheen and Trough now behave identically with and without invert —
+stepping either toward 0 flattens its feature toward the base.  Invert OFF is untouched; the
+16 originals compare clean and chromo-quake's hash is unchanged.
+
 **3.10o — §100: Sheen — control over the light plateau, the hue-shifting section** (2026-12-13;
 the operator: "how can we control the section of the gradient that is causing the hue of shift in
 normal blend mode?").

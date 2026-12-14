@@ -1582,11 +1582,13 @@ class GradientPaneTests(unittest.TestCase):
         self.assertAlmostEqual(st.flow_phase(100, 60), 40.0)
 
     def test_invert_complements_colours(self):
-        """\u00a798: invert complements the gradient'S OWN FEATURES - the light
-        plateau and the trough - and rises back onto the UNTOUCHED base
-        (the dark plateau IS the fill: the \u00a776 code complemented it too,
-        which read as 'inverting the fill' on chromo-quake's raised rose
-        faces).  It still touches neither blend, flip, nor the axis."""
+        """\u00a798/\u00a7101: invert mirrors the gradient's OWN FEATURES within the
+        base's OWN HUE - the light plateau becomes a shade (base scaled
+        down), the dip's floor a highlight toward white - rising back onto
+        the UNTOUCHED base.  No per-channel complement anywhere (the \u00a776/\u00a798
+        amber flip read as 'the color shift from the base color of the
+        fill', and Sheen could only sharpen it).  It still touches neither
+        blend, flip, nor the axis."""
         import cairo
         st = self.app.st
         st.grad_orient, st.grad_angle = "tide", 0.0
@@ -1622,10 +1624,32 @@ class GradientPaneTests(unittest.TestCase):
                 j = row * stride + (x + 4 + int((iw - 8) * fx)) * 4
                 return tuple(data[j + k] for k in (2, 1, 0))
             light, dark = px(0.18), px(0.8)
-            self.assertLess(light[2], 40,
-                            "the light plateau complements: no blue left in it")
-            self.assertGreater(dark[2], 200,
-                               "the dark plateau is the BASE - the fill stays blue")
+            self.assertGreater(light[2], light[0] + 40,
+                               "\u00a7101: the inverted sheen is a SHADE in the base's "
+                               "own hue - a dark blue, never the amber complement")
+            self.assertLess(sum(light), sum(dark),
+                            "the sheen inverted: the bright wash became the dark shade")
+            self.assertEqual(dark, (0, 15, 255),
+                             "the dark plateau is the BASE - the fill stays blue")
+            self.ns["write_word"]("grad-light", "0")
+            st.apply()
+            st.style, st.chromo, st.filled, st.raised = "chromo-tide", True, True, False
+            st.wave, st.flow_on, st.noise, st.erosion = "flow", True, 0, 0
+            st.glow_noise, st.font_mask, st.fill_mask = False, None, None
+            st.rgb, st.red_labels, st.bar_theme = (0.0, 0.06, 1.0), True, True
+            st.grad_orient, st.grad_angle = "tide", 0.0
+            surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 654, 245)
+            self.app.draw(self.app.area, cairo.Context(surf), 654, 245)
+            data, stride = bytes(surf.get_data()), surf.get_stride()
+            self.assertEqual(px(0.18), (0, 15, 255),
+                             "\u00a7101: Sheen 0 flattens the inverted sheen onto the base")
+            self.ns["remove_word"]("grad-light")
+            st.apply()
+            st.style, st.chromo, st.filled, st.raised = "chromo-tide", True, True, False
+            st.wave, st.flow_on, st.noise, st.erosion = "flow", True, 0, 0
+            st.glow_noise, st.font_mask, st.fill_mask = False, None, None
+            st.rgb, st.red_labels, st.bar_theme = (0.0, 0.06, 1.0), True, True
+            st.grad_orient, st.grad_angle = "tide", 0.0
         finally:
             self.release("invert")
             self.assertEqual(self.word("grad-invert"), "0")

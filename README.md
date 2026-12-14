@@ -192,7 +192,7 @@ Environment variables for `hingeboard` (defaults are the Surface Duo's):
 | `HINGEBOARD_GRAD_ORIGIN` | `0,0` | the origin joystick's offset of the gradient's centre, face-relative `x,y` fractions clamped to ±0.5 |
 | `HINGEBOARD_GRAD_BLEND` | `normal` | how the gradient composites over the flat base fill: `normal` (replaces), `multiply`, `overlay`, `screen`, `hue`, `hsl` (the HSL luminosity transfer), `hardmix`, `pinlight` (the last two per-pixel — cairo has no operator for them) |
 | `HINGEBOARD_GRAD_FLIP` | off | mirror every gradient unit: the ramp's polarity reverses ("dark to light" ↔ "light to dark"); not a blend mode |
-| `HINGEBOARD_GRAD_INVERT` | off | §98: complement the gradient's OWN features — the light plateau and the trough — rising back onto the untouched base (the fill never flips); not a blend mode |
+| `HINGEBOARD_GRAD_INVERT` | off | §98/§101: mirror the gradient's OWN features WITHIN the base's own hue — the light plateau becomes a shade (base scaled down), the dip's floor a highlight toward white — rising back onto the untouched base; no per-channel complement anywhere, so the hue can never leave the fill's colour (Sheen/Trough scale the mirrored excursions); not a blend mode |
 | `HINGEBOARD_GRAD_ADV` | off | §99: `on` exposes the Gradient pane's Advanced block (Alpha, Trough, Hue/Sat/Val steppers) |
 | `HINGEBOARD_GRAD_ALPHA` | 100 | §99, Advanced: the whole gradient layer's transparency, 5–100% step 10 — a partial-alpha normal-mode flow reads as a tint over the base |
 | `HINGEBOARD_GRAD_TROUGH` | 100 | §99, Advanced: the dip's depth, 0–100% step 10 — 100 the canonical 0.55 trough, 0 no dip at all |

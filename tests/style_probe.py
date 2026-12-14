@@ -707,18 +707,20 @@ print("flip profile (was light, was dark):", ["%.0f" % v for v in fprof])
 assert fprof[0] < 50 and fprof[1] > 140, "the mirror: dark-to-light swapped"
 st.grad_flip = False
 
-# the invert toggle: the gradient's OWN FEATURES complement (the light
-# plateau and the trough) while the dark plateau - the BASE, the fill's
-# own colour - stays untouched (98: the 76 code complemented the dark stop
-# too, flipping the whole face, which read as 'inverting the fill' on
-# chromo-quake's raised rose).  Exact arithmetic on the tide base: light
-# (158,162,255) -> (97,93,0) amber, dark = the base (0,15,255) unchanged.
+# the invert toggle: the gradient's OWN FEATURES mirror WITHIN the base's
+# own hue (101) - the light plateau becomes a SHADE (base scaled down, hue
+# verbatim), the dip's floor a highlight toward white - while the dark
+# plateau - the BASE, the fill's own colour - stays untouched.  No
+# per-channel complement anywhere: the 76/98 amber flip read as 'the color
+# shift from the base color of the fill', and Sheen could only sharpen it.
+# Exact arithmetic on the tide base: light -> base x 0.38 = (0,6,97) a
+# dark blue, dark = the base (0,15,255) unchanged.
 st.grad_invert = True
 idata, istride = render_surface("off", "off")
 ipx = [_px_at(idata, istride, t) for t in (0.18, 0.8)]
 print("invert (light rgb, dark rgb):", ipx)
-assert ipx[0][2] < 20, "the light plateau complements: no blue left in it"
-assert 60 < 0.299 * ipx[0][0] + 0.587 * ipx[0][1] < 110, "the light stop's complement: dark amber"
+assert ipx[0][2] > ipx[0][0] + 40, "the inverted sheen is a shade IN the base's hue"
+assert ipx[0][2] < ipx[1][2], "and it is darker than the base plateau"
 assert ipx[1][2] > 200, "the dark plateau is the BASE: the fill stays blue"
 st.grad_invert = False
 st.grad_blend = "normal"
