@@ -1680,16 +1680,92 @@ class GradientPaneTests(unittest.TestCase):
             self.assertIn(want, ids, "the block is exposed")
         self.assertNotIn("rotate", ids, "the stick steps aside while exposed")
         self.assertEqual(self.word("grad-adv"), "on")
-        self.release("hue+")                       # the same store the Colors pane owns
-        self.assertEqual(self.word("hue"), "15")
+        self.release("hue+")                       # 102: the SHEEN's own word now
+        self.assertEqual(self.word("grad-hue"), "15")
+        self.assertIsNone(self.word("hue"),
+                          "the theme-wide hue word is never touched from here")
         self.release("adv")
         ids = [it[1][1] for it in self.app.items()]
         self.assertNotIn("alpha-", ids, "hidden again")
         self.assertIn("rotate", ids, "the stick returns")
         self.assertIsNone(self.word("grad-adv"))
         self.app.close_panel()
-        self.ns["remove_word"]("hue")
+        self.ns["remove_word"]("grad-hue")
         self.app.st.apply()
+
+    def test_the_advanced_hue_tunes_only_the_sheen(self):
+        """\u00a7102: the Gradient pane's Hue/Sat/Val steppers tune ONLY the
+        sheen - the grad-hue/grad-sat/grad-val words rotate the light
+        plateau's own colour while the fill, the trough and the rest of
+        the theme stay verbatim; they compose with invert (the shade
+        rotates too, never complementing); zero restores byte-verbatim."""
+        import cairo
+        st = self.app.st
+        old_rot, self.ns["ROT"] = self.ns["ROT"], 0
+        old_size = (self.app.area.w, self.app.area.h)
+        self.app.area.w, self.app.area.h = 654, 245
+        old_mode = (self.app.mode, self.app.pack_id, self.app.lrt)
+        self.app.mode, self.app.pack_id, self.app.lrt = "keys", None, None
+        old_latched, self.app.latched = self.app.latched, set()
+        old_caps, self.app.caps = self.app.caps, False
+        old_touch, self.app.touch = self.app.touch, {}
+
+        def own():
+            self.ns["write_word"]("glow", "chromo-tide")   # the palette follows the word
+            st.apply()
+            st.style, st.chromo, st.filled, st.raised = "chromo-tide", True, True, False
+            st.wave, st.flow_on, st.noise, st.erosion = "flow", True, 0, 0
+            st.glow_noise, st.font_mask, st.fill_mask = False, None, None
+            st.rgb, st.red_labels, st.bar_theme = (0.0, 0.06, 1.0), True, True
+            st.grad_orient, st.grad_angle, st.grad_blend = "tide", 0.0, "normal"
+        try:
+            own()
+
+            def render():
+                surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 654, 245)
+                self.app.draw(self.app.area, cairo.Context(surf), 654, 245)
+                return bytes(surf.get_data())
+
+            def px(d, fx):
+                qk = next(it for it in self.app.items()
+                          if it[0] == "key" and it[2] == "q")
+                x, y, iw, ih = [int(v) for v in qk[3:7]]
+                row = y + ih // 3
+                j = row * 654 * 4 + (x + 4 + int((iw - 8) * fx)) * 4
+                return tuple(d[j + k] for k in (2, 1, 0))
+
+            base = render()
+            self.assertEqual(px(base, 0.95), (0, 15, 255), "the canonical fill")
+            self.ns["write_word"]("grad-hue", "180")
+            st.apply(); own()
+            tuned = render()
+            self.assertEqual(px(tuned, 0.95), (0, 15, 255),
+                             "the FILL stays verbatim - the hue is sheen-only")
+            self.assertNotEqual(px(tuned, 0.05), px(base, 0.05),
+                                "the sheen's hue rotated")
+            self.ns["remove_word"]("grad-hue")
+            st.apply(); own()
+            self.assertEqual(render(), base, "zero restores byte-verbatim")
+            st.grad_invert = True
+            self.ns["write_word"]("grad-hue", "90")
+            st.apply(); own()
+            inv = render()
+            self.assertEqual(px(inv, 0.95), (0, 15, 255),
+                             "under invert the fill still stays verbatim")
+            self.ns["remove_word"]("grad-hue")
+        finally:
+            st.grad_invert = False
+            self.ns["remove_word"]("grad-hue")
+            self.ns["remove_word"]("grad-sat")
+            self.ns["remove_word"]("grad-val")
+            self.ns["write_word"]("glow", "chromo")
+            st.apply()
+            self.ns["ROT"] = old_rot
+            self.app.area.w, self.app.area.h = old_size
+            self.app.mode, self.app.pack_id, self.app.lrt = old_mode
+            self.app.latched = old_latched
+            self.app.caps = old_caps
+            self.app.touch = old_touch
 
     def test_alpha_and_trough_tune_the_flow(self):
         """\u00a799: the Advanced knobs reach the engine - Trough 0 lifts the

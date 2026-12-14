@@ -452,6 +452,19 @@ an option if ever wanted).  Sheen and Trough now behave identically with and wit
 stepping either toward 0 flattens its feature toward the base.  Invert OFF is untouched; the
 16 originals compare clean and chromo-quake's hash is unchanged.
 
+**3.10q — §102: the Advanced HSV tunes only the sheen** (2026-12-13; the operator: "cant
+the advanced 'hue' shift only the 'sheen' of the gradient?").
+The Advanced block's Hue/Sat/Val no longer write the Colors pane's theme-wide words — in the
+Gradient pane those steppers are SHEEN-SCOPED: `grad-hue` (−180..180 step 15, wraps),
+`grad-sat`/`grad-val` (−100..100 step 10), applied by `hsv_shift` (§92's own math) to the light
+plateau's stop only — the fill, the trough, the edges, the labels and the rest of the theme stay
+verbatim, and the same ids in the Colors pane keep the theme-wide shift (the release routing is
+per-pane; the dyn labels are pane-aware).  Verified on chromo-tide: `grad-hue 180` rotates the
+sheen to (255,249,158) while the fill reads (0,15,255) byte-verbatim; under invert the SHADE
+rotates the same way (never complementing); zero restores byte-verbatim.  The knobs compose with
+Sheen/Trough/Alpha (the shared rebuilt-stops path) and join the §96 saved-mode marking via the
+pane-aware CONTROL_KNOBS/vk remap.
+
 **3.10o — §100: Sheen — control over the light plateau, the hue-shifting section** (2026-12-13;
 the operator: "how can we control the section of the gradient that is causing the hue of shift in
 normal blend mode?").
