@@ -465,6 +465,19 @@ rotates the same way (never complementing); zero restores byte-verbatim.  The kn
 Sheen/Trough/Alpha (the shared rebuilt-stops path) and join the §96 saved-mode marking via the
 pane-aware CONTROL_KNOBS/vk remap.
 
+**3.10v — §106b: spread to 500, finer steps, stiffer sticks** (2026-12-14; the operator: "give
+me up to 500% spread. angle and origin should return to finer 1%. the joysticks themselves should
+feel stiffer").
+The spread range becomes **50–500** (rightward from the canonical: `100 + dx·400` — the ring's
+edge reaches 340, the full 500 requires the STIFF push past it; leftward stays `100 + dx·50` to
+50).  **The angle and origin return to fine steps** — 1-degree and 0.01.  **Stiffness**: the
+`PANE_JOY_GAIN` (0.6) constant scales every position stick's deflection — the finger must travel
+1/gain × R (past the ring's drawn edge, still inside the item's hit box) for a full deflection, so
+values settle instead of twitching; the ring's edge now reads 340 on the spread and 0.30 on the
+origin where it used to max them.  The rotate stick keeps its dead centre (direction, not
+position, is its value) and settles in single degrees.  The spread nub reads the EFFECTIVE
+deflection — 500 at the ring's edge, 100 centred, 50 at the left edge.
+
 **3.10u — §106: the Spread stick; settleable joysticks** (2026-12-14; the operator: "lets
 move the spread knob to a joystick alongside angle and origin. adjust the joystick sensitivity
 its hard to settle on specific values").

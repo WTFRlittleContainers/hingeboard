@@ -1836,11 +1836,13 @@ class GradientPaneTests(unittest.TestCase):
             self.app.touch = old_touch
 
     def test_the_spread_stick_and_settleable_quantization(self):
-        """\u00a7106: Spread is a THIRD joystick beside angle and origin (the
-        steppers leave the Advanced row); its x-axis walks 50-200 in 10s
-        with a dead centre at the canonical 100, the release writes the
-        word (100 removes it), and every joystick QUANTIZES so values
-        settle - the angle in 5-degree steps, the origin in 0.05s."""
+        """\u00a7106/\u00a7106b: Spread is a THIRD joystick beside angle and origin
+        (the steppers leave the Advanced row); its x-axis walks 50-500 in
+        10s with a dead centre at the canonical 100, the release writes
+        the word (100 removes it), and every joystick is STIFF
+        (PANE_JOY_GAIN: full range needs dragging past the ring's drawn
+        edge) with settleable steps - the angle in 1-degree, the origin
+        in 0.01s."""
         st = self.app.st
         old_size = (self.app.area.w, self.app.area.h)
         self.app.area.w, self.app.area.h = 654, 245
@@ -1852,11 +1854,15 @@ class GradientPaneTests(unittest.TestCase):
             sj = items["spread"]
             x, y, w, h = sj[3], sj[4], sj[5], sj[6]
             cx, cy, R = x + w / 2, y + h / 2, min(w, h) * 0.5
-            self.app.drag(sj, cx + 0.8 * R, cy)
-            self.assertEqual(st.grad_spread, 180, "the 10s, quantized")
+            lim = 1.0 / self.ns["PANE_JOY_GAIN"]
+            self.app.drag(sj, cx + lim * R, cy)
+            self.assertEqual(st.grad_spread, 500, "the full stiff push reaches 500")
+            self.app.drag(sj, cx + R, cy)
+            self.assertEqual(st.grad_spread, 340,
+                             "the ring's drawn edge no longer maxes it - stiffer")
             self.app.drag(sj, cx + 0.05 * R, cy)
             self.assertEqual(st.grad_spread, 100, "the dead centre")
-            self.app.drag(sj, cx - 1.5 * R, cy)
+            self.app.drag(sj, cx - lim * R, cy)
             self.assertEqual(st.grad_spread, 50, "clamped at 50")
             self.release("spread")
             self.assertEqual(self.word("grad-spread"), "50")
@@ -1867,15 +1873,15 @@ class GradientPaneTests(unittest.TestCase):
             rx, ry, rw, rh = rj[3], rj[4], rj[5], rj[6]
             self.app.drag(rj, rx + rw / 2 + 0.8 * min(rw, rh) * 0.5,
                           ry + rh / 2 - 0.3 * min(rw, rh) * 0.5)
-            self.assertLess(abs(st.grad_angle / 5 - round(st.grad_angle / 5)), 1e-9,
-                            "the angle settles in 5-degree steps")
+            self.assertLess(abs(st.grad_angle - round(st.grad_angle)), 1e-9,
+                            "the angle settles in 1-degree steps")
             oj = items["origin"]
             ox_, oy_, ow, oh = oj[3], oj[4], oj[5], oj[6]
             oR = min(ow, oh) * 0.5
             self.app.drag(oj, ox_ + ow / 2 + 0.6 * oR, oy_ + oh / 2 + 0.4 * oR)
-            self.assertLess(abs(st.grad_ox / 0.05 - round(st.grad_ox / 0.05)), 1e-9,
-                            "the origin settles in 0.05 steps")
-            self.assertLess(abs(st.grad_oy / 0.05 - round(st.grad_oy / 0.05)), 1e-9)
+            self.assertLess(abs(st.grad_ox / 0.01 - round(st.grad_ox / 0.01)), 1e-9,
+                            "the origin settles in 0.01 steps")
+            self.assertLess(abs(st.grad_oy / 0.01 - round(st.grad_oy / 0.01)), 1e-9)
             self.assertIn("Spread", self.app.panel_text("readout"))
             self.release("adv")
             ids = [it[1][1] for it in self.app.items()]
@@ -2189,17 +2195,18 @@ class GradientPaneTests(unittest.TestCase):
         stick = next(it for it in self.app.items() if it[1] == ("gradient", "origin"))
         _, _, _, x, y, w, h = stick
         cx, cy, R = x + w / 2, y + h / 2, min(w, h) * 0.5
-        self.app.drag(stick, cx + R, cy)                   # full right
+        lim = 1.0 / self.ns["PANE_JOY_GAIN"]               # 106b: the stiff push
+        self.app.drag(stick, cx + lim * R, cy)             # full right (past the ring)
         self.assertAlmostEqual(st.grad_ox, 0.5, places=4)
         self.assertAlmostEqual(st.grad_oy, 0.0, places=4)
         self.assertIsNone(self.word("grad-origin"))        # live only until release
-        self.app.drag(stick, cx + 0.4 * R, cy + 0.6 * R)   # down-right partial
+        self.app.drag(stick, cx + 0.4 * lim * R, cy + 0.6 * lim * R)   # down-right partial
         self.assertAlmostEqual(st.grad_ox, 0.2, places=4)
         self.assertAlmostEqual(st.grad_oy, 0.3, places=4)
         self.app.drag(stick, cx, cy)                       # centre tap recentres
         self.assertAlmostEqual(st.grad_ox, 0.0, places=4)
         self.assertAlmostEqual(st.grad_oy, 0.0, places=4)
-        self.app.drag(stick, cx - 0.6 * R, cy - 0.6 * R)   # up-left, inside the ring
+        self.app.drag(stick, cx - 0.6 * lim * R, cy - 0.6 * lim * R)   # up-left, the stiff push
         self.app.release(stick)
         self.assertEqual(self.word("grad-origin"), "-0.3,-0.3")
         self.app.st.apply()
@@ -2223,7 +2230,8 @@ class GradientPaneTests(unittest.TestCase):
             ostick = next(it for it in self.app.items() if it[1] == ("gradient", "origin"))
             _, _, _, ox0, oy0, ow, oh = ostick
             ocx, ocy, oR = ox0 + ow / 2, oy0 + oh / 2, min(ow, oh) * 0.5
-            self.app.drag(ostick, ocx + oR, ocy)          # origin is NOT blocked by the angle env
+            olim = 1.0 / self.ns["PANE_JOY_GAIN"]
+            self.app.drag(ostick, ocx + olim * oR, ocy)    # origin is NOT blocked by the angle env
             self.assertAlmostEqual(self.app.st.grad_ox, 0.5, places=4)
             self.app.release(ostick)
             self.assertEqual(self.word("grad-origin"), "0.5,0")
