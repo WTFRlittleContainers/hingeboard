@@ -1,0 +1,228 @@
+# Render layer — rewrite charter
+
+Branch `feat/render-pipeline`, cut from `185ffee` (§107's Argon-vision-PASS state,
+§111's deliberate rollback target; checksums verified at cut).  Scope: ONLY the
+graphical/rendering layer.  Frozen verbatim: input handling (touch/uinput/gamepad),
+layer shell + window/geometry, display-mode switching, the one-word knob-file
+schema, the supervisor contract (SIGUSR1/2, geometry file), layout packs.
+
+**The gate.** For any theme + knob state the rendered output stays byte-identical.
+Enforced by the existing battery: `scripts/byte-render.py` (15 canonical themes,
+654×245, the real paint path, PINNED sha256), `tests/style_probe.py` (pixel pins
+incl. mask parity, non-default knob states), `tests/test_panels.py` (62 tests ×3,
+preview-vs-board parity), the layout checker, and the smoke.
+
+All line references are at `185ffee`.
+
+## 1. Dependency map
+
+### 1.1 Frozen (never edited by this project)
+
+| Boundary | Symbols (lines at 185ffee) |
+|---|---|
+| Input: touch | `on_event` 3477, `t_begin` 3501, `t_move` 3537, `t_end` 3543, `raw_touch_start` 3563, `on_raw` 3578 |
+| Input: keys/uinput | `kbd/mouse/pad` UInput 1383, `seat_caps` 1386, `press` 3642, `release` 4428, `drag` 4307, `dir_update` 4405, `dpad_arrows` 4413, `repeat_start/tick` 4423–4427, `sync_caps` 4585, `release_mods` 4593, `type_text` 3632, `dictate` 3612, `on_dictate` 3622 |
+| Layer shell / window / geometry | `App.__init__` window wiring 1640–1671, `apply_geometry` 1871, `start_latch` 4571, `display_mode` 4558, `screens_mode` 1852, `monitor` 1858, `mm` 1834, `poll_ext` 1823, `poll_windows` 3696, `set_notouch` 1843, `quit` 4607, `activate` 4623, `on_term` 4660, `on_geometry` 4666, `on_reload` 4684, early SIGUSR handlers 22–33 |
+| Layout packs | `lpack_startup` 1674, `set_pack` 1690, `leave_pack` 1708, `enter_pack` 1717, `reload_packs` 1735, `pack_tick` 1750, `apply_effects` 1755, `PACKS` import 50–56 |
+| Word-file schema | `config_word_path` 1047, `MODE_FILE`/`MODE_KNOBS`/`CONTROL_KNOBS`/`ENV_FOR` 1063–1283, `write_word` 1153, `remove_word` 1186, `saved_word_path` 1112, `saved_store_word` 1120, `saved_seed` 1220 — the FILES and vocabulary are frozen; the readers below are shared |
+
+### 1.2 Pure render (the rewrite's body)
+
+| Component | Lines | Notes |
+|---|---|---|
+| `App.draw` — the board pipeline | 2057–2484 | backdrop 2063–2079; panel branch 2084–2104; pre-scan + glow 2105–2128; item loop 2131–2375 (zones 2134–2158, bar 2203–2229, faces/fills 2159–2292, labels 2298–2375); `masked_flow_paint` 2446–2473; `draw_overlays` 2376–2391; `dither_paint` ×2 2392–2444 |
+| Gradient engine | `paint_wave` 2985, `paint_flow` 2993–3169, `paint_grad` 3171, `paint_flow_manual` 3189 | stops table rebuilt per face per frame; manual modes allocate 2 surfaces/face |
+| Pressed-glow | `draw_glow` 3227, `draw_glow_bands` 3255 | bands: 18 fills + a group per press |
+| Labels / quake blit | `draw_quake_label` 2037, `quake_font_sheet` 191, `_quake_label_scale` 221 | sheet cached per scale |
+| Pattern generators | `glow_noise_pattern` 742 (seed 0xC0FFEE, cached), `key_noise_pattern` 840 (seed 0xB1A5, cached/scale), `wave_band_colors` 871, `wave_flow_stops` 890 | |
+| Chrome | `bar_icon_color` 2025, `draw_stick` 3289, `draw_dpad` 3306, `draw_icon` 3333 | |
+| Helpers | `rrect` 1373, `merge_rects` 1351 | render-only consumers |
+| Panel previews (ride the real engine by standing rule) | `draw_panel_rows` 2486, `draw_gradient_sample` 2677, `draw_theme_sample` 2797 | pixel-pinned vs the board in `test_panels.py` |
+
+### 1.3 Shared (thin render-only facade — render must not reach past these)
+
+| Module | Lines | Render's consumption | Non-render consumers (why it is shared) |
+|---|---|---|---|
+| `Style` + `apply()` | 911–1009 | every look decision | panes (on-state chrome, dirty marking) |
+| knob readers `*_choice()` | 231–839 | via `apply()` | pane release handlers |
+| word store I/O | 1131–1217 | via readers | pane writes/revert (`write_word`, `read_word_file`) |
+| geometry `frame`/`items`/`layout`/`hit`/`to_frame` | 1906–2022 | item rects + labels | touch hit-testing, panel rows |
+| constants `K`/`KEYS`/`BAR`/`GLOW_PRESETS`/`CHROMO_PALETTES`/`PAD_COLORS`/`LETTERS`/`SHIFTED`/`MODE_KEYS`/`GLOW_KINDS` | 71–151 | layout + palette | input codes, tests |
+| `PANELS` spec + `mode_choice`/`glow_choice`/`DIRTY` | — | pane chrome reads the pane's own state | pane logic owns it; render of pane chrome stays pane-owned |
+
+### 1.4 The render facade (what `draw()` actually consumes — the R2 interface)
+
+`st` (all 38 `Style` slots) · `items()` rect list · `touch`/`latched`/`caps`/`stick_origin`/`sticks`/`dpad`/`hover`/`dict_state`/`notouch`/`windows` · `mode`/`pack_id`/`lrt`/`panel` · `screens_mode()`/`touchpad_on()`/`touchpad_mode()`/`ext` · `composite_surface` · module constants (`ROT`, `TOP_PAD`, palettes, masks).  R2 assembles these into one `RenderContext` object handed to the pass modules; the probe seam (`app.st` direct assignment + offscreen `app.draw`) keeps working — `style_probe.py`/`byte-render.py` depend on it.
+
+## 2. Render passes (target decomposition, current line refs)
+
+| # | Pass | Current lines | Region class |
+|---|---|---|---|
+| P0 | Backdrop (composite still / flat black @ `osk_alpha`) | 2063–2079 | whole board, 1 op |
+| P1 | Pressed-glow (radial or 18-band grain) | 2105–2128, 3227–3287 | pressed cells + bleed ring (`dmax`) |
+| P2 | Item faces: fills, strokes, zones, dpad, bar, quake-sign | 2131–2292 | per-item rects |
+| P3 | Flow-under-masks (deferred gradient faces, parity clips) | 2446–2473 | flow face rects |
+| P4 | Overlays: labels, chevrons, halo, quake blits | 2376–2391 | ink boxes (+3 halo margin) |
+| P5 | Dither ×2 (noise, erosion + press carve, even-odd clips) | 2392–2444 | whole board, tiled stencil |
+| — | Panel chrome branch (own module, pane-owned) | 2084–2104, 2486–2675 | panel rect |
+
+## 3. Knob → invalidation map
+
+Current reality: **every** knob change and every touch event ends in
+`st.apply(); self.area.queue_draw()` (≈26 sites) — a full-board repaint.
+
+| Knob(s) | Feeds | Target invalidation | Cache |
+|---|---|---|---|
+| `glow` (theme) | all passes | whole board (theme swap — irreducible) | stop tables keyed by state |
+| `hue`/`sat`/`val` | palette via `hsv_shift` | whole board (palette-wide) | — |
+| `noise`, `erosion` | P5 stencil | whole board (tiled pattern crosses cells) | pattern per scale (exists) |
+| `font-mask`/`fill-mask` | P3/P5 parity clips | whole board (coverage-global) | — |
+| `opacity`, `composite` | P0 backdrop | board rect, 1–2 ops (whole-rect but trivial) | captured still at startup |
+| `bar-theme` | bar chrome + P5 bar clip | bar row rects only | — |
+| `face-fill` | P2 fills | key-cell rects only | — |
+| `grad-orient`/`-angle`/`-origin`/`-spread`/`-flip` | flow geometry (P2/P3) | flow face rects | stop tables keyed by state |
+| `grad-invert`/`-trough`/`-light`/`-hue`/`-sat`/`-val` | stop colours (P2/P3) | flow face rects | stop tables |
+| `grad-blend` | composite mode (P2/P3) | flow face rects | manual-mode scratch pair |
+| `grad-alpha` | per-face alpha | flow face rects | opaque path only (§7) |
+| `glow-power`/`-size` | P1 glow + press carve | pressed cells + bleed ring | — |
+| touch press/move/release | P1/P2/P4/P5 (press state) | pressed cell + bleed + carve ring (NOT the board) | — |
+| `mode` (saved/live), `grad-adv` | pane chrome | panel rect only | — |
+
+## 4. Performance budget
+
+### 4.1 Measured baseline (this round; 654×245 board, mean of 40, Surface Duo 1, python 3.13.13)
+
+| State | `Style.apply()` | full-board `draw()` |
+|---|---|---|
+| cool-white (plain outline) | 1.19 ms | 3.87 ms |
+| chromo (outline + noise 0.6) | 0.78 ms | 4.28 ms |
+| chromo-tide (linear flow) | 0.80 ms | 9.60 ms |
+| chromo-wave (4-band faces) | 0.76 ms | 7.74 ms |
+| chromo-quake (quake labels) | 0.73 ms | 4.49 ms |
+| tide + concentric rings | 0.75 ms | 10.21 ms |
+| tide + contour rings | 0.75 ms | 19.09 ms |
+| tide + hardmix (manual px) | 0.76 ms | 37.93 ms |
+| chromo + noise 2 + erosion 8 | 0.78 ms | 4.45 ms |
+| DRAG worst case (tide + held space) | — | 10.31 ms |
+| apply() with 24 knob words + glow | 1.12 ms | — |
+
+Probe: `~/.hermes/cache/scratch/hb-render-cost.py` (hermetic HOME, the
+byte-render harness).  Every touch motion event pays the full-board figure —
+a drag on tide repaints ~10 ms per event, contour ~19 ms.
+
+### 4.2 Budget targets
+
+| Metric | Target | Where hit |
+|---|---|---|
+| Localized knob-change repaint (P2/P3/P4 classes) | ≤ 2 ms CPU | R3 region invalidation + clip culling |
+| Touch drag repaint (press-state region only) | ≤ 3 ms at tide (today 10.3) | R3 |
+| Full-board repaint (theme swap) | unchanged (4–19 ms — irreducible raster) | n/a |
+| Surface allocations per steady frame | 0 (today: 0 canonical; 1 group/press on grain-glow drags; 2/face on hardmix) | R4 scratch reuse |
+| Pattern cache ceiling | ≤ 1 MB, ≤ 8 entries LRU (today unbounded: `_KEY_NOISE` never evicts, 64 KB per distinct float scale) | R4 |
+| `Style.apply()` per knob change | ≤ 1.2 ms (measured 0.7–1.2; not a bottleneck) | no change |
+
+### 4.3 Allocation audit (code-verified; `ImageSurface` unpatchable in pycairo)
+
+Canonical steady frame: **0** surface allocations — glow radial = gradient object,
+dither/quake/glow-noise patterns all cached.  Allocations live only in:
+`paint_flow_manual` 3200/3204 (2/face/frame on hardmix|pinlight — ~120 on the
+tide board), `draw_glow_bands` 3269/3282 (1 group/press/frame during drags on
+grain-glow themes), and startup-only (`composite` still 1867, capture 386–434).
+Cache memory today: glow noise 64 KB + key noise 64 KB × scales live (2 = 128 KB,
+unbounded across distinct float scales) + quake sheets 32–524 KB × scales
+(bounded 1–4) + composite still ≈ 0.6–1.4 MB.
+
+## 5. Theme-alignment checklist (the 15 canonical themes)
+
+Every canonical theme, default knob state, pinned by sha256 through the real
+paint path — `BYTE-RENDER: OK` is the per-commit gate; a round that deliberately
+moves a canonical look re-pins in the same commit.
+
+| Theme | PINNED (654×245) | Theme | PINNED |
+|---|---|---|---|
+| chromo | bec270e8a3649477 | chromo-vibrant-raised | e452b093e18cd5b7 |
+| chromo-ice | 7211541f4b28d6e3 | chromo-raised | ebd3d21f17398807 |
+| chromo-filled | 5ac91e55be384994 | chromo-wave | 7efaf30b9da4d14c |
+| chromo-filled-ice | 17bb46ccafdfb12b | chromo-tide | 6a23c661609692cd |
+| chromo-key | 6a23c661609692cd | chromo-red | 271f3747a0198d84 |
+| cool-white | 00253f6145a923f3 | cool-white-noise | 00253f6145a923f3 |
+| white | 1b3357b298dbb24a | amber | 34cffa6f42f0e6b2 |
+| chromo-quake | c689d5301fffe3bd | | |
+
+Beyond the pins: `style_probe` owns the non-default knob matrix (mask parity,
+dither ratios, sheen/invert/trough/spread states, the flip/identity words);
+`test_panels` pins the previews against the board; the layout checker owns the
+pane geometry.  Non-canonical knob states are pinned by tuple-equality probes
+per the standing identity rules (identity VALUE gates, no float drift).
+Battery state at cut: 62 OK ×3 · STYLE PROBE OK · BYTE-RENDER OK (§111).
+
+## 6. Argon delegation manifest (per-component visual fidelity)
+
+| # | Component | Pass | Knobs | Themes | Ground truth |
+|---|---|---|---|---|---|
+| 1 | Backdrop (flat/composite) | P0 | opacity, composite | all | draw 2063–2079 + PINNED |
+| 2 | Glow radial | P1 | glow-power/-size, palette HSV | non-grain themes | draw_glow 3227 |
+| 3 | Glow bands (grain) | P1 | + glow_noise presets | chromo family | draw_glow_bands 3255 |
+| 4 | Faces: outline/filled/raised/quake | P2 | glow, face-fill, hue/sat/val | all | draw 2159–2292 + PINNED |
+| 5 | Wave bands (Type IV steps) | P2 | glow=chromo-wave | chromo-wave | paint_wave 2985 |
+| 6 | Flow linear (Cornsweet unit) | P2/P3 | all grad-* | tide, key, red | paint_flow 2993–3169 |
+| 7 | Concentric rings | P2/P3 | grad-orient=concentric + grad-* | any (knob state) | paint_flow 3007–3114 |
+| 8 | Contour rings | P2/P3 | grad-orient=contour + grad-* | any (knob state) | paint_flow 3115–3160 (§107's PASS state) |
+| 9 | Blend compositing (incl. manual) | P2 | grad-blend | any | paint_grad 3171 + paint_flow_manual 3189 |
+| 10 | Labels + halo | P4 | glow (red_labels/ice), caps/latched | all | draw 2298–2391 |
+| 11 | Quake console labels | P4 | chromo-quake | chromo-quake | draw_quake_label 2037, sheet 191 |
+| 12 | Dither noise | P5 | noise, masks | chromo family + knob | dither_paint 2392 + key_noise_pattern 840 |
+| 13 | Dither erosion + press carve | P5 | erosion, masks, glow | knob state | dither_paint 2412–2444 |
+| 14 | Mask parity (flow under masks) | P3 | font-mask, fill-mask | knob state | masked_flow_paint 2446 |
+| 15 | Bar chrome | P2 | bar-theme + bar states | all | draw 2203–2229 + draw_icon 3333 |
+| 16 | Stick/dpad chrome | P2 | — | pad mode | 3289–3331 |
+| 17 | Theme sample preview | pane | all knobs | all | draw_theme_sample 2797 + test_panels parity pins |
+| 18 | Gradient sample preview | pane | grad-*, masks | all | draw_gradient_sample 2677 |
+| 19 | Panel rows chrome | pane | mode, dirty marks | — | draw_panel_rows 2486 |
+
+Argon verifies against the pinned byte hashes (canonical) and the probe's
+pixel pins (non-default states); the original draw code path lines above are
+the ground truth for any divergence.
+
+## 7. Byte-identity architecture findings
+
+These decide the whole optimization strategy — recorded so no later round
+rediscovers them the hard way:
+
+1. **Per-face content caching (surfaces) is REJECTED.**  Face geometry is
+   fractional (`GAP` 3.5, `bar0`/`rh` fractions), so a cached face blitted at a
+   fractional offset resamples (bilinear ≠ direct paint), and rendering the
+   cache at rounded origins shifts gradient phase.  `grad-alpha < 1` adds an
+   8-bit quantization step a scratch blit does not reproduce.  Any of these
+   breaks the byte gate on untouched themes.  Localized redraw must therefore
+   come from **clip culling**, not from cached bitmaps.
+2. **Clip culling is byte-exact.**  Every pass's paint is spatially confined to
+   known rects (faces+strokes within the cell, labels within ink+3 halo, glow
+   within cell + `dmax`, dither whole-board).  With `queue_draw_region` +
+   per-pass/per-item `clip_extents` tests, a region repaint runs the same ops in
+   the same order for intersecting items — identical bytes inside the region;
+   full-board renders (byte-render, theme swaps) see full extents and are
+   untouched.
+3. **Pattern caching (brief constraint 3) already exists upstream** and is
+   deterministic: `glow_noise_pattern` (seed 0xC0FFEE, module singleton),
+   `key_noise_pattern` (seed 0xB1A5, per-scale dict), `quake_font_sheet`
+   (per-scale).  Gaps: no eviction/ceiling on `_KEY_NOISE` (distinct float
+   scales accumulate; pane ladders bound it in practice, env/file words do
+   not), and the per-frame scratch allocations of §4.3.
+4. **Stop-table rebuilds are NOT worth caching** (measured: the full tide
+   frame is 9.6 ms of which the per-face stop math is well under 1 ms —
+   the cost is raster fills).  Rejected as churn.
+
+## 8. Round plan (each lands verified, at the operator's word)
+
+- **R1 (this commit): charter + measured baseline.**  No app code changed —
+  the probe proves micro-caches are churn; the byte-safe levers are below.
+- **R2 — extraction:** `RenderContext` facade + pass modules (P0–P5) as pure
+  code motion, previews riding the same engine.  Gate: full battery +
+  BYTE-RENDER OK unchanged.
+- **R3 — region invalidation:** per-knob region classes (§3) wired to
+  `queue_draw_region`, per-pass clip culling.  Gate: battery + probe pins at
+  localized states.
+- **R4 — allocations/ceiling:** manual-blend scratch reuse, glow-band group
+  reuse, `_KEY_NOISE` LRU ceiling; budget re-measured against §4.2.
+- **R5 — Argon vision pass** over the finished artifact + full §5 checklist.
