@@ -2962,19 +2962,18 @@ class App(Gtk.ApplicationWindow):
         the base fill untouched (request 2026-12-10: color inversion
         outside of blend mode).  The caller clips to the face."""
         cx, cy = x + w / 2 + ox * w, y + h / 2 + oy * h
-        if self.st.grad_orient == "concentric":
-            # 103: the glow's radial shape as the reference - the SAME ramp
-            # stops (the same frequency every gradient has), mapped from
-            # the face's own centre: concentric rings on every key no
-            # matter its shape.  r1 = the face's SHORT half-axis, so the
-            # full ramp completes inside every key (a wide face reads the
-            # rings clipped; the far corners extend past the last stop,
-            # the base, by cairo's clamp).  The per-key phase steps the
-            # ring's start radius, so the ensemble drifts like the tide's
-            # wave; the origin offsets still ride the centre.
+        concentric = self.st.grad_orient == "concentric"
+        if concentric:
+            # 103/104: the glow's shape as the reference, but the rings
+            # FOLLOW THE FACE - inset rounded-rect fills, not a clipped
+            # circle (the operator: 'it looks like a perfect circle inside
+            # of the rectangular buttons i imagined it would follow the
+            # shape of the key').  r1 = the face's SHORT half-axis so the
+            # full ramp completes inside every key; the per-key phase
+            # steps the ring start (r0), the ensemble drifting like the
+            # tide's wave; the origin offsets ride the centre.
             r1 = max(2.0, min(w, h) / 2.0)
             r0 = ((phase_deg % 360.0) / 360.0) * r1
-            g = cairo.RadialGradient(cx, cy, r0, cx, cy, r1)
         else:
             rad = math.radians(phase_deg % 360.0)
             r = (abs(w * math.cos(rad)) + abs(h * math.sin(rad))) / 2
@@ -3031,6 +3030,29 @@ class App(Gtk.ApplicationWindow):
                      (0.53, _mixc(trough, base, 0.75)),
                      (0.58, _mixc(trough, base, 0.93)),
                      (0.63, base), (1.00, base))
+        if concentric:
+            # 104: the rings painted as inset fills - outermost first, each
+            # smaller shape on top, so the bands keep the earlier colours
+            # and the ramp reads light-core -> dip band -> base-rim, the
+            # very same stops and positions the linear modes carry.  The
+            # corner radius shrinks with the inset, so the rings follow
+            # the face's own rounded shape.
+            alpha = self.st.grad_alpha
+            frad = max(2.0, min(8.0, w / 4, h / 4) - 2.5)
+            cr.set_source_rgba(*base, alpha)
+            rrect(cr, x, y, w, h, frad)
+            cr.fill()                       # the rim: the base (the last stop)
+            for pos, col in reversed(stops):
+                if pos >= 1.0:
+                    continue                # the rim fill already carries it
+                i = r0 + (1.0 - pos) * (r1 - r0)
+                fw, fh = w - 2 * i, h - 2 * i
+                if fw < 2.0 or fh < 2.0:
+                    continue
+                rrect(cr, x + i, y + i, fw, fh, max(0.0, frad - i))
+                cr.set_source_rgba(*col, alpha)
+                cr.fill()
+            return
         for pos, col in stops:
             g.add_color_stop_rgb(pos, *col)
         cr.set_source(g)

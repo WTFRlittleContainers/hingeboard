@@ -1733,9 +1733,17 @@ class GradientPaneTests(unittest.TestCase):
                                "dark above - the full ramp inside the face")
             self.assertLess(abs(sum(l) - sum(r)), 30, "x-symmetric rings")
             self.assertEqual((0, 15, 255), l, "the rim reads the base")
-            # the phase steps the ring's start: the mid-ring radius moves
+            # 104: the rings FOLLOW THE FACE - points at the same
+            # edge-distance read the same colour (a clipped circle differs)
+            self.assertEqual(px(100, 6), px(30, 6),
+                             "the rings follow the shape, not a circle")
+            self.assertEqual(px(170, 6), px(30, 6),
+                             "both sides of the wide face agree")
+            self.assertEqual(px(192, 74), px(192, 40),
+                             "distance-from-EDGE governs, not the centre")
+            # the phase steps the ring's start: the band region moves
             _, d180, _ = ring(180.0)
-            j = 40 * stride + 130 * 4
+            j = 40 * stride + 30 * 4
             self.assertNotEqual(tuple(d[j + k] for k in (2, 1, 0)),
                                 tuple(d180[j + k] for k in (2, 1, 0)),
                                 "the per-key phase steps the ring's start")

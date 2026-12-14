@@ -465,6 +465,22 @@ rotates the same way (never complementing); zero restores byte-verbatim.  The kn
 Sheen/Trough/Alpha (the shared rebuilt-stops path) and join the §96 saved-mode marking via the
 pane-aware CONTROL_KNOBS/vk remap.
 
+**3.10s — §104: the rings follow the face's own shape** (2026-12-14; the operator: "it looks
+like a perfect circle inside of the rectangular buttons i imagined it would follow the shape of
+the key").
+The first concentric draft built a `RadialGradient` — geometric circles clipped by each face, so
+a rectangular key showed a circle inside it.  §104 replaces the circle with **inset rounded-rect
+fills**: the same stop table (the same frequency) painted as shapes shrunk stepwise from the
+face's own outline, outermost first and each smaller shape on top — the corner radius shrinking
+with the inset, so the rings hug the key's rounded corners.  Distance-from-EDGE now governs
+(pinned: points at the same edge-distance read the same colour on a wide face's top, both sides
+agree, the corner equals the mid-edge — a clipped circle fails all three), the ramp still reads
+light-core → dip-band → base-rim, r1 = the short half-axis completes the full ramp inside every
+key, and the per-key phase steps each ring's start so the rings drift like the tide's wave.
+Every knob composes through the shared stop table: invert mirrors in-hue under the rings (the
+core reads the shade (0,5,97) on the tide, never amber), Alpha thins the fills
+(paint-with-alpha per fill).  Unselected themes render byte-identically.
+
 **3.10r — §103: concentric — the glow's shape as a gradient mode** (2026-12-14; the
 operator: "reference glow for any of the chromo themes for 'shape' then provide a gradient
 settings gradient with the same frequency all gradients have. the 'shape' reference is to help
