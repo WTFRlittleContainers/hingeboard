@@ -465,6 +465,14 @@ rotates the same way (never complementing); zero restores byte-verbatim.  The kn
 Sheen/Trough/Alpha (the shared rebuilt-stops path) and join the §96 saved-mode marking via the
 pane-aware CONTROL_KNOBS/vk remap.
 
+**3.10w — §106c: the origin's concentric weight doubled** (2026-12-14; the operator: "can we
+increase the affect origin has on the concentric gradient (only) 2x the affect").
+One line: `r0 += 2.0·(ox+oy)·r1` — the origin stick's push on the concentric ring start carries
+DOUBLE weight (the linear modes' origin keeps its own single-weight centre shift).  The stick at
+0.25 now rides the rings to 0.5·r1 where it rode 0.25·r1; the moved-pixel count at origin 0.25
+grows 4,936 → 6,184 (the metric saturates as the bands clamp at 0.95·r1).  The angle's phase
+contribution and the clamp are unchanged.
+
 **3.10v — §106b: spread to 500, finer steps, stiffer sticks** (2026-12-14; the operator: "give
 me up to 500% spread. angle and origin should return to finer 1%. the joysticks themselves should
 feel stiffer").

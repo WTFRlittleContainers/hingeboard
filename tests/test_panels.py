@@ -1968,8 +1968,10 @@ class GradientPaneTests(unittest.TestCase):
             self.app.paint_grad(cr, 0, 0, 200, 80, base, 0.0, 0.25, 0.0)
             c1 = bytes(surf.get_data())
             moved = sum(1 for j in range(0, len(c0), 4) if c0[j:j + 3] != c1[j:j + 3])
-            self.assertGreater(moved, 200,
-                              "the origin moves the gradient inwards")
+            # 106c: the origin rides the ring start at DOUBLE weight - the
+            # single-weight 105 moved 4,936 px at 0.25, the doubled > 5,500
+            self.assertGreater(moved, 5500,
+                              "the origin moves the gradient inwards at 2x")
         finally:
             self.ns["remove_word"]("grad-spread")
             self.ns["remove_word"]("grad-orient")

@@ -2998,18 +2998,20 @@ class App(Gtk.ApplicationWindow):
         cx, cy = x + w / 2 + ox * w, y + h / 2 + oy * h
         concentric = self.st.grad_orient == "concentric"
         if concentric:
-            # 103/104/105: the glow's shape as the reference, but the rings
+            # 103/104/106c: the glow's shape as the reference, but the rings
             # FOLLOW THE FACE - inset rounded-rect fills, not a clipped
             # circle (the operator: 'it looks like a perfect circle inside
             # of the rectangular buttons i imagined it would follow the
             # shape of the key').  r1 = the face's SHORT half-axis so the
             # full ramp completes inside every key.  The joysticks move
             # the gradient INWARDS: the angle's phase steps the ring
-            # start, and the origin's stick adds to it (105: 'angle and
-            # origin could be used to move the gradient inwards'), so the
-            # whole ring set rides deeper into the face.
+            # start, and the origin's stick adds to it at DOUBLE weight
+            # (106c: 'increase the affect origin has on the concentric
+            # gradient (only) 2x the affect' - the linear modes' origin
+            # keeps its own single-weight centre shift), so the whole
+            # ring set rides deeper into the face.
             r1 = max(2.0, min(w, h) / 2.0)
-            r0 = ((phase_deg % 360.0) / 360.0) * r1 + (ox + oy) * r1
+            r0 = ((phase_deg % 360.0) / 360.0) * r1 + 2.0 * (ox + oy) * r1
             r0 = max(0.0, min(0.95 * r1, r0))
         else:
             rad = math.radians(phase_deg % 360.0)
