@@ -184,7 +184,7 @@ Battery state at cut: 62 OK ×3 · STYLE PROBE OK · BYTE-RENDER OK (§111).
 | 17 | Theme sample preview | pane | all knobs | all | draw_theme_sample 2797 + test_panels parity pins |
 | 18 | Gradient sample preview | pane | grad-*, masks | all | draw_gradient_sample 2677 |
 | 19 | Panel rows chrome | pane | mode, dirty marks | — | draw_panel_rows 2486 |
-| 20 | Rotorelief flair (parallax) | all passes | parallax (0-100) | any, opt-in | render/flair.py — **R6: per-pass translates (caps 0.62 / labels 1.0 / overlays 0.30, backdrop anchored), low-pass + 1/16 px quantizer; 4 byte pins in style_probe incl. press-parity under a live shift; sheet `2026-12-14-r6-flair-tilt-ladder.png`, Argon verdict PENDING; the live FEEL is the operator's** |
+| 20 | Rotorelief flair (parallax) | all passes | parallax (0-100) | any, opt-in | render/flair.py — **R6: per-pass translates (caps 0.62 / labels 1.0 / overlays 0.30, backdrop anchored), low-pass + 1/16 px quantizer; 4 byte pins in style_probe incl. press-parity under a live shift — Argon dispatch-3 PASS 2026-12-14 evening, BYTE-PROVEN: all three tilt-ladder boards reproduced byte-exactly from the repo at their quantized shifts (B1 canonical bytes; B2 q(+0.4375,0); B3 q(+1.375,+0.8125)), depth ratios exactly 1.0/0.62/0.30, one coherent direction, the backdrop anchored with 0 cross-board diffs, no ghosting by construction.  One designed nuance on record: the quake console font blits through its cached surface with FILTER_NEAREST, so below the 0.5 px step the glyph ink holds pixel-static and the visible half-rung motion rides the caps edges and grain - a crispness trade inherent to the cache, invisible at rest; the live FEEL and the perceptual constants stay the operator's** |
 
 Argon verifies against the pinned byte hashes (canonical) and the probe's
 pixel pins (non-default states); the original draw code path lines above are
@@ -211,6 +211,25 @@ fonts) - the original's own output, carried verbatim; the pad d-pad art's
 refinement is the operator's separate call.  The pass's overall_pass=false was
 that flag's mechanical consequence; with the adjudication, every manifest row
 now stands verified.
++ ROW 20 (the flair) CLOSED 2026-12-14 evening: Argon dispatch-3 **PASS**,
+  byte-proven (2042 s, 58 calls) - with vision unavailable in its
+  environment it went one better and reproduced all three tilt-ladder
+  boards from the repo at their exact quantized shifts, 0 differing
+  pixels each: B1 the canonical bytes, B2 q(+0.4375, 0), B3 q(+1.375,
+  +0.8125); depth ratios exactly 1.0/0.62/0.30 at both rungs, one
+  coherent (+x,-y) direction, the backdrop anchored (0 diffs across
+  the 24,932-px dilated gutter mask), glyph ink totals 1825/1826/1821
+  with single-transition edge profiles - no ghosting, no residue, by
+  construction and by proof.  One designed nuance on record: the quake
+  console font's cached blit is FILTER_NEAREST, so a sub-0.5 px shift
+  holds the glyph ink pixel-static while the caps edges and grain
+  carry the visible motion - a crispness trade inherent to the cache,
+  invisible at rest; the perceptual constants (MAX_SHIFT, ALPHA, the
+  depth weights, SIGN) stay the operator's live call.  **WITH THIS,
+  ALL 20 MANIFEST ROWS STAND VERIFIED - the render-layer program is
+  closed: R1 charter, R2 extraction, R3 regional damage, R4
+  allocations, R5 verification, R6 the flair, every round byte-pinned
+  and logged §112-120.**
 
 ## 7. Byte-identity architecture findings
 
