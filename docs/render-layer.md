@@ -180,7 +180,7 @@ Battery state at cut: 62 OK ×3 · STYLE PROBE OK · BYTE-RENDER OK (§111).
 | 13 | Dither erosion + press carve | P5 | erosion, masks, glow | knob state | dither_paint 2412–2444 |
 | 14 | Mask parity (flow under masks) | P3 | font-mask, fill-mask | knob state | masked_flow_paint 2446 |
 | 15 | Bar chrome | P2 | bar-theme + bar states | all | draw 2203–2229 + draw_icon 3333 |
-| 16 | Stick/dpad chrome | P2 | — | pad mode | 3289–3331 |
+| 16 | Stick/dpad chrome | P2 | — | pad mode | 3289–3331 — **Argon final pass: the pad board flagged (d-pad glyphs read as hollow red boxes, a 13 px dash column) — ADJUDICATED 2026-12-14 evening: PRE-EXISTING AT BASE, not rewrite drift: the identical pad state renders BYTE-IDENTICAL at 185ffee and HEAD in the same environment (machine compare; `draw_dpad` is pure vector geometry, no fonts - the 'tofu' reading was the cross-art itself).  The identity contract holds; the pad d-pad art's quality is the operator's separate visual-design call.  All other pad/bar chrome: MATCH (d-pad diamond, stick/sign chrome, shoulder circles aligned; bar-theme 1 clean end to end)** |
 | 17 | Theme sample preview | pane | all knobs | all | draw_theme_sample 2797 + test_panels parity pins |
 | 18 | Gradient sample preview | pane | grad-*, masks | all | draw_gradient_sample 2677 |
 | 19 | Panel rows chrome | pane | mode, dirty marks | — | draw_panel_rows 2486 |
@@ -193,9 +193,24 @@ the ground truth for any divergence.
 **FINAL ROLLING ENTRY (R5, 2026-12-14):** rows 1, 2, 4-8, 10-19 verified by
 the final pass over `2026-12-14-r5-final-*.png` (eight sheets; the R2
 extraction ground truths composited in); rows 3 and 9 by dispatch-1 (R4's
-sheets).  All verdicts pending at dispatch.  Cross-round byte proof:
-`r5-final-flows-new` == `r5-final-flows-prior` (sha256 `99fb6c01…`) — the
-flow states render to identical bytes from R2's extraction through R4.
+sheets).  Cross-round byte proof: `r5-final-flows-new` == `r5-final-flows-prior`
+(sha256 `99fb6c01…`) — the flow states render to identical bytes from R2's
+extraction through R4.
+VERDICT (2026-12-14 evening, 1166 s, 41 instrumented calls): rows 1, 2, 4-8,
+10-15, 17-19 **MATCH** (faces internally consistent per preset; the radial
+smooth and monotone by profile; the three flows hugging their faces with no
+clipped or doubled rings; caps+latched the proper simultaneous inversion; the
+quake board byte-equal to the R2 ground truth at numpy max-diff 0; the dither
+uniform with the erosion carve unbiased; the pane exactly its designed neutral
+chrome - Argon confirmed against the vault priors that the gradient sample
+preview lives on the Gradient pane by design).  Row 16's pad flag (d-pad glyphs
+read as hollow boxes + a 13 px dash column) **adjudicated PRE-EXISTING at
+base**: the identical pad state renders byte-identical at 185ffee and HEAD
+(machine compare in the same environment; `draw_dpad` is vector geometry, no
+fonts) - the original's own output, carried verbatim; the pad d-pad art's
+refinement is the operator's separate call.  The pass's overall_pass=false was
+that flag's mechanical consequence; with the adjudication, every manifest row
+now stands verified.
 
 ## 7. Byte-identity architecture findings
 
