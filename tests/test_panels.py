@@ -1835,6 +1835,85 @@ class GradientPaneTests(unittest.TestCase):
             self.app.caps = old_caps
             self.app.touch = old_touch
 
+    def test_spread_scales_the_ramp_and_concentric_rides_inwards(self):
+        """\u00a7105: the Advanced Spread scales every stop position around the
+        midline - one knob for EVERY style (tide, horizontal, vertical,
+        concentric): 200 widens the transition (the light plateau shrinks),
+        50 tightens it, and BOTH the absent word and the explicit 100
+        render byte-verbatim.  In concentric the origin joystick moves
+        the gradient INWARDS alongside the angle's phase."""
+        import cairo
+        st = self.app.st
+        base = (0.0, 0.06, 1.0)
+        surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 200, 80)
+        cr = cairo.Context(surf)
+        stride = surf.get_stride()
+
+        def px(d, x, y):
+            j = int(y) * stride + int(x) * 4
+            return tuple(d[j + k] for k in (2, 1, 0))
+
+        try:
+            for orient in ("tide", "horizontal", "vertical", "concentric"):
+                self.ns["write_word"]("grad-orient", orient)
+                st.apply()
+                st.grad_angle = 0.0
+                cr.set_source_rgb(*base); cr.paint()
+                self.app.paint_grad(cr, 0, 0, 200, 80, base, 0.0, 0.0, 0.0)
+                a = bytes(surf.get_data())
+                self.ns["write_word"]("grad-spread", "100")
+                st.apply()
+                st.grad_angle = 0.0
+                cr.set_source_rgb(*base); cr.paint()
+                self.app.paint_grad(cr, 0, 0, 200, 80, base, 0.0, 0.0, 0.0)
+                self.assertEqual(bytes(surf.get_data()), a,
+                                 f"{orient}: the explicit 100 renders verbatim")
+                self.ns["remove_word"]("grad-spread")
+
+            def light_edge(d):
+                for x in range(10, 100):
+                    if abs(px(d, x, 40)[0] - 158) > 8:
+                        return x
+                return 100
+
+            self.ns["write_word"]("grad-orient", "horizontal")
+            st.apply()
+            st.grad_angle = 0.0
+            cr.set_source_rgb(*base); cr.paint()
+            self.app.paint_grad(cr, 0, 0, 200, 80, base, 0.0, 0.0, 0.0)
+            canon = bytes(surf.get_data())
+            for word, expect in (("200", "wider"), ("50", "tighter")):
+                self.ns["write_word"]("grad-spread", word)
+                st.apply()
+                st.grad_angle = 0.0
+                cr.set_source_rgb(*base); cr.paint()
+                self.app.paint_grad(cr, 0, 0, 200, 80, base, 0.0, 0.0, 0.0)
+                e = light_edge(bytes(surf.get_data()))
+                if expect == "wider":
+                    self.assertLess(e, light_edge(canon),
+                                    "200 widens: the plateau shrinks")
+                else:
+                    self.assertGreater(e, light_edge(canon),
+                                       "50 tightens: the plateau grows")
+            self.ns["remove_word"]("grad-spread")
+
+            self.ns["write_word"]("grad-orient", "concentric")
+            st.apply()
+            st.grad_angle = 0.0
+            cr.set_source_rgb(*base); cr.paint()
+            self.app.paint_grad(cr, 0, 0, 200, 80, base, 0.0, 0.0, 0.0)
+            c0 = bytes(surf.get_data())
+            cr.set_source_rgb(*base); cr.paint()
+            self.app.paint_grad(cr, 0, 0, 200, 80, base, 0.0, 0.25, 0.0)
+            c1 = bytes(surf.get_data())
+            moved = sum(1 for j in range(0, len(c0), 4) if c0[j:j + 3] != c1[j:j + 3])
+            self.assertGreater(moved, 200,
+                              "the origin moves the gradient inwards")
+        finally:
+            self.ns["remove_word"]("grad-spread")
+            self.ns["remove_word"]("grad-orient")
+            st.apply()
+
     def test_alpha_and_trough_tune_the_flow(self):
         """\u00a799: the Advanced knobs reach the engine - Trough 0 lifts the
         dip (the face's band brightens), Alpha 50 thins the whole gradient

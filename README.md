@@ -200,6 +200,7 @@ Environment variables for `hingeboard` (defaults are the Surface Duo's):
 | `HINGEBOARD_GRAD_HUE` | 0 | §102, Advanced: the SHEEN's own hue, −180..180 step 15 — rotates only the gradient's light plateau (the shade under invert too); the fill, the trough and the rest of the theme stay verbatim |
 | `HINGEBOARD_GRAD_SAT` | 0 | §102, Advanced: the sheen's saturation, −100..100 step 10 |
 | `HINGEBOARD_GRAD_VAL` | 0 | §102, Advanced: the sheen's value, −100..100 step 10 multiplicative |
+| `HINGEBOARD_GRAD_SPREAD` | 100 | §105, Advanced: the ramp's spread, 50–200% step 10 — every stop position scales around the midline: above 100 the transition zone widens (the plateaus shrink, the dip band spreads), below 100 it tightens; 100 (or the absent word) is the Cornsweet tightness, byte-identical on every style — tide, horizontal, vertical, concentric alike |
 | `HINGEBOARD_GLOW_POWER` | 1.0 | the pressed-key backlight's intensity, a multiplier on the glow presets' alphas: 0 (or `off`) kills the bleed entirely, 2.0 doubles it; the Appearance pane's Glow stepper |
 | `HINGEBOARD_GLOW_SIZE` | 1.0 | the pressed-key backlight's reach, a multiplier on the glow presets' spans: 0.5 hugs the key, 2.5 washes the neighbourhood; the Appearance pane's Size stepper |
 | `HINGEBOARD_GRAD_ORIENT` | `tide*` | the gradient's orientation and its switch: `tide` (chromo-tide's own), `horizontal`, `vertical`, `concentric` — or `off`, the gradient disabled for that theme (every theme can now switch gradients on and off; a theme that never had the flow starts `off`, rendering exactly as before); the Gradient pane's Orient cycle: tide → horizontal → vertical → concentric → off.  `concentric` (§103/§104) references the pressed-key glow's shape: the very same ramp stops mapped as **inset rounded-rect fills — rings that FOLLOW each face's own outline** (distance-from-edge governs, corners included; r1 = the face's short half-axis so the full ramp completes inside every key), the per-key phase stepping each ring's start so the rings drift like the tide's wave |
@@ -266,10 +267,14 @@ and colour toggles, not blend modes. Beside them sits **Adv** (§99): a tap expo
 **Advanced block** (the `grad-adv` word persists the reveal) — the joystick row steps aside and
 two dense rows appear: **Alpha** (`grad-alpha`, 5–100%) — the whole gradient layer's transparency,
 so a normal-mode flow reads as a tint instead of the stark complement — **Trough**
-(`grad-trough`, 0–100%) — the dip's depth scaled toward the base, 0 = no dip at all — and **Sheen**
+(`grad-trough`, 0–100%) — the dip's depth scaled toward the base, 0 = no dip at all — **Sheen**
 (`grad-light`, 0–100%) — the light plateau's wash toward white, the very section whose pale tint
 reads as the normal-mode hue shift: 100 is the canonical 0.62 lerp, 0 lands the plateau AT the
-theme's own colour (§100).  Then **Hue/Sat/Val** steppers tuning ONLY the sheen (§102: the
+theme's own colour (§100) — and **Spread** (`grad-spread`, 50–200%): the ramp's own tightness,
+every stop position scaling around the midline — widen the transition zone or return to the
+Cornsweet tightness, one knob for every style (§105).  In concentric the **angle and origin
+joysticks move the gradient inwards** — the phase steps the ring start and the origin's stick adds
+to it.  Then **Hue/Sat/Val** steppers tuning ONLY the sheen (§102: the
 `grad-hue`/`grad-sat`/`grad-val` words — the light plateau's own HSV, the fill and the rest of
 the theme verbatim; the same ids in the Colors pane stay the theme-wide shift). One more tap hides the block and the stick returns; the absent words are the canonical
 look, byte-for-byte. Revert cancels the pane's edits including these. The pane's preview is the

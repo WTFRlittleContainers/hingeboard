@@ -465,6 +465,23 @@ rotates the same way (never complementing); zero restores byte-verbatim.  The kn
 Sheen/Trough/Alpha (the shared rebuilt-stops path) and join the §96 saved-mode marking via the
 pane-aware CONTROL_KNOBS/vk remap.
 
+**3.10t — §105: Spread — the ramp's own tightness; the origin rides the rings inwards**
+(2026-12-14; the operator: "i imagined it would place the concentic gradient originating along a
+fills bounds and angle and origin could be used to move the gradient inwards. i did consider
+asking for a user control to change the spread of all gradients as to widen them or return them
+to the cornsweet gradient tightness. maintain the gradients integrity as it is now i want byte
+identical look for tide, horizontal, vertical gradient styles").
+Two asks, both landed.  **Spread** (`grad-spread`, 50–200% step 10, default 100, env
+`HINGEBOARD_GRAD_SPREAD`) joins the Advanced block's first row (Alpha | Trough | Sheen | Spread,
+16 controls at the full row height — a separate 0.10 row fell under the 30px tap floor): every
+stop position scales around the midline, `p' = 0.5 + (p−0.5)·k`, guarded so the canonical is
+float-exact — above 100 the transition zone widens (the plateaus shrink: on a horizontal face the
+light-plateau edge moves 76 → 52 px at 200), below 100 it tightens (→ 88 at 50).  ONE knob for
+every style — verified byte-verbatim for tide, horizontal, vertical AND concentric at both the
+absent word and the explicit 100.  **The joysticks move the concentric gradient inwards**: the
+angle's per-key phase always stepped the ring start (§103), and the origin's stick now adds to it
+(`r0 += (ox+oy)·r1`, clamped) — 4,936 px moved at origin 0.25 on the test face.
+
 **3.10s — §104: the rings follow the face's own shape** (2026-12-14; the operator: "it looks
 like a perfect circle inside of the rectangular buttons i imagined it would follow the shape of
 the key").
