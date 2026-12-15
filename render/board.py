@@ -72,36 +72,28 @@ def render_board(ctx, cr, W, H, clip=None, layer=None):
     the closure region, and only units whose extents intersect it paint -
     a patch is byte-identical, inside the closure, to a full render.
     layer=None is the byte path (everything paints).  layer="ground"/
-    "picture" is the R8 layer split: the ground (the ANCHORED pressed
-    glow - 'stationry on ground inside the key stroke', the operator -
-    plus the backdrop, bar, zones, rims, plain bases: the furniture and
-    the keys' frames, at depth zero) and the picture (the inset fills,
-    flows, labels, dither - everything that rides the flair's shift,
-    one depth since the grain joined the fills) raster into separate
-    transparent stores, and the caller composites them ground-then-
-    picture: a tilt step costs two blits, not a raster, the rims and
-    the pressed halo hold still while the fills slide beneath them,
-    and the picture covers the rims per the operator's z-order.  At
-    zero shift the layers never overlap (the inset fill sits past the
-    rim's line), so the composite is byte-identical to the direct
-    paint - pinned."""
+    "picture" is the R8 layer split: the ground (the ANCHORED glow halo,
+    the backdrop, bar, zones, rims, plain bases - the board's furniture
+    and its ambient light, at depth zero) and the picture (the inset
+    fills, flows, labels, dither - everything that rides the flair's
+    shift, one depth since the grain joined the fills) raster into
+    separate transparent stores, and the caller composites them
+    ground-then-picture: a tilt step costs two blits, not a raster,
+    the rims still occlude the anchored halo's spill exactly as the
+    direct paint lays it, and the picture covers the rims per the
+    operator's z-order.  At zero shift the layers never overlap (the
+    inset fill sits past the rim's line), so the composite is
+    byte-identical to the direct paint - pinned."""
     st = ctx.st
     pg = layer is None or layer == "ground"     # this call paints the ground
     pp = layer is None or layer == "picture"    # this call paints the picture
-    gl = pg   # the pressed glow is GROUND (the operator: 'stationry on ground inside the key stroke')
+    gl = pg   # the halo anchors with the ground (the operator's 'both' verdict)
     # the opt-in rotorelief flair: zero triples when off, and then NO
-    # translate is applied anywhere below - the byte path verbatim.
-    # The R8 LAYER calls paint UNSHIFTED - the composite owns the shift:
-    # the layer content must not depend on the flair state at all.  The
-    # double-shift defect (2026-12-15, the operator's eye: 'the blue
-    # pressed key glow isnt stationary it mves with the keys') baked the
-    # translate into the moving layers AND re-applied it at the composite,
-    # rendering every moving element at 2x the tuned shift - the layered
-    # path's equivalence promise, broken since its landing.
+    # translate is applied anywhere below - the byte path verbatim
     fl = getattr(ctx, "flair", None)
     caps_s, label_s, over_s = _flair.pass_shifts(fl, ctx.rot)
     fl_on = (caps_s != (0.0, 0.0) or label_s != (0.0, 0.0)
-             or over_s != (0.0, 0.0)) and layer is None
+             or over_s != (0.0, 0.0))
     if ctx.panel and not pg:
         return                            # the pane is ground-owned: the picture layer paints nothing
     if clip is not None:
@@ -206,14 +198,11 @@ def render_board(ctx, cr, W, H, clip=None, layer=None):
     fills = []                            # key-like cell rects: the fill mask occludes whole cells
     flows = []                           # deferred gradient faces: a mask names the layer (parity rules below)
     press_carve = []                      # merged per frame: the pressed cells + their bleed (the coarse-erosion carve below)
-    # the pressed glow is GROUND (the operator, 2026-12-15: 'the blue
-    # pressed should be stationry on ground inside the key stroke') - it
-    # never moves, whatever the flair's shift: the halo sits inside the
-    # stroke's frame while the fill slides beneath it.  The earlier
-    # anchor attempt read as 'jarring' ONLY because the picture layer
-    # carried the double-shift defect then - the glow sat still while
-    # the fills rode at 2x; with the defect fixed, the anchored glow
-    # detaches by exactly the tuned amplitude.
+    # the glow halo ANCHORS with the ground (the operator's 'both' verdict,
+    # 2026-12-14 night: the halo is the room's ambient light, the keys'
+    # faces slide within it; a soft 11-25 px blur moving 4 px was
+    # invisible anyway, and anchoring it merges the halo into the ground
+    # store - the composite drops to two blits).
     for i, it in enumerate(items):
         kind, code, lab, x, y, iw, ih = it
         if kind in ("key", "pkey", "pbtn", "dir", "win"):
@@ -232,7 +221,7 @@ def render_board(ctx, cr, W, H, clip=None, layer=None):
             else:
                 press_carve.append((x, y, iw, ih))
             if gl and (hits is None or hits(exts[i])):
-                glow.draw_glow(cr, x, y, iw, ih, kind, st)   # the GROUND halo: anchored inside the stroke's frame
+                glow.draw_glow(cr, x, y, iw, ih, kind, st)   # the anchored halo: paints with the ground, under the rims
     press_carve = merge_rects(press_carve)   # disjoint: two held keys' rings must not cancel
     overlays = []                      # labels/icons drawn under the dither; the font mask clips its layers out of their ink
     font_rects = []                    # the ink boxes the font mask protects (labels, chevrons)

@@ -1440,7 +1440,7 @@ class App(Gtk.ApplicationWindow):
         self.touch = {}                    # sequence -> pressed item
         self.touch_t = {}                   # sequence -> press time: a long hold pins (2026-12-11)
         self.flair = _render.Flair()       # the opt-in rotorelief parallax state; zero = the byte path
-        self._flair_layers = (None, None)  # R8: the ground (with the anchored pressed glow) + picture stores while a shift is live
+        self._flair_layers = (None, None)  # R8: the ground (with the anchored glow) + picture stores while a shift is live
         self._flair_layer_key = None       # their target key
         self._flair_layer_snap = None      # their own content snapshot
         self._flair_proxy = None           # net.hadess.SensorProxy while the parallax knob is on
@@ -1925,20 +1925,20 @@ class App(Gtk.ApplicationWindow):
 
     def _paint_layered(self, cr, W, H, snap, key):
         """R8: while a parallax shift is live, the board renders into TWO
-        transparent layer stores - the ground (the ANCHORED pressed glow -
-        'stationry on ground inside the key stroke', the operator - plus
-        the backdrop, bar, zones, rims, plain bases) and the picture
-        (inset fills, flows, labels, grain - one depth since the
-        operator's 'the grain rides the fills') - and the frame store
-        becomes their composite, ground at zero and picture at the live
-        shift: a tilt step is two blits, never a device-scale raster.
-        The rims and the pressed halo hold still while the fills slide
-        beneath them; the picture covers the rims per the operator's
-        z-order.  Content changes ride the same R3 regional machinery,
-        per layer; the picture layer's regional reset is transparency,
-        carried inside render_board.  At zero shift the layers never
-        overlap (the inset fill sits past the rim's line), so the
-        composite is the direct paint byte-for-byte - pinned."""
+        transparent layer stores - the ground (the ANCHORED glow halo,
+        backdrop, bar, zones, rims, plain bases - the furniture and its
+        ambient light) and the picture (inset fills, flows, labels,
+        grain - one depth since the operator's 'the grain rides the
+        fills') - and the frame store becomes their composite, ground at
+        zero and picture at the live shift: a tilt step is two blits,
+        never a device-scale raster.  The rims occlude the anchored
+        halo's spill exactly as the direct paint lays it; the picture
+        covers the rims per the operator's z-order.  Content changes
+        ride the same R3 regional machinery, per layer; the picture
+        layer's regional reset is transparency, carried inside
+        render_board.  At zero shift the layers never overlap (the
+        inset fill sits past the rim's line), so the composite is the
+        direct paint byte-for-byte - pinned."""
         G, P = self._flair_layers
         if G is None or self._flair_layer_key != key:
             G = self._new_store(cr, key)

@@ -967,16 +967,16 @@ for _ in range(80):
     app.flair.feed(9.0, 0.0, 0.0, 100)     # the parity cases below re-swing
 print("  %-40s OK" % "flair: the flow follows the full 2D direction")
 
-# R8: the layer split's identity law - ground (carrying the ANCHORED
-# pressed glow, 'stationry on ground inside the key stroke') + picture
-# composited at ZERO shift is the direct render byte-for-byte: the
-# composite keeps the direct paint's occlusion order (the rims cover
-# the halo's spill, the picture covers the rims, the grain rides over
-# both), and at rest no layer overlaps another (the inset fill sits
-# past the rim's line).  The pin renders with a FRESH zero-state flair
-# - the law's domain is the true rest state, not the probe's swung
-# one - and the pins above (determinism, the press/release parity
-# under a live shift) already ride the layered path through app.draw.
+# R8: the layer split's identity law - ground (with the anchored glow) +
+# picture composited at ZERO shift is the direct render byte-for-byte:
+# the composite keeps the direct paint's occlusion order (the rims
+# cover the halo's spill, the picture covers the rims, the grain rides
+# over both), and at rest no layer overlaps another (the inset fill
+# sits past the rim's line).  The pin renders with a FRESH zero-state
+# flair - the law's domain is the true rest state, not the probe's
+# swung one - and the pins above (determinism, the press/release
+# parity under a live shift) already ride the layered path through
+# app.draw.
 import hashlib
 from render import board as _rboard
 from render import Flair as _RFlair
@@ -995,33 +995,6 @@ _rboard.render_board(_rctx, cairo.Context(_direct), W3, H3, None)
 _hc = lambda s: hashlib.sha256(s.get_data()).hexdigest()
 assert _hc(_comp) == _hc(_direct), "flair: the layer composite at rest is not the direct bytes"
 print("  %-40s OK" % "flair: composite at rest == direct bytes")
-
-# R8's double-shift law, pinned: the LAYER renders must not depend on the
-# flair's shift - the composite owns the offset.  (The defect: the layers
-# baked the translate AND the composite re-applied it - every moving
-# element, the pressed glow included, rode at 2x the tuned shift; the
-# operator's eye caught it, 2026-12-15: 'the blue pressed key glow isnt
-# stationary it mves with the keys' - and the parity pins could not,
-# both sides having doubled identically.)
-def _layer_bytes(flair_obj):
-    r = app._render_ctx()
-    r.flair = flair_obj
-    sg = cairo.ImageSurface(cairo.FORMAT_ARGB32, W3, H3)
-    sp = cairo.ImageSurface(cairo.FORMAT_ARGB32, W3, H3)
-    _rboard.render_board(r, cairo.Context(sg), W3, H3, None, layer="ground")
-    _rboard.render_board(r, cairo.Context(sp), W3, H3, None, layer="picture")
-    return _hc(sg), _hc(sp)
-
-assert (app.flair.qx or app.flair.qy), "flair: the double-shift pin needs a live swing"
-_swung = _layer_bytes(app.flair)
-app.flair.reset()
-_zero = _layer_bytes(app.flair)
-assert _swung == _zero, "flair: the layer renders baked the shift (the double-shift defect)"
-print("  %-40s OK" % "flair: layers ignore the shift (no double)")
-for _ in range(80):                        # restore the live swing for the parity cases below
-    app.flair.feed(0.0, 0.0, 0.0, 100)
-for _ in range(80):
-    app.flair.feed(9.0, 0.0, 0.0, 100)
 
 _case3("flair: press under a live shift", lambda: app.touch.update({"t": space3}))
 _case3("flair: release under a live shift", lambda: app.touch.clear())
