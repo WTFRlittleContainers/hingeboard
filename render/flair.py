@@ -155,18 +155,18 @@ class Flair:
     def shifts(self, rot=0):
         """Per-pass (dx, dy) in the board frame: (fills, labels, overlay).
         The zero state returns exact zero tuples, so render_board applies
-        no translate at all - the byte path.  The flow is AXIS-ALIGNED
-        (the operator's verdict 2026-12-14 night: 'i was expecting an
-        axis aligned parallax'): a diagonal tilt moves the fills purely
-        along its dominant axis - one axis at a time reads as clean
-        depth; diagonals read as sway."""
+        no translate at all - the byte path.  The flow follows the tilt's
+        FULL 2D direction - smooth, interpolated, downhill in the actual
+        tilt direction (the operator's verdict 2026-12-14 night: 'its
+        jagged almost 8 defined directions. can we interpolate the
+        movement to be smoother?' - the axis snap that quantized flows to
+        single axes is retired; it was a remedy for the mapping-confusion
+        era, and with the mapping calibrated the continuous flow reads
+        naturally).  The low-pass, the posture reference, and the 1/16 px
+        quantum remain the smoothness machinery."""
         if self.qx == 0.0 and self.qy == 0.0:
             return ((0.0, 0.0), (0.0, 0.0), (0.0, 0.0))
         bx, by = _board_vec(self.qx, self.qy, rot)
-        if abs(bx) > abs(by):            # the axis snap: one axis at a time
-            by = 0.0
-        else:
-            bx = 0.0
         by *= Y_GAIN                      # the glancing-angle equalizer, on the vertical flows
         return ((bx * DEPTH_CAPS, by * DEPTH_CAPS),
                 (bx * DEPTH_LABELS, by * DEPTH_LABELS),

@@ -939,20 +939,21 @@ for _ in range(80):                      # re-swing at a DIFFERENT tilt: the
     app.flair.feed(9.0, 0.0, 0.0, 100)   # reference still holds the old one
 assert app.flair.shifts(ns["ROT"])[0] != (0.0, 0.0), "flair: the re-swing moved nothing"
 
-# R-calib: the axis snap - a DIAGONAL tilt must flow purely along its
-# dominant axis (the operator's "axis aligned parallax"), never diagonally.
-# The mapping is the calibrated SWAP (board = chip y, chip x), so an
-# x-dominant CHIP feed is a y-dominant BOARD tilt and vice versa.
+# R-smooth: the flow follows the tilt's FULL 2D direction - the axis snap
+# is retired (the operator's verdict: "its jagged almost 8 defined
+# directions. can we interpolate the movement to be smoother?").  A
+# diagonal tilt must flow on BOTH axes; a cardinal tilt stays pure by
+# its own physics (the other component is zero).
 app.flair.reset()
 for _ in range(80):
-    app.flair.feed(7.0, 5.0, 0.0, 100)    # chip (7,5) -> board (5,7): y dominant
+    app.flair.feed(7.0, 5.0, 0.0, 100)    # diagonal: both components nonzero
 fx, fy = app.flair.shifts(0)[0]
-assert fy != 0.0 and fx == 0.0, "flair: a y-dominant tilt flowed off-axis"
+assert fx != 0.0 and fy != 0.0, "flair: a diagonal tilt did not flow on both axes"
 app.flair.reset()
 for _ in range(80):
-    app.flair.feed(4.0, 8.0, 0.0, 100)    # chip (4,8) -> board (8,4): x dominant
+    app.flair.feed(9.0, 0.0, 0.0, 100)    # cardinal: the y chip axis is zero
 fx, fy = app.flair.shifts(0)[0]
-assert fx != 0.0 and fy == 0.0, "flair: an x-dominant tilt flowed off-axis"
+assert fx == 0.0 and fy != 0.0, "flair: a cardinal tilt bled onto the other axis"
 app.flair.reset()
 for _ in range(80):
     app.flair.feed(9.0, 0.0, 0.0, 100)    # the parity cases below re-swing
