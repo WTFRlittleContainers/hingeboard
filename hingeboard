@@ -14,7 +14,7 @@ While it runs there is ONE display: the other screen is Phosh's primary display 
 landscape (hingeboard-display-mode keyboard); this screen is only the keyboard. Exit (or SIGTERM) restores phone mode.
 Run as the session user: hingeboard (it preloads gtk4-layer-shell itself).
 Needs py3-gobject3, py3-cairo, py3-evdev, gtk4-layer-shell, wlr-randr; /dev/uinput writable by the input group."""
-import base64, colorsys, glob, json, math, os, random, re, shutil, signal, subprocess, sys, time
+import base64, colorsys, ctypes, glob, json, math, os, random, re, shutil, signal, subprocess, sys, time
 # The supervisor may request an in-place resize while Gtk is still starting.
 # Install a harmless early handler before the expensive gi imports so a SIGUSR2
 # cannot hit the default terminate action; activate() replays the latest geometry
@@ -1987,13 +1987,21 @@ class App(Gtk.ApplicationWindow):
     def _flair_ssc_start(self):
         """One long-lived ssccli accelerometer child (the 24 h timeout the
         posture manager uses); its stdout lines feed the low-pass, a
-        quantum step queues one full-frame repaint."""
+        quantum step queues one full-frame repaint.  PR_SET_PDEATHSIG: the
+        kernel TERMs the child the moment the board exits - GLib ignores
+        SIGPIPE, so a restarted board would otherwise leak the stream
+        (caught live 2026-12-14: an orphaned child kept streaming at 25 Hz)."""
+        def _die_with_parent():
+            try:
+                ctypes.CDLL("libc.so.6", use_errno=True).prctl(1, signal.SIGTERM)
+            except Exception:
+                pass
         try:
             self._flair_ssc = subprocess.Popen(
                 [self._flair_ssc_path, "--sensor", "accelerometer",
                  "--timeout", "864000"],
                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                start_new_session=True)
+                preexec_fn=_die_with_parent)
         except OSError as ex:
             print("hingeboard: flair: ssccli spawn failed:", ex, flush=True)
             self._flair_ssc = None
