@@ -116,7 +116,21 @@ def _board_vec(nx, ny, rot):
     board = (chip y, MINUS chip x)."""
     x, y = ny, -nx                      # the calibrated map: board = (chip y, -chip x)
     if rot == 90:
-        return (y, -x)
+        # the landscape map, derived from the operator's four-way round
+        # (2026-12-15, the capture /tmp/flair-4way.log alongside his
+        # words): 'tilt top wnt down. tilt bottom went up. tilt left
+        # went left (Slightly down!?). tilt right right.'  The left dip
+        # pairs with the stream's pure chip-x swing (dx -5, dy -0.14 -
+        # the 'slightly down' is literally in the chip data as dip
+        # impurity), the top dip with the chip-y swing - so the
+        # screen-VERTICAL reads MINUS chip y and the screen-HORIZONTAL
+        # reads MINUS chip x: the transpose of the previous map.  It is
+        # self-consistent with his rejection of the parallel coupling:
+        # a down-left dip flows the keys UP-LEFT under this map (the
+        # bottom component reads up, the left component left), not
+        # 'bottom and left'.  Portrait and the geometric 180/270
+        # derivatives untouched.
+        return (-x, y)
     if rot == 180:
         return (-x, -y)
     if rot == 270:
