@@ -1099,6 +1099,22 @@ app.touch = {}; app._snap = None
 app._render_ctx()
 assert app.flair.shifts(0) == s0, "flair: the flip's removal did not restore the axis"
 print("  %-40s OK" % "flair: flip X negates exactly its axis")
+# the flip-y injection (the operator: 'the flip y UI toggle should be
+# in its OFF state, but behave if it were on'): the ABSENT word IS the
+# on-behavior he observed - the resting state renders the inverted y;
+# the toggle's active word negates FROM that injected default, and its
+# removal restores it
+app._render_ctx()
+assert app.flair.sign_y == -1.0, "flair: the injected flip-y default is not live"
+_w3({"glow": "chromo-quake", "flair-flip-y": "on"})
+app.touch = {}; app._snap = None
+app._render_ctx()
+assert app.flair.sign_y == 1.0, "flair: the flip-y word did not negate from the injected default"
+_w3({"glow": "chromo-quake"})
+app.touch = {}; app._snap = None
+app._render_ctx()
+assert app.flair.sign_y == -1.0, "flair: the word's removal did not restore the injected default"
+print("  %-40s OK" % "flair: flip y rests OFF, behaves ON")
 app.open_panel("appearance")
 ids = {it[1][1] for it in app.panel_items(720.0, 474.0)}
 assert "wand" in ids, "flair: the wand is not in the Appearance row"

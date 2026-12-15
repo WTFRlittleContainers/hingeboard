@@ -793,9 +793,21 @@ def flair_glow_ride_choice():
 def flair_flip_choice(axis):
     """One axis's movement inversion (the operator's round, 2026-12-15:
     'lets add a way to invert movement per axis. the basic inversions
-    should be in the root rotorelief menu not advanced'): absent =
-    normal, 'on' = the axis's flow negated."""
-    return -1.0 if knob_file_word("flair-flip-" + axis).strip().lower() == "on" else 1.0
+    should be in the root rotorelief menu not advanced').
+
+    The Y axis's DEFAULT is the operator's injected adjudication
+    (2026-12-15: 'i just wanted to inject the flip y ON state that i
+    observed into the default state of rotorelief. the flip y UI toggle
+    should be in its OFF state, but behave if it were on'): the ABSENT
+    word IS the flip-y-on behavior he observed - the toggle rests OFF
+    and the effect renders the inverted y; the word 'on' returns the
+    unflipped direction (the toggle's active state is the negation FROM
+    the injected default).  The X axis keeps the plain polarity: absent
+    = normal, 'on' = negated."""
+    word = knob_file_word("flair-flip-" + axis).strip().lower()
+    if axis == "y":
+        return 1.0 if word == "on" else -1.0     # the injected default
+    return -1.0 if word == "on" else 1.0
 
 
 class Style:
@@ -2785,7 +2797,7 @@ class App(Gtk.ApplicationWindow):
                    or (cid == "adv" and getattr(self, "flair_adv_show", False))
                    or (cid == "glowride" and self.st.flair_glow_ride)
                    or (cid == "flipx" and self.st.flair_flip_x < 0)
-                   or (cid == "flipy" and self.st.flair_flip_y < 0)))
+                   or (cid == "flipy" and self.st.flair_flip_y > 0)))
             rrect(cr, x, y, iw, ih, 10)
             if down: cr.set_source_rgb(0.25, 0.55, 0.95); cr.fill_preserve()
             pk = CONTROL_KNOBS.get(cid)
@@ -4011,13 +4023,18 @@ class App(Gtk.ApplicationWindow):
             self.area.queue_draw()
         elif cid in ("flipx", "flipy"):
             # the per-axis movement inversion (the operator's root-menu
-            # request): absent word = normal, 'on' = the axis's flow
-            # negated - the same word pair the Rotorelief pane's toggles
-            # and the wand's hold-toggle never touch
+            # request).  X: absent = normal, 'on' = negated.  Y: the
+            # ABSENT word is the injected on-behavior he adjudicated
+            # ('the flip y UI toggle should be in its OFF state, but
+            # behave if it were on') - tapping from rest writes 'on' (the
+            # negation FROM the injected default), tapping again removes
+            # the word (back to the injected default)
             axis = "x" if cid == "flipx" else "y"
             knob = "flair-flip-" + axis
-            if getattr(st, "flair_flip_" + axis) < 0:
-                remove_word(knob)
+            inverted_default = axis == "y"
+            cur = getattr(st, "flair_flip_" + axis)
+            if (cur < 0) != inverted_default:
+                remove_word(knob)              # back at the axis's resting word-state
             else:
                 write_word(knob, "on")
             st.apply(); self.area.queue_draw()
