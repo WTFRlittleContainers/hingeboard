@@ -1440,7 +1440,7 @@ class App(Gtk.ApplicationWindow):
         self.touch = {}                    # sequence -> pressed item
         self.touch_t = {}                   # sequence -> press time: a long hold pins (2026-12-11)
         self.flair = _render.Flair()       # the opt-in rotorelief parallax state; zero = the byte path
-        self._flair_layers = (None, None, None)  # R8: the glow/ground/picture stores while a shift is live
+        self._flair_layers = (None, None)  # R8: the ground (with the anchored glow) + picture stores while a shift is live
         self._flair_layer_key = None       # their target key
         self._flair_layer_snap = None      # their own content snapshot
         self._flair_proxy = None           # net.hadess.SensorProxy while the parallax knob is on
@@ -1924,27 +1924,26 @@ class App(Gtk.ApplicationWindow):
         cr.paint()
 
     def _paint_layered(self, cr, W, H, snap, key):
-        """R8: while a parallax shift is live, the board renders into THREE
-        transparent layer stores - the glow halo, the ground (backdrop,
-        bar, zones, rims, plain bases) and the picture (inset fills,
-        flows, labels, grain - one depth since the operator's 'the grain
-        rides the fills') - and the frame store becomes their composite
-        in the direct paint's occlusion order, glow-then-ground-then-
-        picture, with the glow and the picture blitted at the live
-        shift: a tilt step is three blits, never a device-scale raster.
-        The rims occlude the sliding halo exactly as the direct paint
-        lays it; the picture covers the rims per the operator's z-order.
-        Content changes ride the same R3 regional machinery, per layer;
-        the glow and picture layers' regional reset is transparency,
-        carried inside render_board.  At zero shift the layers never
-        overlap (the inset fill sits past the rim's line), so the
-        composite is the direct paint byte-for-byte - pinned."""
-        GL, G, P = self._flair_layers
-        if GL is None or self._flair_layer_key != key:
-            GL = self._new_store(cr, key)
+        """R8: while a parallax shift is live, the board renders into TWO
+        transparent layer stores - the ground (the ANCHORED glow halo,
+        backdrop, bar, zones, rims, plain bases - the furniture and its
+        ambient light) and the picture (inset fills, flows, labels,
+        grain - one depth since the operator's 'the grain rides the
+        fills') - and the frame store becomes their composite, ground at
+        zero and picture at the live shift: a tilt step is two blits,
+        never a device-scale raster.  The rims occlude the anchored
+        halo's spill exactly as the direct paint lays it; the picture
+        covers the rims per the operator's z-order.  Content changes
+        ride the same R3 regional machinery, per layer; the picture
+        layer's regional reset is transparency, carried inside
+        render_board.  At zero shift the layers never overlap (the
+        inset fill sits past the rim's line), so the composite is the
+        direct paint byte-for-byte - pinned."""
+        G, P = self._flair_layers
+        if G is None or self._flair_layer_key != key:
             G = self._new_store(cr, key)
             P = self._new_store(cr, key)
-            self._flair_layers, self._flair_layer_key = (GL, G, P), key
+            self._flair_layers, self._flair_layer_key = (G, P), key
             self._flair_layer_snap = None
         if self._flair_layer_snap is None or snap[0] != self._flair_layer_snap[0]:
             region = None                 # first layer frame / style change: full
@@ -1961,19 +1960,17 @@ class App(Gtk.ApplicationWindow):
         if store is None or self._store_key != key:
             store = self._new_store(cr, key)
         if region is None:
-            for surf in (GL, G, P):
+            for surf in (G, P):
                 sctx = cairo.Context(surf)
                 sctx.set_operator(cairo.OPERATOR_SOURCE)
                 sctx.set_source_rgba(0.0, 0.0, 0.0, 0.0)
                 sctx.paint()
                 sctx.set_operator(cairo.OPERATOR_OVER)
             rctx = self._render_ctx()
-            _render.board.render_board(rctx, cairo.Context(GL), W, H, None, layer="glow")
             _render.board.render_board(rctx, cairo.Context(G), W, H, None, layer="ground")
             _render.board.render_board(rctx, cairo.Context(P), W, H, None, layer="picture")
         elif region:
             rctx = self._render_ctx()
-            _render.board.render_board(rctx, cairo.Context(GL), W, H, region, layer="glow")
             _render.board.render_board(rctx, cairo.Context(G), W, H, region, layer="ground")
             _render.board.render_board(rctx, cairo.Context(P), W, H, region, layer="picture")
         elif snap == self._flair_layer_snap:
@@ -1989,11 +1986,9 @@ class App(Gtk.ApplicationWindow):
         sctx.set_source_rgba(0.0, 0.0, 0.0, 0.0)
         sctx.paint()
         sctx.set_operator(cairo.OPERATOR_OVER)
-        caps_s, _ls, _os = _render.flair.pass_shifts(self.flair, ROT)
-        sctx.set_source_surface(GL, caps_s[0], caps_s[1])
-        sctx.paint()
         sctx.set_source_surface(G, 0, 0)
         sctx.paint()
+        caps_s, _ls, _os = _render.flair.pass_shifts(self.flair, ROT)
         sctx.set_source_surface(P, caps_s[0], caps_s[1])
         sctx.paint()
         self._store, self._store_key = store, key
