@@ -7,8 +7,16 @@ elements shifting a fraction of a pixel at different rates read as
 physical depth.  The device's in-plane gravity vector (iio-sensor-proxy's
 accelerometer, net.hadess.SensorProxy on the system bus - the Duo's
 sensor rides the Hexagon SSC chain) drives a low-passed, quantized
-shift.  The backdrop stays anchored; the dither overlays drift slightly;
-the key caps more; the labels most - 'the keys are 2mm above the board.'
+shift, measured against a slow posture reference so a held posture always
+settles at the origin.
+
+The operator's depth model (his verdict, 2026-12-14 night): "i was
+expecting only the FILL of the keys to parallax against the stroke
+outlining them, the stroke being completely stationary as a ground."
+The stroke rims, the bar, the zones - the board's furniture - are the
+GROUND, anchored; each key is a picture frame: the fill (with its
+gradient, its glow, and its printed text) slides beneath the fixed rim;
+the dither grain drifts slightly; the backdrop never moves.
 
 Contract: zero-cost and BYTE-IDENTICAL when off.  The knob absent, 0, or
 no sensor data leaves the quantized shift at (0, 0) and render_board
@@ -30,14 +38,13 @@ MAX_SHIFT = 12.0         # px at amount=100 and full tilt, the keys' depth.
                          # readable at the typing posture (~0.5g -> ~6 px),
                          # his explicit priority over the perf cost, which
                          # is real, diagnosed, and next round's to fix
-DEPTH_CAPS = 1.0        # the keys AS A UNIT - faces, glows, flows, bar
-DEPTH_LABELS = 1.0       # labels ride WITH their caps: the text is PRINTED
-                         # ON the keycaps, so text out-moving its cap reads
-                         # as misprint, not depth (the operator's verdict:
-                         # "the font/glyphs appear to have shifted from
-                         # center... i was expecting the keys to parallax
-                         # more than the text" - so the keys are the deepest
-                         # plane and the text never leaves its key)
+DEPTH_CAPS = 1.0        # the keys' FILLS ride: the face interiors, glows,
+                         # flows - the picture inside each frame
+DEPTH_LABELS = 1.0       # the text is PRINTED ON the fill: it rides with it
+                         # (never off-center on its key); the STROKE rims,
+                         # the bar, the zones are the ground at zero - the
+                         # operator's model: "the stroke being completely
+                         # stationary as a ground"
 DEPTH_OVERLAY = 0.30     # the dither overlays - the board's own grain, slight
 ALPHA = 0.25             # the low-pass: snappier follow than 0.14 - a slow
                          # trail reads as stillness; at 25 Hz with the

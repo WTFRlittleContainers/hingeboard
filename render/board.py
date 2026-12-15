@@ -173,7 +173,7 @@ def render_board(ctx, cr, W, H, clip=None):
     press_carve = []                      # merged per frame: the pressed cells + their bleed (the coarse-erosion carve below)
     if fl_on:
         cr.save()
-        cr.translate(*caps_s)   # the caps' parallax: glows and faces drift as one raised layer over the anchored board
+        cr.translate(*caps_s)   # the pressed glow rides the fill's depth (loop 1 draws only glows)
     for i, it in enumerate(items):
         kind, code, lab, x, y, iw, ih = it
         if kind in ("key", "pkey", "pbtn", "dir", "win"):
@@ -193,6 +193,8 @@ def render_board(ctx, cr, W, H, clip=None):
                 press_carve.append((x, y, iw, ih))
             if hits is None or hits(exts[i]):
                 glow.draw_glow(cr, x, y, iw, ih, kind, st)
+    if fl_on:
+        cr.restore()                      # the glow's depth ends; loop 2's ground paints unwrapped
     press_carve = merge_rects(press_carve)   # disjoint: two held keys' rings must not cancel
     overlays = []                      # labels/icons drawn under the dither; the font mask clips its layers out of their ink
     font_rects = []                    # the ink boxes the font mask protects (labels, chevrons)
@@ -319,6 +321,15 @@ def render_board(ctx, cr, W, H, clip=None):
                 rrect(cr, x + 4.0, y + 4.0, max(2.0, iw - 8), max(2.0, ih - 8),
                       max(2, min(8, iw / 4, ih / 4) - 2.5))
         if fill:
+            # the operator's depth model v3 (2026-12-14 night: "i was
+            # expecting only the FILL of the keys to parallax against the
+            # stroke outlining them, the stroke being completely stationary
+            # as a ground"): the stroke rims are the GROUND, the face
+            # interiors slide beneath them - each key a picture frame, the
+            # picture moving.  The fill block takes the translate; the
+            # stroke below stays anchored and repaints over the spill.
+            if fl_on:
+                cr.save(); cr.translate(*caps_s)
             if (st.flow_on and kind in ("key", "pkey", "pbtn", "dir", "win")
                     and not down and not (mask_has(st.fill_mask, "gradient")
                                           or mask_has(st.font_mask, "gradient"))):
@@ -372,11 +383,20 @@ def render_board(ctx, cr, W, H, clip=None):
                 if paint:
                     shape()
                     cr.set_source_rgb(*fill); cr.fill()
+            if fl_on:
+                cr.restore()
         if paint:
+            # the STROKE: the ground.  Completely stationary - the frame
+            # the fill slides beneath (it repaints over the shifted fill's
+            # spill, so the rim reads as fixed glass over moving content)
             shape(); cr.set_source_rgb(*edge); cr.set_line_width(1.5); cr.stroke()
         if mic:
             if paint:
+                if fl_on:
+                    cr.save(); cr.translate(*caps_s)   # the mic icon rides the face's fill
                 icons.draw_icon(cr, x, y, iw, ih, "mic", None, st)
+                if fl_on:
+                    cr.restore()
             continue
         if kind == "bar" and code in ("toggle", "rclick"):
             if paint:
@@ -459,8 +479,6 @@ def render_board(ctx, cr, W, H, clip=None):
             font_rects.append((tx + ext.x_bearing - 3, ty + ext.y_bearing - 3,
                                ext.width + 6, ext.height + 6))   # ink + halo, margin 3: the floor below which the dither would cut the halo stroke (operator pick (b) 2026-12-10)
             overlays.append(("text", text, tx, ty, size, lc, halo))
-    if fl_on:
-        cr.restore()                      # the caps' layer ends; the labels own their deeper shift
     def draw_overlays():
         # overlays and font_rects are appended in lockstep (the arrow, quake
         # and text branches pair them); on any mismatch the pass paints all
