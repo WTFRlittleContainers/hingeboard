@@ -90,14 +90,18 @@ def parse_accel_line(text):
 
 
 def _board_vec(nx, ny, rot):
-    """chip frame -> board frame: the CALIBRATED identity - chip +x =
-    board +x (right), chip +y = board +y (down); chip +z points into the
-    back of the display.  The 2026-12-14 night history: two live rounds
-    reshuffled these axes on tilt reports the OPERATOR later corrected
-    as his own x/y confusion - his word: 'the last two rounds i
-    mistakenly flipped the x and y axes' - so the identity stands
-    restored; his eyes are the arbiter."""
-    x, y = nx, ny                       # the calibrated identity
+    """chip frame -> board frame, CALIBRATED by the operator's explicit
+    expectation (2026-12-14 night: 'tilt right downwards shifts keys down.
+    the keys should move right'): the response is TRANSPOSED against the
+    chip - chip +x = board +y (down the window), chip +y = board +x
+    (right) - so the board vector is the chip SWAP.  Verified against his
+    thrice-consistent observations on the identity mapping (tilt right
+    down -> keys down = chip +y; tilt top down -> keys left = chip +x)
+    and his desired downhill rule: the keys settle toward the dipped
+    edge.  chip +z points into the back.  (History: this exact mapping
+    was live once before, during a confusion era the operator has since
+    resolved with the explicit expectation above - it stands.)"""
+    x, y = ny, nx                       # the calibrated swap: board = (chip y, chip x)
     if rot == 90:
         return (y, -x)
     if rot == 180:
