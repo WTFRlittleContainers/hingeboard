@@ -53,7 +53,7 @@ class PanelFrameworkTests(unittest.TestCase):
             ids = [c["id"] for c in controls]
             self.assertEqual(len(ids), len(set(ids)), pid)
             for c in controls:
-                self.assertIn(c["kind"], ("button", "toggle", "step", "label", "preview", "stepper", "tile", "joy", "pin"), (pid, c))
+                self.assertIn(c["kind"], ("button", "toggle", "step", "label", "preview", "stepper", "tile", "joy", "pin", "wand"), (pid, c))
             if "timeout_s" in spec:
                 self.assertGreater(spec["timeout_s"], 0, pid)
 

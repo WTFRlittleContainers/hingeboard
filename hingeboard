@@ -719,6 +719,77 @@ def parallax_choice():
         return 0
 
 
+# ---- the Rotorelief settings pane's knobs (the operator's UI round,
+# 2026-12-15: 'Within Settings > Appearance > Flair > Rotorelief create
+# user facing settings... make an opinionated decision on how to best
+# handle tuning the effect').  Every knob's absent word is the canonical
+# constant - the tuned look is the default, nothing shifts until a word
+# says so, and the byte identity holds with the whole lane idle.
+FLAIR_RESPONSE = (("lazy", 0.10), ("smooth", 0.14), ("balanced", 0.20),
+                  ("snappy", 0.25), ("instant", 0.35))
+FLAIR_SETTLE = (("slow", 0.006), ("normal", 0.013), ("quick", 0.030))
+FLAIR_SLEEP = (("off", 0), ("short", 20), ("normal", 40), ("long", 80))
+
+
+def _named_ladder(word, ladder, fallback):
+    for name, value in ladder:
+        if word == name:
+            return value
+    return fallback
+
+
+def flair_response_choice():
+    """How quickly the keys follow a tilt (the low-pass): a NAMED ladder -
+    feel words, not coefficients.  Absent = 'snappy' (the 0.25 the
+    operator's live tuning landed)."""
+    word = knob_file_word("flair-response").strip().lower()
+    return _named_ladder(word, FLAIR_RESPONSE, 0.25)
+
+
+def flair_reach_choice():
+    """The amplitude ceiling in px at amount=100 and full tilt (the
+    operator's live ladder lives here now).  Absent = 12."""
+    word = knob_file_word("flair-reach").strip()
+    try:
+        return float(min(24.0, max(2.0, float(word))))
+    except ValueError:
+        return 12.0
+
+
+def flair_settle_choice():
+    """How fast a HELD posture becomes the origin (the posture reference's
+    chase).  Absent = 'normal' (~3 s)."""
+    word = knob_file_word("flair-settle").strip().lower()
+    return _named_ladder(word, FLAIR_SETTLE, 0.013)
+
+
+def flair_sleep_choice():
+    """The startup sleep (samples the shift holds at zero while the stream
+    warms; the operator's 'the keys arent settled at the center to
+    start').  Absent = 'normal' (40 samples ~ 1.6 s)."""
+    word = knob_file_word("flair-sleep").strip().lower()
+    return _named_ladder(word, FLAIR_SLEEP, 40)
+
+
+def flair_depth_choice(name):
+    """One moving element's share of the shift (percent): the Advanced
+    layering knobs - fill, glyph, grain.  Absent = 100 (each rides with
+    the picture, the tuned look)."""
+    word = knob_file_word(name).strip()
+    try:
+        return float(min(100.0, max(0.0, float(word)))) / 100.0
+    except ValueError:
+        return 1.0
+
+
+def flair_glow_ride_choice():
+    """The pressed halo's layering: absent = ANCHORED, 'rides' = with the
+    picture (the operator's Advanced lane; his tuned verdict is the
+    anchor: 'the blue pressed should be stationry on ground inside the
+    key stroke')."""
+    return 1.0 if knob_file_word("flair-glow-ride").strip().lower() == "rides" else 0.0
+
+
 class Style:
     """Live appearance state (docs/settings.md): everything the draw path needs
     for looks, re-appliable without a restart.  A settings pane calls apply() to
@@ -733,7 +804,10 @@ class Style:
                  "grad_hue_off", "grad_sat_off", "grad_val_off", "grad_spread",
                  "composite", "hue_off", "sat_off", "val_off",
                  "c_base", "c_base_dim", "c_accent", "c_accent_dim",
-                 "parallax")
+                 "parallax",
+                 "flair_response", "flair_reach", "flair_settle", "flair_sleep",
+                 "flair_depth_fill", "flair_depth_glyph", "flair_depth_grain",
+                 "flair_glow_ride")
 
     def apply(self):
         """Re-read every choice with the same env-then-file order as startup."""
@@ -790,6 +864,17 @@ class Style:
         self.glow_power = glow_power_choice()
         self.glow_size = glow_size_choice()
         self.parallax = parallax_choice()    # the rotorelief flair's amount; 0 = the byte path
+        # the Rotorelief pane's tuning lane (2026-12-15): every absent
+        # word is the canonical constant, so the tuned look is the
+        # default and the knob lane is byte-neutral until touched
+        self.flair_response = flair_response_choice()
+        self.flair_reach = flair_reach_choice()
+        self.flair_settle = flair_settle_choice()
+        self.flair_sleep = flair_sleep_choice()
+        self.flair_depth_fill = flair_depth_choice("flair-depth-fill")
+        self.flair_depth_glyph = flair_depth_choice("flair-depth-glyph")
+        self.flair_depth_grain = flair_depth_choice("flair-depth-grain")
+        self.flair_glow_ride = flair_glow_ride_choice()
         # the §88 one-time seed: a pre-§88 config's tuned look becomes the
         # saved store, so the saved mode opens on what the operator sees
         saved_seed()
@@ -879,6 +964,9 @@ MODE_KNOBS = ("noise", "erosion", "glow-power", "glow-size", "bar-theme",
               "hue", "sat", "val",
               "font-mask", "fill-mask", "grad-orient", "grad-angle", "grad-origin",
               "parallax",
+              "flair-response", "flair-reach", "flair-settle", "flair-sleep",
+              "flair-depth-fill", "flair-depth-glyph", "flair-depth-grain",
+              "flair-glow-ride",
               "grad-blend", "grad-flip", "grad-invert",
               "grad-alpha", "grad-trough", "grad-light",
               "grad-hue", "grad-sat", "grad-val", "grad-spread")
@@ -897,6 +985,16 @@ CONTROL_KNOBS = {
     "trough-": "grad-trough", "trough+": "grad-trough",
     "sheen-": "grad-light", "sheen+": "grad-light",
     "hue-": "hue", "hue+": "hue", "sat-": "sat", "sat+": "sat", "val-": "val", "val+": "val",
+    # the Rotorelief pane's controls -> their knobs (the wand's hold and
+    # the on-toggle both write the parallax knob)
+    "on": "parallax", "amount-": "parallax", "amount+": "parallax",
+    "resp-": "flair-response", "resp+": "flair-response",
+    "fill-": "flair-depth-fill", "fill+": "flair-depth-fill",
+    "glyph-": "flair-depth-glyph", "glyph+": "flair-depth-glyph",
+    "grain-": "flair-depth-grain", "grain+": "flair-depth-grain",
+    "glowride": "flair-glow-ride",
+    "reach-": "flair-reach", "reach+": "flair-reach",
+    "settle": "flair-settle", "sleep": "flair-sleep",
 }
 PANE_JOY_GAIN = 0.6    # 106b: the Gradient pane sticks' stiffness - the finger must
 # travel past the ring's drawn edge (1/gain x R, still inside the item's
@@ -1116,6 +1214,12 @@ APPEAR_EROSION = (0, 0.5, 1, 1.5, 2, 2.5, 3, 4, 5, 6, 8)
 # "off", like Noise); size has no off - 0.5 hugs the key, 2.5 washes wide.
 GLOW_POWER = (0,) + tuple(i / 10 for i in range(2, 21))     # 0, 0.2 .. 2.0
 GLOW_SIZE = tuple(i / 4 for i in range(2, 11))              # 0.50 .. 2.50
+# The Rotorelief pane's steppers: Intensity (1-100, the knob's own
+# amount), the named Response ladder, the Reach ceiling (px), and the
+# Advanced depth shares (percent).
+FLAIR_AMOUNT = tuple(range(1, 101))
+FLAIR_REACH_STEPS = (2, 4, 6, 8, 10, 12, 16, 20, 24)
+FLAIR_DEPTH_STEPS = tuple(range(0, 101, 10))
 
 
 def _stepped(values, current, direction):
@@ -1238,10 +1342,17 @@ PANELS = {
         "rows": [
             {"h": 0.15, "controls": [
                 {"kind": "pin", "id": "pin", "w": 0.05},
-                {"kind": "label", "id": "title", "w": 0.20, "dyn": "title"},
-                {"kind": "button", "id": "revert", "w": 0.15, "label": "Revert"},
-                {"kind": "button", "id": "gradient", "w": 0.20, "label": "Gradient"},
-                {"kind": "button", "id": "hsv", "w": 0.20, "label": "Colors"},
+                {"kind": "label", "id": "title", "w": 0.19, "dyn": "title"},
+                {"kind": "button", "id": "revert", "w": 0.13, "label": "Revert"},
+                {"kind": "button", "id": "gradient", "w": 0.16, "label": "Gradient"},
+                {"kind": "button", "id": "hsv", "w": 0.17, "label": "Colors"},
+                # the wand (the operator's UI round, 2026-12-15): the point
+                # of entry to the Flair pane - a TAP enters, a press-and-
+                # HOLD toggles the rotorelief on/off; the glyph is a magic
+                # wand, half the Done button's width, squeezed between
+                # Colors and Done (its dyn resolves empty - the glyph is
+                # the content, the registry's label law still satisfied)
+                {"kind": "wand", "id": "wand", "w": 0.10, "dyn": "wand"},
                 {"kind": "button", "id": "done", "w": 0.20, "label": "Done", "accent": True},
             ]},
             {"h": 0.24, "controls": [
@@ -1378,6 +1489,81 @@ PANELS = {
             ]},
         ],
     },
+    # The Flair pane (the operator's UI round, 2026-12-15: 'a placeholder
+    # for where effects like these can live').  Entered by the wand: the
+    # title reads Flair here (the Appearance wording lives only in the
+    # root pane); the effects list follows, one entry per effect, the
+    # rotorelief today.  The wand's hold gesture is documented where the
+    # user is - hold the wand anywhere to flip the effect on/off.
+    "flair": {
+        "undo": ("parallax", "flair-response", "flair-reach", "flair-settle",
+                 "flair-sleep", "flair-depth-fill", "flair-depth-glyph",
+                 "flair-depth-grain", "flair-glow-ride"),
+        "rows": [
+            {"h": 0.15, "controls": [
+                {"kind": "pin", "id": "pin", "w": 0.07},
+                {"kind": "label", "id": "title", "w": 0.21, "dyn": "title"},
+                {"kind": "button", "id": "back", "w": 0.23, "label": "Back"},
+                {"kind": "button", "id": "revert", "w": 0.24, "label": "Revert"},
+                {"kind": "button", "id": "done", "w": 0.25, "label": "Done", "accent": True},
+            ]},
+            # the effects list: full-width entries, the state in the text
+            {"h": 0.20, "controls": [
+                {"kind": "button", "id": "rotorelief", "w": 1.00, "dyn": "flair-entry"},
+            ]},
+            # the one-tap reset: every flair knob back to its canonical
+            # constant - the words removed, the tuned defaults restored
+            {"h": 0.14, "controls": [
+                {"kind": "button", "id": "defaults", "w": 1.00, "label": "Defaults"},
+            ]},
+            {"h": 0.13, "controls": [
+                {"kind": "label", "id": "hint", "w": 1.00, "dyn": "flair-hint"},
+            ]},
+        ],
+    },
+    # The Rotorelief pane (the effect the session built, named for
+    # Kitaoka's rotoreliefs - the stereokinetic depth the keys' picture
+    # rides).  The preview row is a LIVE DEMO: while the pane is open a
+    # timer rocks a synthetic tilt and the sample's faces ride it exactly
+    # as the board's picture does - the frames stay put, the depth model
+    # taught, and every knob below changes the swing as you step it.
+    # The primary lane is opinionated: a state toggle, the Response as a
+    # NAMED ladder (feel words, not coefficients), Intensity as the one
+    # number; the finer machinery (the per-element depths, the reach,
+    # the settle, the startup sleep, the halo's layering) hides behind
+    # the Advanced toggle - the operator's 'maybe the ordering / layering
+    # of all the keyboard elements at play while this effect is active'.
+    "rotorelief": {
+        "undo": ("parallax", "flair-response", "flair-reach", "flair-settle",
+                 "flair-sleep", "flair-depth-fill", "flair-depth-glyph",
+                 "flair-depth-grain", "flair-glow-ride"),
+        "rows": [
+            {"h": 0.15, "controls": [
+                {"kind": "pin", "id": "pin", "w": 0.07},
+                {"kind": "label", "id": "ftitle", "w": 0.21, "dyn": "ftitle"},
+                {"kind": "button", "id": "back", "w": 0.23, "label": "Back"},
+                {"kind": "button", "id": "revert", "w": 0.24, "label": "Revert"},
+                {"kind": "button", "id": "done", "w": 0.25, "label": "Done", "accent": True},
+            ]},
+            {"h": 0.22, "controls": [
+                {"kind": "preview", "id": "demo", "w": 1.00, "dyn": "demo"},
+            ]},
+            {"h": 0.15, "controls": [
+                {"kind": "toggle", "id": "on", "w": 0.28, "dyn": "on"},
+                {"kind": "toggle", "id": "adv", "w": 0.24, "dyn": "adv"},
+                {"kind": "label", "id": "resp-l", "w": 0.12, "dyn": "resp-l"},
+                {"kind": "step", "id": "resp-", "w": 0.08, "label": "-"},
+                {"kind": "label", "id": "resp-v", "w": 0.16, "dyn": "resp"},
+                {"kind": "step", "id": "resp+", "w": 0.08, "label": "+"},
+            ]},
+            {"h": 0.13, "controls": [
+                {"kind": "label", "id": "amount-l", "w": 0.30, "dyn": "amount-l"},
+                {"kind": "step", "id": "amount-", "w": 0.15, "label": "-"},
+                {"kind": "label", "id": "amount-v", "w": 0.40, "dyn": "amount"},
+                {"kind": "step", "id": "amount+", "w": 0.15, "label": "+"},
+            ]},
+        ],
+    },
 }
 
 
@@ -1417,6 +1603,50 @@ GRAD_ADV_ROWS = (
         {"kind": "step", "id": "val-", "w": 0.06, "label": "-"},
         {"kind": "label", "id": "val-v", "w": 0.10, "dyn": "val"},
         {"kind": "step", "id": "val+", "w": 0.06, "label": "+"},
+    ]},
+)
+
+
+
+# The Rotorelief pane's Advanced block, spliced in only while its adv
+# toggle is on (the operator's own words: 'Include a Advanced mode in
+# the Rotorelief settings UI for future tuning of what you would
+# consider finer adjustments, maybe the ordering / layering of all the
+# keyboard elements at play while this effect is active (only effects
+# the layering while rotorelief is active)').  Row A is that layering:
+# each moving element's share of the shift as a percent stepper, plus
+# the pressed halo's layering as a toggle (his tuned verdict - the
+# anchor - is the default).  Row B is the engine: the amplitude
+# ceiling, the settle (how fast a held posture becomes the origin),
+# the startup sleep, and the one-tap Defaults reset.
+FLAIR_ADV_ROWS = (
+    # Row A is the layering (the operator's own ask): each moving
+    # element's share of the shift as a percent stepper.
+    {"h": 0.13, "controls": [
+        {"kind": "label", "id": "fdepth-l", "w": 0.115, "dyn": "fdepth-l"},
+        {"kind": "step", "id": "fill-", "w": 0.05, "label": "-"},
+        {"kind": "label", "id": "fill-v", "w": 0.115, "dyn": "filldepth"},
+        {"kind": "step", "id": "fill+", "w": 0.05, "label": "+"},
+        {"kind": "label", "id": "gdepth-l", "w": 0.115, "dyn": "gdepth-l"},
+        {"kind": "step", "id": "glyph-", "w": 0.05, "label": "-"},
+        {"kind": "label", "id": "glyph-v", "w": 0.115, "dyn": "glyphdepth"},
+        {"kind": "step", "id": "glyph+", "w": 0.05, "label": "+"},
+        {"kind": "label", "id": "grdepth-l", "w": 0.115, "dyn": "grdepth-l"},
+        {"kind": "step", "id": "grain-", "w": 0.05, "label": "-"},
+        {"kind": "label", "id": "grain-v", "w": 0.115, "dyn": "graindepth"},
+        {"kind": "step", "id": "grain+", "w": 0.05, "label": "+"},
+    ]},
+    # Row B is the engine: the reach ceiling, the settle (how fast a
+    # held posture becomes the origin), the startup sleep, and the
+    # halo's layering (anchored - his tuned verdict - is the default).
+    {"h": 0.13, "controls": [
+        {"kind": "label", "id": "reach-l", "w": 0.12, "dyn": "reach-l"},
+        {"kind": "step", "id": "reach-", "w": 0.06, "label": "-"},
+        {"kind": "label", "id": "reach-v", "w": 0.10, "dyn": "reach"},
+        {"kind": "step", "id": "reach+", "w": 0.06, "label": "+"},
+        {"kind": "toggle", "id": "settle", "w": 0.23, "dyn": "settle"},
+        {"kind": "toggle", "id": "sleep", "w": 0.21, "dyn": "sleep"},
+        {"kind": "toggle", "id": "glowride", "w": 0.22, "dyn": "glowride"},
     ]},
 )
 
@@ -2256,6 +2486,19 @@ class App(Gtk.ApplicationWindow):
         package reaches nothing else - no input stack, no word files, no
         layer shell."""
         tpon = touchpad_on()
+        # the Rotorelief pane's tuning lane (2026-12-15): the Style knobs
+        # configure the Flair object's fields - the constants' defaults
+        # hold whenever the words are absent, so the byte path is
+        # untouched and the probes' fresh Flairs render the constants
+        fl = self.flair
+        fl.alpha = self.st.flair_response
+        fl.ref_alpha = self.st.flair_settle
+        fl.wake_len = int(self.st.flair_sleep)
+        fl.reach = self.st.flair_reach
+        fl.depth_caps = self.st.flair_depth_fill
+        fl.depth_labels = self.st.flair_depth_glyph
+        fl.depth_overlay = self.st.flair_depth_grain
+        fl.depth_glow = self.st.flair_glow_ride
         return _render.RenderContext(
             st=self.st, rot=ROT, top_pad=TOP_PAD, mode=self.mode,
             panel=self.panel,
@@ -2338,7 +2581,11 @@ class App(Gtk.ApplicationWindow):
                       "power-v": "glow-power", "size-v": "glow-size",
                       "alpha-v": "grad-alpha", "trough-v": "grad-trough",
                       "sheen-v": "grad-light",
-                      "hue-v": "hue", "sat-v": "sat", "val-v": "val"}.get(cid)
+                      "hue-v": "hue", "sat-v": "sat", "val-v": "val",
+                      "amount-v": "parallax", "resp-v": "flair-response",
+                      "reach-v": "flair-reach",
+                      "fill-v": "flair-depth-fill", "glyph-v": "flair-depth-glyph",
+                      "grain-v": "flair-depth-grain"}.get(cid)
                 if vk and self.panel == "gradient" and vk in ("hue", "sat", "val"):
                     vk = {"hue": "grad-hue", "sat": "grad-sat", "val": "grad-val"}[vk]
                 if mode_saved and vk and vk in (DIRTY.get(glow_choice()) or {}):
@@ -2436,6 +2683,62 @@ class App(Gtk.ApplicationWindow):
                 cr.line_to(fx + fw, fy + fold)
                 cr.stroke()                                    # the folded corner
                 continue
+            if kind == "wand":
+                # The magic wand (the operator's round, 2026-12-15: 'The
+                # Icon / glyph in the flair button should be a magic
+                # wand').  The control chrome follows the button law -
+                # the down fill, the §88 mode inks, blue while the flair
+                # is ON - and the glyph is pure vector: a rod with a
+                # sparkle burst at its tip.  A TAP enters the Flair pane;
+                # a press-and-hold toggles the rotorelief (the gesture
+                # lives in panel_release; the stroke's blue IS the state).
+                rrect(cr, x, y, iw, ih, 10)
+                if down:
+                    cr.set_source_rgb(0.25, 0.55, 0.95); cr.fill_preserve()
+                dirty = (mode_saved and "parallax"
+                          in (DIRTY.get(glow_choice()) or {}))
+                if dirty:
+                    cr.set_source_rgb(*DIRTY_ORANGE)
+                elif mode_saved:
+                    cr.set_source_rgb(*SAVED_GREY)
+                elif self.st.parallax > 0:
+                    cr.set_source_rgb(*TOGGLE_BLUE)
+                else:
+                    cr.set_source_rgb(*(0.55, 0.57, 0.65))
+                cr.set_line_width(2); cr.stroke()
+                col = DIRTY_ORANGE if dirty else (SAVED_GREY if mode_saved else ink)
+                if not mode_saved and self.st.parallax > 0:
+                    col = TOGGLE_BLUE
+                cr.set_source_rgb(*col)
+                m = min(iw, ih)
+                lw = max(1.8, m * 0.055)
+                cr.set_line_width(lw); cr.set_line_cap(cairo.LINE_CAP_ROUND)
+                # the rod: lower-left to upper-right
+                bx, by = x + iw * 0.26, y + ih * 0.78
+                tx, ty = x + iw * 0.62, y + ih * 0.30
+                cr.new_path(); cr.move_to(bx, by); cr.line_to(tx, ty); cr.stroke()
+                # the butt crossbar
+                ang = math.atan2(ty - by, tx - bx)
+                nx, ny = math.cos(ang + math.pi / 2), math.sin(ang + math.pi / 2)
+                hl = m * 0.07
+                cr.new_path()
+                cr.move_to(bx + nx * hl, by + ny * hl)
+                cr.line_to(bx - nx * hl, by - ny * hl)
+                cr.stroke()
+                # the sparkle burst: three 4-ray stars around the tip
+                for j, (ox, oy, s) in enumerate(((0.16, -0.10, 1.0),
+                                                 (0.02, 0.02, 0.62),
+                                                 (0.24, 0.06, 0.45))):
+                    sx, sy = tx + iw * ox * 0.5, ty + ih * oy * 0.5
+                    r = m * 0.055 * s
+                    for a in (0, math.pi / 2):
+                        dxv, dyv = math.cos(ang + a), math.sin(ang + a)
+                        cr.set_line_width(max(1.2, lw * 0.5))
+                        cr.new_path()
+                        cr.move_to(sx - dxv * r, sy - dyv * r)
+                        cr.line_to(sx + dxv * r, sy + dyv * r)
+                        cr.stroke()
+                continue
             # §88's marking on every control.  SAVED mode: everything reads
             # the mode grey (accent included), and a knob with an unsaved
             # edit reads orange - its stroke AND its label.  LIVE mode: the
@@ -2455,7 +2758,10 @@ class App(Gtk.ApplicationWindow):
                    or (cid == "orient" and self.st.grad_orient != "off")
                    or (cid == "blend" and self.st.grad_blend != "normal")
                    or (cid == "flip" and self.st.grad_flip)
-                   or (cid == "invert" and self.st.grad_invert)))
+                   or (cid == "invert" and self.st.grad_invert)
+                   or (cid == "on" and self.st.parallax > 0)
+                   or (cid == "adv" and getattr(self, "flair_adv_show", False))
+                   or (cid == "glowride" and self.st.flair_glow_ride)))
             rrect(cr, x, y, iw, ih, 10)
             if down: cr.set_source_rgb(0.25, 0.55, 0.95); cr.fill_preserve()
             pk = CONTROL_KNOBS.get(cid)
@@ -2619,6 +2925,15 @@ class App(Gtk.ApplicationWindow):
         cells_r, inks = [], []                # for the dither pass (the board's fills/font_rects)
         fm = mask_has(st.fill_mask, "gradient")     # §89 (2a): the root preview
         om = mask_has(st.font_mask, "gradient")     # paints the flow on every resting
+        # the Rotorelief pane's live demo (2026-12-15): while that pane is
+        # open a timer rocks a synthetic tilt and the sample's FACE
+        # content rides it exactly as the board's picture does - the
+        # frames stay put, the depth model taught.  Zero everywhere else
+        # (and at t=0), so the pixel-pinned renders are byte-identical;
+        # the demo moves faces and glyphs only, the dither's boxes keep
+        # their rest coordinates (the sample is a miniature - the real
+        # board is the real effect).
+        demo = getattr(self, "flair_demo", (0.0, 0.0))
         for i, (lab, cls) in enumerate((("q", "letter"), ("1", "other"), ("Shift", "mode"), ("G", "down"))):
             kx = x + i * (w / 4) + 1.0
             kw = w / 4 - 2.0
@@ -2671,6 +2986,8 @@ class App(Gtk.ApplicationWindow):
                     lc = st.c_accent if st.red_labels else CHROMO_ICE
             elif down:
                 fill = (0.25, 0.55, 0.95)
+            if demo != (0.0, 0.0):
+                cr.save(); cr.translate(*demo)
             if st.flow_on and cls != "down":
                 # §89 (2a): the root preview paints the flow on EVERY resting
                 # face, exactly as the board does - mask parity included, the
@@ -2714,8 +3031,12 @@ class App(Gtk.ApplicationWindow):
                 cr.set_source_rgb(*fill); cr.fill()
             elif fill != (0, 0, 0):
                 rrect(cr, kx, y + 1, kw, kh - 2, min(6, kw / 4)); cr.set_source_rgb(*fill); cr.fill()
+            if demo != (0.0, 0.0):
+                cr.restore()                  # the frame paints anchored
             rrect(cr, kx, y + 1, kw, kh - 2, min(6, kw / 4))
             cr.set_source_rgb(*edge); cr.set_line_width(1.5); cr.stroke()
+            if demo != (0.0, 0.0):
+                cr.save(); cr.translate(*demo)
             if st.style == "chromo-quake" and lab and all(32 <= ord(c) < 128 for c in lab):
                 # 94: the sample shows the Quake console font this theme
                 # carries (the glyphs carry their own baked shadow)
@@ -2736,6 +3057,8 @@ class App(Gtk.ApplicationWindow):
                 cr.move_to(tx, ty); cr.set_source_rgb(*lc); cr.show_text(lab)
                 cells_r.append((kx, y + 1, kw, kh - 2))
                 inks.append((tx + ext.x_bearing - 3, ty + ext.y_bearing - 3, ext.width + 6, ext.height + 6))
+            if demo != (0.0, 0.0):
+                cr.restore()
 
         # The dither the board paints after Done, now in the preview too
         # (request 2026-12-10: 'the appearance preview does not show noise
@@ -3069,11 +3392,35 @@ class App(Gtk.ApplicationWindow):
                     self.close_panel()
                 return False
             self.panel_timer = GLib.timeout_add(spec["timeout_s"] * 1000, _timeout)
+        if pid == "rotorelief" and getattr(self, "_flair_demo_timer", None) is None:
+            # the live demo: a synthetic rocking tilt on the preview's
+            # faces while the pane is open - the effect demonstrates
+            # itself, and every knob below changes the swing as it steps
+            def _demo_tick():
+                if self.panel != "rotorelief":
+                    self._flair_demo_timer = None
+                    self.flair_demo = (0.0, 0.0)
+                    return False
+                t = getattr(self, "flair_demo_t", 0.0) + 0.05
+                self.flair_demo_t = t
+                st = self.st
+                amp = min(max(3.0, (st.parallax / 100.0) * st.flair_reach * 0.6),
+                          (self.area.w / 4 - 2.0) * 0.18)
+                self.flair_demo = (math.sin(t * 2.2) * amp,
+                                   math.cos(t * 1.7) * amp * 0.55)
+                self.area.queue_draw()
+                return True
+            self._flair_demo_timer = GLib.timeout_add(50, _demo_tick)
         self.area.queue_draw()
 
     def close_panel(self):
         if self.panel_timer is not None:
             GLib.source_remove(self.panel_timer); self.panel_timer = None
+        if getattr(self, "_flair_demo_timer", None) is not None:
+            GLib.source_remove(self._flair_demo_timer)
+            self._flair_demo_timer = None
+        self.flair_demo = (0.0, 0.0)
+        self.flair_demo_t = 0.0
         self.panel = None
         self.panel_undo = {}
         self.area.queue_draw()
@@ -3155,6 +3502,11 @@ class App(Gtk.ApplicationWindow):
         if rows is not None and self.panel == "gradient" and grad_adv_choice():
             # 99: the Advanced block exposed - the stick row steps aside
             rows = list(rows[:3]) + list(GRAD_ADV_ROWS)
+        if rows is not None and self.panel == "rotorelief" and getattr(self, "flair_adv_show", False):
+            # the Rotorelief Advanced block, spliced BETWEEN the demo and
+            # the primaries: the live demo keeps showing while the depths
+            # are stepped - the layering tunes against the motion it changes
+            rows = list(rows[:2]) + list(FLAIR_ADV_ROWS) + list(rows[2:])
         if rows is None:
             bw, gap = w * spec.get("bw", 0.34), w * spec.get("gap", 0.08)
             n = max(1, len(spec["controls"]))
@@ -3206,6 +3558,12 @@ class App(Gtk.ApplicationWindow):
             # save); every other control's late release is just its tap
             self.panel_pin(pid, cid, hold=hold)
             return
+        if hold >= 0.55 and cid == "wand":
+            # the operator's wand gesture (2026-12-15): a press-and-hold
+            # anywhere on the wand flips the rotorelief on/off - the
+            # same toggle that lives in the Flair menu itself
+            self.flair_toggle()
+            return
         if cid == "pin":
             # the file glyph's TAP cycles the theme mode (§88: 'no more
             # long press and hold to cycle modes, just tap')
@@ -3220,6 +3578,10 @@ class App(Gtk.ApplicationWindow):
                 self.quit(switch=True)
         elif pid == "appearance":
             self.appearance_release(cid)
+        elif pid == "flair":
+            self.flair_release(cid)
+        elif pid == "rotorelief":
+            self.rotorelief_release(cid)
         elif pid == "gradient":
             self.gradient_release(cid)
         elif pid == "hsv":
@@ -3230,7 +3592,13 @@ class App(Gtk.ApplicationWindow):
         "dyn" keys resolve here).  An env override badges the knob."""
         st = self.st
         if key == "title":
-            return "Appearance"
+            # the Flair pane reuses the header slot: its wording is Flair
+            # (the operator: 'the Appearance Wording that lives at the
+            # top left of the ui should say Flair'); the root pane keeps
+            # the Appearance title
+            return "Flair" if self.panel == "flair" else "Appearance"
+        if key == "wand":
+            return ""                          # the glyph is the content
         if key == "noise-l":
             return "Noise"
         if key == "erosion-l":
@@ -3290,6 +3658,62 @@ class App(Gtk.ApplicationWindow):
             return "Fill:" + ("  [env]" if env_override("fill") else "")
         if key == "ctitle":
             return "Colors"
+        if key == "ftitle":
+            return "Rotorelief"
+        if key == "flair-entry":
+            return "Rotorelief: on" if st.parallax > 0 else "Rotorelief: off"
+        if key == "flair-hint":
+            return "Hold the wand to toggle - tap it to enter"
+        if key == "demo":
+            # the caption under the live demo row: honest about what the
+            # pane shows - a synthetic rocking tilt on the theme's own
+            # faces; the real device is the real control
+            return "live demo - tilt the device for the real thing"
+        if key == "on":
+            return "Rotorelief: on" if st.parallax > 0 else "Rotorelief: off"
+        if key == "adv":
+            # the Advanced gate: the on-state already reads in the toggle's
+            # blue stroke - the suffix once crowded the portrait cell
+            return "Advanced"
+        if key == "resp-l":
+            return "Speed"
+        if key == "resp":
+            for name, value in FLAIR_RESPONSE:
+                if abs(value - st.flair_response) < 1e-9:
+                    return name
+            return "%g" % st.flair_response
+        if key == "amount-l":
+            return "Intensity"
+        if key == "amount":
+            return "%d%%" % max(0, st.parallax)
+        if key == "fdepth-l":
+            return "Fill"
+        if key == "filldepth":
+            return "%d%%" % round(st.flair_depth_fill * 100)
+        if key == "gdepth-l":
+            return "Glyph"
+        if key == "glyphdepth":
+            return "%d%%" % round(st.flair_depth_glyph * 100)
+        if key == "grdepth-l":
+            return "Grain"
+        if key == "graindepth":
+            return "%d%%" % round(st.flair_depth_grain * 100)
+        if key == "glowride":
+            return "Glow: rides" if st.flair_glow_ride else "Glow: fixed"
+        if key == "reach-l":
+            return "Reach"
+        if key == "reach":
+            return "%g px" % st.flair_reach
+        if key == "settle":
+            for name, value in FLAIR_SETTLE:
+                if abs(value - st.flair_settle) < 1e-9:
+                    return "Settle: " + name
+            return "Settle: %g" % st.flair_settle
+        if key == "sleep":
+            for name, value in FLAIR_SLEEP:
+                if abs(value - st.flair_sleep) < 1e-9:
+                    return "Sleep: " + name
+            return "Sleep: %g" % st.flair_sleep
         if key == "hue-l":
             return "Hue"
         if key == "hue":
@@ -3387,6 +3811,10 @@ class App(Gtk.ApplicationWindow):
             self.open_panel("gradient")      # the nested Gradient pane (docs/settings.md)
         elif cid == "hsv":
             self.open_panel("hsv")           # 92's Colors pane (docs/settings.md)
+        elif cid == "wand":
+            # the wand's TAP enters the Flair pane (the hold is the
+            # on/off toggle, handled in panel_release before dispatch)
+            self.open_panel("flair")
         elif cid in ("theme-prev", "theme", "theme-next"):
             if env_override("glow"):
                 return
@@ -3480,6 +3908,137 @@ class App(Gtk.ApplicationWindow):
             layers = mask_layers(getattr(st, which + "_mask"))
             write_word(which + "-mask", ",".join(sorted(layers ^ {layer})) or "off")
             st.apply(); self.area.queue_draw()
+
+    def flair_toggle(self):
+        """The wand's hold gesture and the Rotorelief pane's own toggle -
+        ONE semantic: on writes the knob at 100, off writes 'off'.  The
+        sensor child's claim/release rides _paint's knob lifecycle; a
+        re-enable gets a fresh startup sleep."""
+        write_word("parallax", "off" if self.st.parallax > 0 else "100")
+        self.st.apply(); self.area.queue_draw()
+
+    def flair_release(self, cid):
+        """The Flair pane - the placeholder where effects live (the
+        operator's round, 2026-12-15).  The title reads Flair here; the
+        list below is one entry per effect, Rotorelief today; future
+        effects join as full-width entries of their own."""
+        if cid == "done":
+            self.close_panel()
+        elif cid == "back":
+            self.open_panel("appearance")
+        elif cid == "revert":
+            self.panel_revert()
+        elif cid == "rotorelief":
+            self.open_panel("rotorelief")
+        elif cid == "defaults":
+            # the one-tap reset, one level up from the tuning pane: every
+            # flair knob back to its canonical constant - the words
+            # removed, the tuned defaults restored
+            for knob in ("parallax", "flair-response", "flair-reach",
+                         "flair-settle", "flair-sleep", "flair-depth-fill",
+                         "flair-depth-glyph", "flair-depth-grain",
+                         "flair-glow-ride"):
+                remove_word(knob)
+            self.st.apply(); self.area.queue_draw()
+        else:
+            self.area.queue_draw()
+
+    def rotorelief_release(self, cid):
+        """The Rotorelief pane: the tuning surface for the stereokinetic
+        depth effect (named for Kitaoka's rotoreliefs).  Every stepper
+        writes its knob word and applies live - the demo row above shows
+        each change as the swing it produces; stepping a value back to
+        its canonical constant REMOVES the word (the §96 law: the
+        default look is no word at all)."""
+        st = self.st
+        if cid == "done":
+            self.close_panel()
+        elif cid == "back":
+            self.open_panel("flair")
+        elif cid == "revert":
+            self.panel_revert()
+        elif cid == "on":
+            self.flair_toggle()
+        elif cid in ("amount-", "amount+"):
+            v = _stepped(FLAIR_AMOUNT, max(1, st.parallax), -1 if cid == "amount-" else 1)
+            write_word("parallax", str(v))
+            st.apply(); self.area.queue_draw()
+        elif cid in ("resp-", "resp+"):
+            # the Response walks its NAMED ladder - feel words on the word
+            names = [n for n, _ in FLAIR_RESPONSE]
+            cur = min(range(len(names)),
+                      key=lambda i: abs(FLAIR_RESPONSE[i][1] - st.flair_response))
+            i = max(0, min(len(names) - 1, cur + (-1 if cid == "resp-" else 1)))
+            if FLAIR_RESPONSE[i][1] == 0.25:
+                remove_word("flair-response")        # snappy is the canonical
+            else:
+                write_word("flair-response", names[i])
+            st.apply(); self.area.queue_draw()
+        elif cid == "adv":
+            self.flair_adv_show = not getattr(self, "flair_adv_show", False)
+            self.area.queue_draw()
+        elif cid in ("fill-", "fill+", "glyph-", "glyph+", "grain-", "grain+"):
+            # the Advanced layering: one moving element's share of the
+            # shift (percent; 100 = rides with the picture, the default)
+            elem = cid.split("-", 1)[0]
+            knob = "flair-depth-" + elem
+            field = {"fill": st.flair_depth_fill,
+                     "glyph": st.flair_depth_glyph,
+                     "grain": st.flair_depth_grain}[elem]
+            v = _stepped(FLAIR_DEPTH_STEPS, field * 100.0,
+                         -1 if cid.endswith("-") else 1)
+            if v == 100:
+                remove_word(knob)                    # back at the canonical ride
+            else:
+                write_word(knob, str(v))
+            st.apply(); self.area.queue_draw()
+        elif cid == "glowride":
+            # the pressed halo's layering: anchored (his tuned verdict)
+            # is the canonical absent word; 'rides' puts it in the picture
+            if st.flair_glow_ride:
+                remove_word("flair-glow-ride")
+            else:
+                write_word("flair-glow-ride", "rides")
+            st.apply(); self.area.queue_draw()
+        elif cid in ("reach-", "reach+"):
+            v = _stepped(FLAIR_REACH_STEPS, st.flair_reach,
+                         -1 if cid == "reach-" else 1)
+            if v == 12:
+                remove_word("flair-reach")           # 12 is the canonical ceiling
+            else:
+                write_word("flair-reach", "%g" % v)
+            st.apply(); self.area.queue_draw()
+        elif cid == "settle":
+            names = [n for n, _ in FLAIR_SETTLE]
+            cur = min(range(len(names)),
+                      key=lambda i: abs(FLAIR_SETTLE[i][1] - st.flair_settle))
+            nxt = names[(cur + 1) % len(names)]
+            if FLAIR_SETTLE[(cur + 1) % len(names)][1] == 0.013:
+                remove_word("flair-settle")
+            else:
+                write_word("flair-settle", nxt)
+            st.apply(); self.area.queue_draw()
+        elif cid == "sleep":
+            names = [n for n, _ in FLAIR_SLEEP]
+            cur = min(range(len(names)),
+                      key=lambda i: abs(FLAIR_SLEEP[i][1] - st.flair_sleep))
+            nxt = names[(cur + 1) % len(names)]
+            if FLAIR_SLEEP[(cur + 1) % len(names)][1] == 40:
+                remove_word("flair-sleep")
+            else:
+                write_word("flair-sleep", nxt)
+            st.apply(); self.area.queue_draw()
+        elif cid == "defaults":
+            # the one-tap reset: every flair knob back to its canonical
+            # constant - the words removed, the tuned defaults restored
+            for knob in ("parallax", "flair-response", "flair-reach",
+                         "flair-settle", "flair-sleep", "flair-depth-fill",
+                         "flair-depth-glyph", "flair-depth-grain",
+                         "flair-glow-ride"):
+                remove_word(knob)
+            st.apply(); self.area.queue_draw()
+        else:
+            self.area.queue_draw()
 
     def hsv_release(self, cid):
         """92's Colors pane: the palette as HSV offsets, tap-applied.  Hue

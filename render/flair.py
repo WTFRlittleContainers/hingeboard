@@ -127,15 +127,34 @@ def _board_vec(nx, ny, rot):
 class Flair:
     """The low-passed, quantized parallax state.  Deterministic and
     injectable: no sensor leaves it at zero; tests feed synthetic
-    accelerations directly."""
+    accelerations directly.
 
-    __slots__ = ("tx", "ty", "qx", "qy", "rx", "ry", "wake")
+    The tunables are instance fields defaulting to the module constants -
+    the Rotorelief settings pane (the operator's UI round, 2026-12-15)
+    configures them from the Style knobs; a fresh Flair renders exactly
+    the constants' behavior, so absent words are byte-neutral."""
+
+    __slots__ = ("tx", "ty", "qx", "qy", "rx", "ry", "wake",
+                 "alpha", "ref_alpha", "wake_len", "reach",
+                 "depth_caps", "depth_labels", "depth_overlay", "depth_glow")
 
     def __init__(self):
         self.tx = self.ty = 0.0
         self.qx = self.qy = 0.0
         self.rx = self.ry = 0.0              # the posture reference
         self.wake = 0                        # the startup sleep's counter
+        self.alpha = ALPHA                   # the response (the low-pass)
+        self.ref_alpha = ALPHA_REF           # the settle (the reference's chase)
+        self.wake_len = WAKE                 # the startup sleep, in samples
+        self.reach = MAX_SHIFT               # the amplitude ceiling, px
+        self.depth_caps = DEPTH_CAPS         # the fills' ride
+        self.depth_labels = DEPTH_LABELS     # the glyphs' ride
+        self.depth_overlay = DEPTH_OVERLAY   # the grain's ride
+        self.depth_glow = 0.0                # the halo's layering: 0 anchored
+                                             # with the ground (the operator's
+                                             # 'stationry on ground inside the
+                                             # key stroke'), 1.0 rides the
+                                             # picture
 
     def reset(self):
         """Back to the canonical zero state (knob off): the next frame
@@ -160,16 +179,16 @@ class Flair:
             self.tx, self.ty = gx, gy       # the first sample IS the origin
             self.rx, self.ry = gx, gy
         self.wake += 1
-        self.tx += ALPHA * (gx - self.tx)
-        self.ty += ALPHA * (gy - self.ty)
-        self.rx += ALPHA_REF * (self.tx - self.rx)   # the posture reference
-        self.ry += ALPHA_REF * (self.ty - self.ry)
-        if self.wake <= WAKE:
+        self.tx += self.alpha * (gx - self.tx)
+        self.ty += self.alpha * (gy - self.ty)
+        self.rx += self.ref_alpha * (self.tx - self.rx)   # the posture reference
+        self.ry += self.ref_alpha * (self.ty - self.ry)
+        if self.wake <= self.wake_len:
             if self.qx == 0.0 and self.qy == 0.0:
                 return False                # the startup sleep: zero shift
             self.qx = self.qy = 0.0
             return True
-        k = SIGN * MAX_SHIFT * (amount / 100.0)
+        k = SIGN * self.reach * (amount / 100.0)
         nq = (round(max(-1.0, min(1.0, self.tx - self.rx)) * k / QUANTUM) * QUANTUM,
               round(max(-1.0, min(1.0, self.ty - self.ry)) * k / QUANTUM) * QUANTUM)
         if nq == (self.qx, self.qy):
@@ -193,9 +212,9 @@ class Flair:
             return ((0.0, 0.0), (0.0, 0.0), (0.0, 0.0))
         bx, by = _board_vec(self.qx, self.qy, rot)
         by *= Y_GAIN                      # the glancing-angle equalizer, on the vertical flows
-        return ((bx * DEPTH_CAPS, by * DEPTH_CAPS),
-                (bx * DEPTH_LABELS, by * DEPTH_LABELS),
-                (bx * DEPTH_OVERLAY, by * DEPTH_OVERLAY))
+        return ((bx * self.depth_caps, by * self.depth_caps),
+                (bx * self.depth_labels, by * self.depth_labels),
+                (bx * self.depth_overlay, by * self.depth_overlay))
 
 
 def pass_shifts(fl, rot=0):

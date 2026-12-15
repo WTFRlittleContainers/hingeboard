@@ -1057,4 +1057,35 @@ for _ in range(60):
 assert app.flair.qx == tx, "flair: the parsed feed diverged from the direct feed"
 print("  %-40s OK" % "flair: ssccli lines parse, feed identical")
 
+# ---- the Rotorelief settings lane (the operator's UI round, 2026-12-15):
+# the pane's knob words configure the LIVE flair through the per-draw
+# sync; every absent word holds the canonical constant, so the lane is
+# byte-neutral until touched; the panes carry their controls.
+_w3({"glow": "chromo-quake", "flair-response": "lazy"})
+app.touch = {}; app._snap = None
+app.flair.reset()
+app._render_ctx()                      # the per-draw sync: Style -> Flair
+assert abs(app.flair.alpha - 0.10) < 1e-9, "flair: the response word did not reach the flair"
+_w3({"glow": "chromo-quake", "flair-response": "snappy"})
+app.touch = {}; app._snap = None
+app._render_ctx()
+assert abs(app.flair.alpha - 0.25) < 1e-9, "flair: the canonical response did not return"
+_w3({"glow": "chromo-quake", "flair-reach": "20", "flair-depth-glyph": "40"})
+app.touch = {}; app._snap = None
+app._render_ctx()
+assert abs(app.flair.reach - 20.0) < 1e-9 and abs(app.flair.depth_labels - 0.4) < 1e-9, \
+    "flair: the advanced words did not reach the flair"
+app.open_panel("appearance")
+ids = {it[1][1] for it in app.panel_items(720.0, 474.0)}
+assert "wand" in ids, "flair: the wand is not in the Appearance row"
+app.open_panel("rotorelief")
+app.flair_adv_show = True
+ids = {it[1][1] for it in app.panel_items(720.0, 474.0)}
+assert {"on", "adv", "demo", "fill+", "glyph+", "grain+",
+        "reach+", "settle", "sleep", "glowride"} <= ids, \
+    "flair: the rotorelief pane is missing controls"
+app.flair_adv_show = False
+app.close_panel()
+print("  %-40s OK" % "flair: settings lane drives the flair")
+
 print("STYLE PROBE OK")
