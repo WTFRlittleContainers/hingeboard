@@ -113,20 +113,10 @@ def _board_vec(nx, ny, rot):
     board: chip +z points into the back.  His follow-up (2026-12-14
     night: 'now the top tilt and bottom tilt are flipped') fixed the
     vertical sign: the calibrated map is the swap with the y NEGATED -
-    board = (chip y, MINUS chip x).
-
-    The LANDSCAPE branch's own sign (2026-12-15): the operator adjudicated
-    it through the settings UI - 'using invert flip y in the rotorelief
-    settings fixes the issue i was having with the direction keys were
-    moving top to bottom. make that default... we are using the
-    knowledge that flip y gave the desired default state of the
-    rotorelief effect and fix it at its root.' - the branch's y term is
-    the NEGATION of the earlier attempt, baked into the map itself; the
-    Flip Y toggle stays available for future inversion, calibrated from
-    THIS root."""
+    board = (chip y, MINUS chip x)."""
     x, y = ny, -nx                      # the calibrated map: board = (chip y, -chip x)
     if rot == 90:
-        return (y, x)                   # the operator's adjudicated landscape root
+        return (y, -x)
     if rot == 180:
         return (-x, -y)
     if rot == 270:
