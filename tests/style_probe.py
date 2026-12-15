@@ -937,4 +937,25 @@ app._snap = None
 assert _b3() == canonical, "flair: returning to the byte path left residue"
 print("  %-40s OK" % "flair: knob off returns to canonical")
 
+# ---- R7: the ssccli line parser (the ecosystem-native input, pure and
+# pinned - the live stream is a real child, untestable headlessly, so its
+# contract is pinned on captured lines)
+from render.flair import parse_accel_line
+line = "Accelerometer sensor measurement: X=9.574075 Y=-0.731389 Z=3.675572 m/s²"
+assert parse_accel_line(line) == (9.574075, -0.731389, 3.675572), "flair: the ssccli line misparsed"
+assert parse_accel_line("Accelerometer sensor measurement: X=-1.5e-2 Y=0.25 Z=-3.0 m/s²") == (-0.015, 0.25, -3.0)
+assert parse_accel_line("** (ssccli:2759561): WARNING **: 19:46:12.090: Mount matrix provided by firmware is all 0, falling back to identity matrix!") is None
+assert parse_accel_line("Specify a supported sensor: 'proximity', 'light', 'accelerometer'") is None
+app.flair.reset()
+xyz = parse_accel_line(line)
+assert xyz is not None
+for _ in range(60):
+    app.flair.feed(*xyz, 60)
+tx = app.flair.qx
+app.flair.reset()
+for _ in range(60):
+    app.flair.feed(9.574075, -0.731389, 3.675572, 60)
+assert app.flair.qx == tx, "flair: the parsed feed diverged from the direct feed"
+print("  %-40s OK" % "flair: ssccli lines parse, feed identical")
+
 print("STYLE PROBE OK")

@@ -378,3 +378,23 @@ rediscovers them the hard way:
   repaints.  Perceptual tuning remains the operator's live call:
   MAX_SHIFT, ALPHA, the depth weights, and SIGN (do the raised layers
   settle downhill or lag) are single constants in flair.py.
+- **R7 — the flair's native input (2026-12-14 night):** the sensor chain
+  was ALREADY UP.  The §118 note that called the chain "not running" was
+  wrong - it looked for mainline artifacts; the Duo's own Matrix stack
+  (hexagonrpcd on the vendor fastrpc node `/dev/adsprpc-smd-secure`,
+  Matrix's `patches/hexagonrpc-downstream` backend, libssc over QRTR,
+  running since Dec 12) serves the sensors without any iio-sensor-proxy -
+  `duo-haltung.py` streams `ssccli --sensor posture/hinge_angle` right
+  now, and `ssccli --sensor accelerometer` streams device-frame m/s^2 at
+  ~25 Hz AS THE USER, unprivileged.  The bridge: the app's flair client
+  now spawns one long-lived `ssccli --sensor accelerometer` child (the
+  duo-haltung pattern) and feeds the low-pass from its stdout lines
+  (`render/flair.parse_accel_line`, pure, probe-pinned; the mount-matrix
+  warning and usage lines parse to None).  net.hadess.SensorProxy is
+  demoted to the fallback for environments that run iio-sensor-proxy;
+  both claim paths latch their negative results (no per-frame retries) and
+  the knob-off release kills the child - zero cost when off, unchanged.
+  Headless harnesses never spawn (the fake area lacks get_realized).
+  NO ROOT STEP REMAINS: the live enablement is the knob word alone.
+  Gate: the 4 R6 flair pins + the parse pin green; 62 x3; SMOKE OK;
+  BYTE-RENDER OK 15/15 PINNED.

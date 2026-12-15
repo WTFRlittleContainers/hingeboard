@@ -1443,6 +1443,10 @@ class App(Gtk.ApplicationWindow):
         self._flair_proxy = None           # net.hadess.SensorProxy while the parallax knob is on
         self._flair_claimed = False
         self._flair_retry = 0
+        self._flair_ssc = None             # the ecosystem-native input: an ssccli child
+        self._flair_watch = 0              # its stdout io watch
+        self._flair_buf = b""              # the line buffer
+        self._flair_ssc_path = None        # shutil.which("ssccli"), cached
         self.mouse_owner = {}              # stateful bar control (lclick/rclick/hover) -> touch sequence holding it
         self.hover = False                 # bar hover held: touchpad moves the pointer without buttons
         self.hover_timer = None
@@ -1954,14 +1958,102 @@ class App(Gtk.ApplicationWindow):
     # the physics; this is the only bridge and it lives outside the render
     # package: the render layer stays pure state)
     def _flair_ensure(self):
-        """Claim the accelerometer while the parallax knob is on - the
-        flair's only running cost.  The Duo's sensor chain rides
-        iio-sensor-proxy on the system bus (the Hexagon SSC behind it);
-        if the name is absent the chain is not up yet, and a quiet 60 s
-        retry waits for it while the flair idles at zero shift - still
-        the byte path.  Headless probes: no session bus, the claim
-        raises, the retry timer never fires without a main loop."""
-        if self._flair_claimed or self._flair_proxy is not None:
+        """Feed the flair while the parallax knob is on - the flair's only
+        running cost.  The Duo's own sensor stack comes first: hexagonrpcd
+        (Matrix's downstream build, on the vendor fastrpc node) serves the
+        SSC its registry and libssc reaches the accelerometer over QRTR -
+        an ssccli child, unprivileged, the duo-haltung pattern.  Environments
+        with net.hadess.SensorProxy (iio-sensor-proxy) fall back to the D-Bus
+        client.  A real board is required for the spawn (headless harnesses
+        fake the area) and the whole claim is one attribute check per frame
+        while off."""
+        if self._flair_claimed:
+            return
+        try:
+            live = self.area.get_realized()   # a live board; the harness's fake area lacks the call
+        except Exception:
+            live = False
+        if live and self._flair_ssc is None:
+            try:
+                if self._flair_ssc_path is None:
+                    self._flair_ssc_path = shutil.which("ssccli") or False
+                if self._flair_ssc_path:
+                    self._flair_ssc_start()
+                    return
+            except Exception:
+                self._flair_ssc_path = False
+        self._flair_sensor_proxy()
+
+    def _flair_ssc_start(self):
+        """One long-lived ssccli accelerometer child (the 24 h timeout the
+        posture manager uses); its stdout lines feed the low-pass, a
+        quantum step queues one full-frame repaint."""
+        try:
+            self._flair_ssc = subprocess.Popen(
+                [self._flair_ssc_path, "--sensor", "accelerometer",
+                 "--timeout", "864000"],
+                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                start_new_session=True)
+        except OSError as ex:
+            print("hingeboard: flair: ssccli spawn failed:", ex, flush=True)
+            self._flair_ssc = None
+            self._flair_claimed = True     # negative result: no respawn storm; the knob-off path clears it
+            return
+        self._flair_buf = b""
+        self._flair_watch = GLib.io_add_watch(
+            self._flair_ssc.stdout.fileno(),
+            GLib.IO_IN | GLib.IO_HUP | GLib.IO_ERR, self._on_flair_ssc)
+        self._flair_claimed = True
+        print("hingeboard: flair: ssccli accelerometer stream (parallax %d)" % (self.st.parallax,), flush=True)
+
+    def _on_flair_ssc(self, src, cond):
+        if self._flair_ssc is None:
+            return False
+        try:
+            chunk = os.read(src, 4096)
+        except OSError:
+            chunk = b""
+        if not chunk:                        # EOF: the child died
+            self._flair_ssc_stop()
+            if self.st.parallax > 0:         # a live knob: back off and re-arm once
+                if not self._flair_retry:
+                    self._flair_retry = GLib.timeout_add_seconds(10, self._flair_ssc_retry)
+            return False
+        self._flair_buf += chunk
+        while b"\n" in self._flair_buf:
+            line, self._flair_buf = self._flair_buf.split(b"\n", 1)
+            xyz = _render.flair.parse_accel_line(line.decode("utf-8", "replace"))
+            if xyz is not None and self.flair.feed(xyz[0], xyz[1], xyz[2], self.st.parallax):
+                self.area.queue_draw()
+        return True
+
+    def _flair_ssc_retry(self):
+        self._flair_retry = 0
+        self._flair_ssc_stop()
+        self._flair_ssc = None
+        self._flair_ssc_start()
+        return False
+
+    def _flair_ssc_stop(self):
+        ssc, self._flair_ssc = self._flair_ssc, None
+        if self._flair_watch:
+            GLib.source_remove(self._flair_watch)
+            self._flair_watch = 0
+        if ssc is not None:
+            try:
+                ssc.terminate()
+                ssc.wait(timeout=2)
+            except Exception:
+                try:
+                    ssc.kill()
+                except Exception:
+                    pass
+
+    def _flair_sensor_proxy(self):
+        """The fallback input: claim the accelerometer over D-Bus where an
+        iio-sensor-proxy runs.  The Duo does not need this path - its own
+        sensor stack serves ssccli - but environments that do are covered."""
+        if self._flair_proxy is not None:
             return
         try:
             from gi.repository import Gio   # lazy: a headless harness fakes
@@ -1980,6 +2072,7 @@ class App(Gtk.ApplicationWindow):
             print("hingeboard: flair: accelerometer claimed (parallax %d)" % (self.st.parallax,), flush=True)
         except Exception as ex:
             print("hingeboard: flair: SensorProxy unavailable (%s); quiet retry" % (ex,), flush=True)
+            self._flair_claimed = True      # negative result: no per-frame retries; the timer re-arms
             if not self._flair_retry:
                 self._flair_retry = GLib.timeout_add_seconds(60, self._flair_retry_tick)
 
@@ -1989,20 +2082,25 @@ class App(Gtk.ApplicationWindow):
         return False                       # one shot: a success cancels, a failure re-arms
 
     def _flair_release(self):
-        """Knob back to 0: release the claim (the sensor sleeps again -
-        true zero cost when disabled) and reset the shift so the very
-        next frame is the canonical byte path, no residue."""
+        """Knob back to 0: stop the ssccli child (the stream ends, the SSC
+        sensor idles - true zero cost when disabled) or release the
+        D-Bus claim, and reset the shift so the very next frame is the
+        canonical byte path, no residue."""
         if not self._flair_claimed:
             return
-        proxy, self._flair_proxy, self._flair_claimed = self._flair_proxy, None, False
-        try:
-            proxy.call_sync("ReleaseAccelerometer", None,
-                            Gio.DBusCallFlags.NONE, -1, None)
-        except Exception:
-            pass
+        self._flair_claimed = False
+        if self._flair_ssc is not None:
+            self._flair_ssc_stop()
         if self._flair_retry:
             GLib.source_remove(self._flair_retry)
             self._flair_retry = 0
+        proxy, self._flair_proxy = self._flair_proxy, None
+        if proxy is not None:
+            try:
+                proxy.call_sync("ReleaseAccelerometer", None,
+                                Gio.DBusCallFlags.NONE, -1, None)
+            except Exception:
+                pass
         self.flair.reset()
         self.area.queue_draw()
 

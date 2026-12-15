@@ -33,6 +33,26 @@ GRAVITY = 9.80665        # the accelerometer's m/s^2 reference
 SIGN = 1.0               # +1: the raised layers settle downhill with the
                          # tilt; flip if the live parallax reads inverted
 
+import re
+
+_ACCEL_RE = re.compile(r"X=(-?[0-9.]+(?:[eE][-+]?[0-9]+)?)\s+Y=(-?[0-9.]+(?:[eE][-+]?[0-9]+)?)\s+Z=(-?[0-9.]+(?:[eE][-+]?[0-9]+)?)")
+
+
+def parse_accel_line(text):
+    """One ssccli accelerometer line -> (ax, ay, az) in m/s^2, or None.
+    The Duo's sensor stack (Matrix: hexagonrpcd on the vendor fastrpc node
+    + libssc over QRTR) serves the accelerometer through an ssccli child -
+    the duo-haltung pattern, unprivileged.  Lines that carry no X/Y/Z
+    measurement (the boot warning, the usage message) parse to None and are
+    skipped by the feeder."""
+    m = _ACCEL_RE.search(text)
+    if m is None:
+        return None
+    try:
+        return (float(m.group(1)), float(m.group(2)), float(m.group(3)))
+    except ValueError:
+        return None
+
 
 def _board_vec(nx, ny, rot):
     """accel frame (y toward the device's top) -> board frame at rot,
