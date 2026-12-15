@@ -3428,8 +3428,12 @@ class App(Gtk.ApplicationWindow):
                 t = getattr(self, "flair_demo_t", 0.0) + 0.05
                 self.flair_demo_t = t
                 st = self.st
+                # the REAL widget's width through the app's own geometry
+                # seam (frame()); never a probe-stub attribute - the
+                # DrawingArea has no .w, caught live in the child log
+                W = self.frame()[0] or 1
                 amp = min(max(3.0, (st.parallax / 100.0) * st.flair_reach * 0.6),
-                          (self.area.w / 4 - 2.0) * 0.18)
+                          max(30.0, (W / 4 - 2.0) * 0.18))
                 self.flair_demo = (math.sin(t * 2.2) * amp * st.flair_flip_x,
                                    math.cos(t * 1.7) * amp * 0.55 * st.flair_flip_y)
                 self.area.queue_draw()
