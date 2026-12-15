@@ -23,16 +23,19 @@ ALPHA (heavy object settling - no tremor), the depth weights, and SIGN
 single constants; the live feel decides them.
 """
 
-MAX_SHIFT = 4.0          # px at amount=100 and full tilt, the labels' depth
-                         # (the operator's live verdict 2026-12-14 night:
-                         # "i see a slight shift detectable in the noise -
-                         # can we increase the effect?" - 2.2 read as a
-                         # whisper; 4.0 is ~10% of a key width, the usability
-                         # bar intact)
+MAX_SHIFT = 12.0         # px at amount=100 and full tilt, the labels' depth.
+                         # The operator's live ladder: 2.2 a whisper, 4.0
+                         # "still not perceptible enough" (2026-12-14 night)
+                         # - 12.0 is demo-visible at hard tilt and clearly
+                         # readable at the typing posture (~0.5g -> ~6 px),
+                         # his explicit priority over the perf cost, which
+                         # is real, diagnosed, and next round's to fix
 DEPTH_CAPS = 0.62        # faces, glows, flows, bar chrome
 DEPTH_LABELS = 1.0       # labels + the quake console text - most
 DEPTH_OVERLAY = 0.30     # the dither overlays - slight
-ALPHA = 0.14             # the low-pass: heavy object settling, no tremor
+ALPHA = 0.25             # the low-pass: snappier follow than 0.14 - a slow
+                         # trail reads as stillness; at 25 Hz with the
+                         # quantizer this still kills all tremor
 QUANTUM = 1.0 / 16.0     # shift resolution: a repaint only on a step
 GRAVITY = 9.80665        # the accelerometer's m/s^2 reference
 SIGN = 1.0               # +1: the raised layers settle downhill with the
