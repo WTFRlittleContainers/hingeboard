@@ -23,19 +23,33 @@ ALPHA (heavy object settling - no tremor), the depth weights, and SIGN
 single constants; the live feel decides them.
 """
 
-MAX_SHIFT = 12.0         # px at amount=100 and full tilt, the labels' depth.
+MAX_SHIFT = 12.0         # px at amount=100 and full tilt, the keys' depth.
                          # The operator's live ladder: 2.2 a whisper, 4.0
                          # "still not perceptible enough" (2026-12-14 night)
                          # - 12.0 is demo-visible at hard tilt and clearly
                          # readable at the typing posture (~0.5g -> ~6 px),
                          # his explicit priority over the perf cost, which
                          # is real, diagnosed, and next round's to fix
-DEPTH_CAPS = 0.62        # faces, glows, flows, bar chrome
-DEPTH_LABELS = 1.0       # labels + the quake console text - most
-DEPTH_OVERLAY = 0.30     # the dither overlays - slight
+DEPTH_CAPS = 1.0        # the keys AS A UNIT - faces, glows, flows, bar
+DEPTH_LABELS = 1.0       # labels ride WITH their caps: the text is PRINTED
+                         # ON the keycaps, so text out-moving its cap reads
+                         # as misprint, not depth (the operator's verdict:
+                         # "the font/glyphs appear to have shifted from
+                         # center... i was expecting the keys to parallax
+                         # more than the text" - so the keys are the deepest
+                         # plane and the text never leaves its key)
+DEPTH_OVERLAY = 0.30     # the dither overlays - the board's own grain, slight
 ALPHA = 0.25             # the low-pass: snappier follow than 0.14 - a slow
                          # trail reads as stillness; at 25 Hz with the
                          # quantizer this still kills all tremor
+ALPHA_REF = 0.013        # the posture reference's own low-pass (~3 s to
+                         # re-center): the shift is measured AGAINST the
+                         # held posture, not absolute gravity - a tilt
+                         # change swings the keys, then they SETTLE BACK
+                         # AT THEIR ORIGIN (the operator's verdict: "not
+                         # settling at their origin" - absolute coupling
+                         # parked them off-center at rest; the reference
+                         # makes the origin the equilibrium at any posture)
 QUANTUM = 1.0 / 16.0     # shift resolution: a repaint only on a step
 GRAVITY = 9.80665        # the accelerometer's m/s^2 reference
 SIGN = 1.0               # +1: the raised layers settle downhill with the
@@ -80,28 +94,37 @@ class Flair:
     injectable: no sensor leaves it at zero; tests feed synthetic
     accelerations directly."""
 
-    __slots__ = ("tx", "ty", "qx", "qy")
+    __slots__ = ("tx", "ty", "qx", "qy", "rx", "ry")
 
     def __init__(self):
         self.tx = self.ty = 0.0
         self.qx = self.qy = 0.0
+        self.rx = self.ry = 0.0              # the posture reference
 
     def reset(self):
         """Back to the canonical zero state (knob off): the next frame
         renders the exact pre-flair bytes."""
         self.tx = self.ty = 0.0
         self.qx = self.qy = 0.0
+        self.rx = self.ry = 0.0
 
     def feed(self, ax, ay, az, amount):
-        """One accelerometer sample (m/s^2, device frame) -> the low-passed,
-        quantized shift at the knob's amount (0-100).  Returns True when
-        the quantized shift changed - a repaint is due.  az is accepted
-        and ignored: only the in-plane component drives the illusion."""
-        self.tx += ALPHA * (max(-1.0, min(1.0, ax / GRAVITY)) - self.tx)
-        self.ty += ALPHA * (max(-1.0, min(1.0, ay / GRAVITY)) - self.ty)
+        """One accelerometer sample (m/s^2, device frame) -> the low-passed
+        tilt, measured against the slow posture reference, quantized at the
+        knob's amount (0-100).  Returns True when the quantized shift
+        changed - a repaint is due.  At a held posture the reference catches
+        the tilt and the shift SETTLES AT THE ORIGIN; a tilt change swings
+        the keys, then they settle back.  az is accepted and ignored: only
+        the in-plane component drives the illusion."""
+        gx = max(-1.0, min(1.0, ax / GRAVITY))
+        gy = max(-1.0, min(1.0, ay / GRAVITY))
+        self.tx += ALPHA * (gx - self.tx)
+        self.ty += ALPHA * (gy - self.ty)
+        self.rx += ALPHA_REF * (self.tx - self.rx)   # the posture reference
+        self.ry += ALPHA_REF * (self.ty - self.ry)
         k = SIGN * MAX_SHIFT * (amount / 100.0)
-        nq = (round(self.tx * k / QUANTUM) * QUANTUM,
-              round(self.ty * k / QUANTUM) * QUANTUM)
+        nq = (round(max(-1.0, min(1.0, self.tx - self.rx)) * k / QUANTUM) * QUANTUM,
+              round(max(-1.0, min(1.0, self.ty - self.ry)) * k / QUANTUM) * QUANTUM)
         if nq == (self.qx, self.qy):
             return False
         self.qx, self.qy = nq

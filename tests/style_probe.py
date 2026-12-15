@@ -928,6 +928,17 @@ assert a == b, "flair: the shifted render is not deterministic"
 assert b != canonical, "flair: the shift left the bytes unchanged"
 print("  %-40s OK" % "flair: shift deterministic, nonzero")
 
+for _ in range(600):                     # the posture reference catches up:
+    app.flair.feed(5.0, 0.0, 0.0, 100)   # a HELD tilt is the new origin
+assert app.flair.qx == 0.0 and app.flair.qy == 0.0, "flair: a held posture must settle at the origin"
+app._snap = None
+assert _b3() == canonical, "flair: the settled board is not the canonical bytes"
+print("  %-40s OK" % "flair: a held tilt settles at the origin")
+
+for _ in range(80):                      # re-swing at a DIFFERENT tilt: the
+    app.flair.feed(9.0, 0.0, 0.0, 100)   # reference still holds the old one
+assert app.flair.shifts(ns["ROT"])[0] != (0.0, 0.0), "flair: the re-swing moved nothing"
+
 _case3("flair: press under a live shift", lambda: app.touch.update({"t": space3}))
 _case3("flair: release under a live shift", lambda: app.touch.clear())
 
