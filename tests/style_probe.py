@@ -1149,6 +1149,35 @@ assert abs(abs(_d0[0][1]) - _YGAIN * abs(_d0[0][0])) < 1e-9, \
     "flair: at rot 0 the equalizer left the screen vertical"
 app.flair.reset()
 print("  %-40s OK" % "flair: the gain owns the screen vertical")
+# the per-axis gain steppers (the operator's round, 2026-12-15: 'lets
+# add gain steppers for each axis in the root rotorelief settings'):
+# absent words carry the canonical defaults, the words step them, and
+# the screen law holds - gain_y owns the vertical at EVERY posture
+app.flair.reset()
+app._render_ctx()
+assert app.flair.gain_x == 1.0 and app.flair.gain_y == _YGAIN, \
+    "flair: the gain steppers' defaults did not carry"
+_w3({"glow": "chromo-quake", "flair-gain-y": "2"})
+app.touch = {}; app._snap = None
+app._render_ctx()
+assert app.flair.gain_y == 2.0, "flair: the gain-y word did not step"
+app.flair.qx, app.flair.qy = 3.0, 3.0
+_g90 = app.flair.shifts(90)
+assert abs(abs(_g90[0][0]) - 2.0 * abs(_g90[0][1])) < 1e-9, \
+    "flair: at rot 90 gain Y did not own the screen vertical"
+_w3({"glow": "chromo-quake", "flair-gain-x": "0.5", "flair-gain-y": "2"})
+app.touch = {}; app._snap = None
+app._render_ctx()
+_g0 = app.flair.shifts(0)
+assert abs(abs(_g0[0][1]) - (2.0 / 0.5) * abs(_g0[0][0])) < 1e-9, \
+    "flair: at rot 0 the gains did not own their screen axes"
+_w3({"glow": "chromo-quake"})
+app.touch = {}; app._snap = None
+app._render_ctx()
+app.flair.reset()
+assert app.flair.gain_x == 1.0 and app.flair.gain_y == _YGAIN, \
+    "flair: the words' removal did not restore the canonical gains"
+print("  %-40s OK" % "flair: the gain steppers own their axes")
 app.open_panel("appearance")
 ids = {it[1][1] for it in app.panel_items(720.0, 474.0)}
 assert "wand" in ids, "flair: the wand is not in the Appearance row"

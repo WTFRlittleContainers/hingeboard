@@ -756,6 +756,21 @@ def flair_reach_choice():
         return 12.0
 
 
+def flair_gain_choice(axis):
+    """One axis's amplitude gain (the operator's steppers round,
+    2026-12-15: 'lets add gain steppers for each axis in the root
+    rotorelief settings') - SCREEN terms: gain_x on the horizontal,
+    gain_y the vertical.  Absent = the canonical default (x 1.0,
+    y the equalizer's 1.35), so the steppers are byte-neutral until
+    touched."""
+    word = knob_file_word("flair-gain-" + axis).strip()
+    dflt = 1.0 if axis == "x" else _render.flair.Y_GAIN
+    try:
+        return round(min(3.0, max(0.0, float(word))), 2)
+    except ValueError:
+        return dflt
+
+
 def flair_settle_choice():
     """How fast a HELD posture becomes the origin (the posture reference's
     chase).  Absent = 'normal' (~3 s)."""
@@ -827,7 +842,8 @@ class Style:
                  "parallax",
                  "flair_response", "flair_reach", "flair_settle", "flair_sleep",
                  "flair_depth_fill", "flair_depth_glyph", "flair_depth_grain",
-                 "flair_glow_ride", "flair_flip_x", "flair_flip_y")
+                 "flair_glow_ride", "flair_flip_x", "flair_flip_y",
+                 "flair_gain_x", "flair_gain_y")
 
     def apply(self):
         """Re-read every choice with the same env-then-file order as startup."""
@@ -889,6 +905,8 @@ class Style:
         # default and the knob lane is byte-neutral until touched
         self.flair_response = flair_response_choice()
         self.flair_reach = flair_reach_choice()
+        self.flair_gain_x = flair_gain_choice("x")
+        self.flair_gain_y = flair_gain_choice("y")
         self.flair_settle = flair_settle_choice()
         self.flair_sleep = flair_sleep_choice()
         self.flair_depth_fill = flair_depth_choice("flair-depth-fill")
@@ -989,6 +1007,7 @@ MODE_KNOBS = ("noise", "erosion", "glow-power", "glow-size", "bar-theme",
               "flair-response", "flair-reach", "flair-settle", "flair-sleep",
               "flair-depth-fill", "flair-depth-glyph", "flair-depth-grain",
               "flair-glow-ride", "flair-flip-x", "flair-flip-y",
+              "flair-gain-x", "flair-gain-y",
               "grad-blend", "grad-flip", "grad-invert",
               "grad-alpha", "grad-trough", "grad-light",
               "grad-hue", "grad-sat", "grad-val", "grad-spread")
@@ -1018,6 +1037,8 @@ CONTROL_KNOBS = {
     "reach-": "flair-reach", "reach+": "flair-reach",
     "settle": "flair-settle", "sleep": "flair-sleep",
     "flipx": "flair-flip-x", "flipy": "flair-flip-y",
+    "gainx-": "flair-gain-x", "gainx+": "flair-gain-x",
+    "gainy-": "flair-gain-y", "gainy+": "flair-gain-y",
 }
 PANE_JOY_GAIN = 0.6    # 106b: the Gradient pane sticks' stiffness - the finger must
 # travel past the ring's drawn edge (1/gain x R, still inside the item's
@@ -1522,7 +1543,8 @@ PANELS = {
         "undo": ("parallax", "flair-response", "flair-reach", "flair-settle",
                  "flair-sleep", "flair-depth-fill", "flair-depth-glyph",
                  "flair-depth-grain", "flair-glow-ride",
-                 "flair-flip-x", "flair-flip-y"),
+                 "flair-flip-x", "flair-flip-y",
+                 "flair-gain-x", "flair-gain-y"),
         "rows": [
             {"h": 0.15, "controls": [
                 {"kind": "pin", "id": "pin", "w": 0.07},
@@ -1561,7 +1583,8 @@ PANELS = {
         "undo": ("parallax", "flair-response", "flair-reach", "flair-settle",
                  "flair-sleep", "flair-depth-fill", "flair-depth-glyph",
                  "flair-depth-grain", "flair-glow-ride",
-                 "flair-flip-x", "flair-flip-y"),
+                 "flair-flip-x", "flair-flip-y",
+                 "flair-gain-x", "flair-gain-y"),
         "rows": [
             {"h": 0.15, "controls": [
                 {"kind": "pin", "id": "pin", "w": 0.07},
@@ -1593,6 +1616,20 @@ PANELS = {
                 {"kind": "step", "id": "amount-", "w": 0.10, "label": "-"},
                 {"kind": "label", "id": "amount-v", "w": 0.14, "dyn": "amount"},
                 {"kind": "step", "id": "amount+", "w": 0.10, "label": "+"},
+            ]},
+            # the per-axis gain steppers (the operator's round, 2026-12-15:
+            # 'lets add gain steppers for each axis in the root rotorelief
+            # settings') - SCREEN terms, the same axes Flip X / Flip Y own
+            {"h": 0.13, "controls": [
+                {"kind": "label", "id": "gainx-l", "w": 0.15, "dyn": "gainx-l"},
+                {"kind": "step", "id": "gainx-", "w": 0.07, "label": "-"},
+                {"kind": "label", "id": "gainx-v", "w": 0.12, "dyn": "gainx"},
+                {"kind": "step", "id": "gainx+", "w": 0.07, "label": "+"},
+                {"kind": "label", "id": "gainy-l", "w": 0.15, "dyn": "gainy-l"},
+                {"kind": "step", "id": "gainy-", "w": 0.07, "label": "-"},
+                {"kind": "label", "id": "gainy-v", "w": 0.12, "dyn": "gainy"},
+                {"kind": "step", "id": "gainy+", "w": 0.07, "label": "+"},
+                {"kind": "label", "id": "", "w": 0.18, "label": ""},
             ]},
         ],
     },
@@ -2533,6 +2570,8 @@ class App(Gtk.ApplicationWindow):
         fl.depth_glow = self.st.flair_glow_ride
         fl.sign_x = self.st.flair_flip_x
         fl.sign_y = self.st.flair_flip_y
+        fl.gain_x = self.st.flair_gain_x
+        fl.gain_y = self.st.flair_gain_y
         return _render.RenderContext(
             st=self.st, rot=ROT, top_pad=TOP_PAD, mode=self.mode,
             panel=self.panel,
@@ -3451,8 +3490,9 @@ class App(Gtk.ApplicationWindow):
                 # effect does (the operator: 'y-axis tilt appears less
                 # pronounced' - the demo once showed the vertical at
                 # 0.55x, the opposite of the effect's own gain)
-                self.flair_demo = (math.sin(t * 2.2) * amp * st.flair_flip_x,
-                                   math.cos(t * 1.7) * amp * _render.flair.Y_GAIN
+                self.flair_demo = (math.sin(t * 2.2) * amp * st.flair_gain_x
+                                   * st.flair_flip_x,
+                                   math.cos(t * 1.7) * amp * st.flair_gain_y
                                    * st.flair_flip_y)
                 self.area.queue_draw()
                 return True
@@ -3551,8 +3591,16 @@ class App(Gtk.ApplicationWindow):
         if rows is not None and self.panel == "rotorelief" and getattr(self, "flair_adv_show", False):
             # the Rotorelief Advanced block, spliced BETWEEN the demo and
             # the primaries: the live demo keeps showing while the depths
-            # are stepped - the layering tunes against the motion it changes
-            rows = list(rows[:2]) + list(FLAIR_ADV_ROWS) + list(rows[2:])
+            # are stepped - the layering tunes against the motion it changes.
+            # The gain row's arrival made SEVEN rows, and the 30px floor
+            # binds (seven rows clear it only at the uniform 0.13 - a
+            # taller demo strip starves every other row to 27px), so the
+            # ADV copies trim the root rows to 0.13: the demo keeps
+            # running, a shorter strip while the depths are tuned, and
+            # the root pane's own geometry is untouched
+            rows = [dict(r, h=0.13) for r in rows[:2]] \
+                + list(FLAIR_ADV_ROWS) \
+                + [dict(r, h=0.13) for r in rows[2:]]
         if rows is None:
             bw, gap = w * spec.get("bw", 0.34), w * spec.get("gap", 0.08)
             n = max(1, len(spec["controls"]))
@@ -3754,6 +3802,14 @@ class App(Gtk.ApplicationWindow):
             return "Reach"
         if key == "reach":
             return "%g px" % st.flair_reach
+        if key == "gainx-l":
+            return "Gain X"
+        if key == "gainx":
+            return "%1.2fx" % st.flair_gain_x
+        if key == "gainy-l":
+            return "Gain Y"
+        if key == "gainy":
+            return "%1.2fx" % st.flair_gain_y
         if key == "settle":
             for name, value in FLAIR_SETTLE:
                 if abs(value - st.flair_settle) < 1e-9:
@@ -3987,7 +4043,8 @@ class App(Gtk.ApplicationWindow):
             for knob in ("parallax", "flair-response", "flair-reach",
                          "flair-settle", "flair-sleep", "flair-depth-fill",
                          "flair-depth-glyph", "flair-depth-grain",
-                         "flair-glow-ride", "flair-flip-x", "flair-flip-y"):
+                         "flair-glow-ride", "flair-flip-x", "flair-flip-y",
+                         "flair-gain-x", "flair-gain-y"):
                 remove_word(knob)
             self.st.apply(); self.area.queue_draw()
         else:
@@ -4074,6 +4131,20 @@ class App(Gtk.ApplicationWindow):
                 remove_word("flair-reach")           # 12 is the canonical ceiling
             else:
                 write_word("flair-reach", "%g" % v)
+            st.apply(); self.area.queue_draw()
+        elif cid in ("gainx-", "gainx+", "gainy-", "gainy+"):
+            # the per-axis amplitude gains (the operator's steppers
+            # round): SCREEN terms, the same axes the flips own; the
+            # canonical default (x 1.0 / y the equalizer) removes the
+            # word so the steppers are byte-neutral at rest
+            axis = "x" if cid.startswith("gainx") else "y"
+            knob = "flair-gain-" + axis
+            cur = getattr(st, "flair_gain_" + axis)
+            v = round(min(3.0, max(0.0, cur + (0.05 if cid.endswith("+") else -0.05))), 2)
+            if v == (1.0 if axis == "x" else _render.flair.Y_GAIN):
+                remove_word(knob)                   # back at the canonical gain
+            else:
+                write_word(knob, "%g" % v)
             st.apply(); self.area.queue_draw()
         elif cid == "settle":
             names = [n for n, _ in FLAIR_SETTLE]

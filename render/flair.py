@@ -137,7 +137,7 @@ class Flair:
     __slots__ = ("tx", "ty", "qx", "qy", "rx", "ry", "wake",
                  "alpha", "ref_alpha", "wake_len", "reach",
                  "depth_caps", "depth_labels", "depth_overlay", "depth_glow",
-                 "sign_x", "sign_y")
+                 "sign_x", "sign_y", "gain_x", "gain_y")
 
     def __init__(self):
         self.tx = self.ty = 0.0
@@ -162,6 +162,13 @@ class Flair:
                                              # movement per axis') - applied to
                                              # the BOARD frame's axes, the axes
                                              # the eye sees move
+        self.gain_x = 1.0                    # the per-axis amplitude gains (the
+        self.gain_y = Y_GAIN                 # operator's steppers round,
+                                             # 2026-12-15) - the same screen
+                                             # law: gain_x on the horizontal,
+                                             # gain_y the vertical; absent
+                                             # words carry the canonical
+                                             # defaults
 
     def reset(self):
         """Back to the canonical zero state (knob off): the next frame
@@ -231,16 +238,23 @@ class Flair:
         takes a swinging motion to have it parallax as much a the
         x-axis does' - the gain had been applied in the renderer's
         frame, boosting the horizontal at landscape): at 90/270 it
-        rides the term that lands on the screen's vertical."""
+        rides the term that lands on the screen's vertical.
+
+        The per-axis GAIN steppers (the operator's root-menu round,
+        2026-12-15: 'lets add gain steppers for each axis in the root
+        rotorelief settings') follow the same screen law: gain_x owns
+        the screen horizontal, gain_y its vertical, at every
+        orientation; the absent words carry the canonical defaults
+        (1.0 / the equalizer's Y_GAIN)."""
         if self.qx == 0.0 and self.qy == 0.0:
             return ((0.0, 0.0), (0.0, 0.0), (0.0, 0.0))
         bx, by = _board_vec(self.qx, self.qy, rot)
         if rot in (90, 270):
-            bx *= Y_GAIN                      # the equalizer on the SCREEN vertical
-            bx, by = bx * self.sign_y, by * self.sign_x   # the screen frame, swapped
+            bx *= self.gain_y * self.sign_y         # the screen vertical
+            by *= self.gain_x * self.sign_x         # the screen horizontal
         else:
-            by *= Y_GAIN                      # the frames align at 0/180
-            bx, by = bx * self.sign_x, by * self.sign_y
+            bx *= self.gain_x * self.sign_x         # the frames align at 0/180
+            by *= self.gain_y * self.sign_y
         return ((bx * self.depth_caps, by * self.depth_caps),
                 (bx * self.depth_labels, by * self.depth_labels),
                 (bx * self.depth_overlay, by * self.depth_overlay))
