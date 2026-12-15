@@ -58,12 +58,12 @@ ALPHA_REF = 0.013        # the posture reference's own low-pass (~3 s to
                          # parked them off-center at rest; the reference
                          # makes the origin the equilibrium at any posture)
 QUANTUM = 1.0 / 16.0     # shift resolution: a repaint only on a step
-X_GAIN = 1.35            # the operator's viewing angle (2026-12-14 night:
-                         # "bump the x-axis slightly - the glancing angle
-                         # of the display makes it harder to see"): a
-                         # gentle horizontal boost so both axes read equal
-                         # at his glancing angle.  Applied after the axis
-                         # snap - it scales the flow, never the dominance
+Y_GAIN = 1.35            # the glancing-angle equalizer, on the VERTICAL
+                         # flows (the operator's swap, 2026-12-14 night:
+                         # "swap the gain for the axes" - the boost moves
+                         # from the horizontal flows to the vertical).
+                         # Applied after the axis snap - it scales the
+                         # flow, never the dominance
 GRAVITY = 9.80665        # the accelerometer's m/s^2 reference
 SIGN = 1.0               # +1: the raised layers settle downhill with the
                          # tilt; flip if the live parallax reads inverted
@@ -167,7 +167,7 @@ class Flair:
             by = 0.0
         else:
             bx = 0.0
-        bx *= X_GAIN                      # the glancing-angle equalizer
+        by *= Y_GAIN                      # the glancing-angle equalizer, on the vertical flows
         return ((bx * DEPTH_CAPS, by * DEPTH_CAPS),
                 (bx * DEPTH_LABELS, by * DEPTH_LABELS),
                 (bx * DEPTH_OVERLAY, by * DEPTH_OVERLAY))
