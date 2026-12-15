@@ -66,18 +66,36 @@ def _closure(exts, clip):
     return region
 
 
-def render_board(ctx, cr, W, H, clip=None):
+def render_board(ctx, cr, W, H, clip=None, layer=None):
     """clip=None paints the whole board exactly as the pre-R3 draw did.
     clip=[rects] (frame coords) is the R3 patch: the backdrop SOURCE-resets
     the closure region, and only units whose extents intersect it paint -
-    a patch is byte-identical, inside the closure, to a full render."""
+    a patch is byte-identical, inside the closure, to a full render.
+    layer=None is the byte path (everything paints).  layer="glow"/
+    "ground"/"picture" is the R8 layer split: the glow (the halo that
+    spills over the neighbors - the direct paint lays it first, so the
+    rims occlude the spill), the ground (backdrop, bar, zones, rims,
+    plain bases - the board's furniture at depth zero) and the picture
+    (the inset fills, flows, labels, dither - everything that rides the
+    flair's shift, one depth since the grain joined the fills) raster
+    into separate transparent stores, and the caller composites them
+    glow-then-ground-then-picture: a tilt step costs three blits, not a
+    raster, the rims still occlude the sliding halo, and the picture
+    still covers the rims per the operator's z-order.  At zero shift
+    the layers never overlap (the inset fill sits past the rim's line),
+    so the composite is byte-identical to the direct paint - pinned."""
     st = ctx.st
+    pg = layer is None or layer == "ground"     # this call paints the ground
+    pp = layer is None or layer == "picture"    # this call paints the picture
+    gl = layer is None or layer == "glow"       # this call paints the glow halo
     # the opt-in rotorelief flair: zero triples when off, and then NO
     # translate is applied anywhere below - the byte path verbatim
     fl = getattr(ctx, "flair", None)
     caps_s, label_s, over_s = _flair.pass_shifts(fl, ctx.rot)
     fl_on = (caps_s != (0.0, 0.0) or label_s != (0.0, 0.0)
              or over_s != (0.0, 0.0))
+    if ctx.panel and not pg:
+        return                            # the pane is ground-owned: the picture layer paints nothing
     if clip is not None:
         if ctx.panel:
             clip = None                   # the pane branch is pane-owned full-area
@@ -101,26 +119,35 @@ def render_board(ctx, cr, W, H, clip=None):
     # TRUE black (the AMOLED pixels are off) at the default 100%.
     csurf = ctx.composite_surface
     if clip is None:
-        if st.composite and csurf is not None:
-            cw, chh = csurf.get_width(), csurf.get_height()
-            cr.save()
-            cr.scale(W / cw, H / chh)
-            cr.set_source_surface(csurf, 0, 0)
-            cr.paint()
-            cr.restore()
-        else:
-            cr.set_source_rgba(0, 0, 0, st.osk_alpha); cr.paint()
+        if pg:
+            if st.composite and csurf is not None:
+                cw, chh = csurf.get_width(), csurf.get_height()
+                cr.save()
+                cr.scale(W / cw, H / chh)
+                cr.set_source_surface(csurf, 0, 0)
+                cr.paint()
+                cr.restore()
+            else:
+                cr.set_source_rgba(0, 0, 0, st.osk_alpha); cr.paint()
+        # the picture layer's full raster stays transparent: no backdrop
     else:
         # R3 patch: reset the closure to the fresh backdrop exactly -
         # SOURCE replaces (a translucent backdrop is not idempotent), and
         # the closure already contains every paint that may land inside.
+        # The picture layer's reset is TRANSPARENT (its "backdrop" is
+        # nothing - the ground carries the backdrop), so a regional
+        # picture patch never leaves stale pixels behind.
         cr.save()
         cr.new_path()
         for r in clip:
             rx, ry, rw, rh = _rot_rect(r, ctx.rot, W, H)
             cr.rectangle(rx, ry, rw, rh)
         cr.clip()
-        if st.composite and csurf is not None:
+        if layer == "picture":
+            cr.set_source_rgba(0.0, 0.0, 0.0, 0.0)
+            cr.set_operator(cairo.OPERATOR_SOURCE)
+            cr.paint()
+        elif st.composite and csurf is not None:
             cw, chh = csurf.get_width(), csurf.get_height()
             cr.save()
             cr.scale(W / cw, H / chh)
@@ -191,8 +218,8 @@ def render_board(ctx, cr, W, H, clip=None):
                 press_carve.append((x - 5, y - 5, iw + 10, ih + 10))
             else:
                 press_carve.append((x, y, iw, ih))
-            if hits is None or hits(exts[i]):
-                glow.draw_glow(cr, x, y, iw, ih, kind, st)
+            if gl and (hits is None or hits(exts[i])):
+                glow.draw_glow(cr, x, y, iw, ih, kind, st)   # the halo: its own layer, under the rims
     if fl_on:
         cr.restore()                      # the glow's depth ends; loop 2's ground paints unwrapped
     press_carve = merge_rects(press_carve)   # disjoint: two held keys' rings must not cancel
@@ -203,7 +230,7 @@ def render_board(ctx, cr, W, H, clip=None):
         down = it[:3] in pressed
         paint = hits is None or hits(exts[i])   # R3: a culled item contributes its collections only
         if kind == "pzone":                      # floating stick zone: hint ring, active under the thumb
-            if paint:
+            if paint and pg:
                 cr.save(); cr.rectangle(x, y, iw, ih); cr.set_source_rgba(0, 0, 0, st.osk_alpha); cr.fill(); cr.restore()
                 o = ctx.stick_origin.get(code)
                 if o:
@@ -218,7 +245,7 @@ def render_board(ctx, cr, W, H, clip=None):
                     cr.restore()
             continue
         if kind in ("stickzone", "pstick"):          # drawn only while a thumb holds it, centred under the thumb
-            if paint:
+            if paint and pg:
                 cr.save(); cr.rectangle(x, y, iw, ih); cr.set_source_rgb(0, 0, 0); cr.fill(); cr.restore()
                 if code == "ls":                         # a small dashed line in the middle: where the halves meet
                     cr.save(); cr.set_source_rgb(*(st.c_base_dim if st.chromo else (0.30, 0.31, 0.36))); cr.set_line_width(1.5); cr.set_dash([6, 8])
@@ -227,7 +254,7 @@ def render_board(ctx, cr, W, H, clip=None):
                 if o: icons.draw_stick(cr, o[0] - o[2], o[1] - o[2], 2 * o[2], True, ctx.sticks.get(code, (0.0, 0.0)), ctx.stick, st)
             continue
         if kind == "dpad":
-            if paint:
+            if paint and pg:
                 cr.save(); cr.rectangle(x, y, iw, ih); cr.set_source_rgb(0, 0, 0); cr.fill(); cr.restore()
                 icons.draw_dpad(cr, x, y, iw, ctx.dpad, st)
             continue
@@ -268,7 +295,7 @@ def render_board(ctx, cr, W, H, clip=None):
             elif down:
                 fill = st.c_accent
         if lab in ("&", "\u2212", "+") and ctx.mode == "pad":   # the gamepad's sign buttons: just the sign
-            if paint:
+            if paint and pg:
                 rrect(cr, x, y, iw, ih, 8); cr.set_source_rgb(0, 0, 0); cr.fill()
                 if down:
                     rrect(cr, x, y, iw, ih, 8); cr.set_source_rgb(0.16, 0.17, 0.20); cr.fill()
@@ -278,7 +305,7 @@ def render_board(ctx, cr, W, H, clip=None):
                 cr.show_text(lab)
             continue
         if kind == "bar":                            # the top bar: icons only, no outline; a soft grey while pressed
-            if paint:
+            if paint and pg:
                 rrect(cr, x, y, iw, ih, 8); cr.set_source_rgba(0, 0, 0, st.osk_alpha); cr.fill()
                 ds = ctx.dict_state if code == "mic" else None
                 tp = code == "touchpad" and ctx.touchpad_on   # orange = trackpad, purple = positional
@@ -301,7 +328,7 @@ def render_board(ctx, cr, W, H, clip=None):
                     code, "pad" if ctx.mode == "keys" else "keys"), icons.bar_icon_color(bar_active, st), st)
             continue
         if kind == "rect":                           # Select / Start: icons only, like the rest of the top row
-            if paint:
+            if paint and pg:
                 rrect(cr, x, y, iw, ih, 8); cr.set_source_rgba(0, 0, 0, st.osk_alpha); cr.fill()
                 if down:
                     rrect(cr, x, y, iw, ih, 8); cr.set_source_rgb(0.16, 0.17, 0.20); cr.fill()
@@ -332,17 +359,17 @@ def render_board(ctx, cr, W, H, clip=None):
         keyish = kind in ("key", "pkey", "pbtn", "dir", "win")
         inset = bool(fill) and keyish and (st.filled or (st.flow_on and not down))
         if fill and not inset:
-            if paint:
+            if paint and pg:
                 shape()
                 cr.set_source_rgb(*fill); cr.fill()
-        if paint:
+        if paint and pg:
             # the STROKE: the ground, painted before the inset picture;
             # under the flair the sliding fill's edge sweeps across the
             # fixed rim, the rim visible only where the fill retreats.
             # At zero shift the inset fill never overlaps the rim's line
             # - the canonical bytes are identical either order.
             shape(); cr.set_source_rgb(*edge); cr.set_line_width(1.5); cr.stroke()
-        if fill and inset:
+        if fill and inset and pp:
             if fl_on:
                 cr.save(); cr.translate(*caps_s)
             if (st.flow_on and kind in ("key", "pkey", "pbtn", "dir", "win")
@@ -400,7 +427,7 @@ def render_board(ctx, cr, W, H, clip=None):
             if fl_on:
                 cr.restore()
         if mic:
-            if paint:
+            if paint and pp:
                 if fl_on:
                     cr.save(); cr.translate(*caps_s)   # the mic icon rides the face's fill
                 icons.draw_icon(cr, x, y, iw, ih, "mic", None, st)
@@ -611,21 +638,22 @@ def render_board(ctx, cr, W, H, clip=None):
             cr.restore()
 
     active = st.noise or st.erosion
-    if flows:
+    if flows and pp:
         if fl_on:
-            cr.save(); cr.translate(*caps_s)   # the flows decorate the faces: caps depth
+            cr.save(); cr.translate(*caps_s)   # the flows decorate the faces: picture depth
         masked_flow_paint()        # under the labels; the masks carved their regions above
         if fl_on:
             cr.restore()
-    if fl_on:
-        cr.save(); cr.translate(*label_s)      # the labels ride deepest: the keys' crowns
-    draw_overlays()                # labels/chevrons under the dither; the font mask clips its layers out of their ink
-    if fl_on:
-        cr.restore()
-    if active:
+    if pp:
+        if fl_on:
+            cr.save(); cr.translate(*label_s)      # the labels ride with the picture
+        draw_overlays()            # labels/chevrons under the dither; the font mask clips its layers out of their ink
+        if fl_on:
+            cr.restore()
+    if active and pp:
         if st.noise:
             if fl_on:
-                cr.save(); cr.translate(*over_s)   # the dither overlays drift slightest
+                cr.save(); cr.translate(*over_s)   # the grain rides the picture
             dither_paint(st.noise, mask_has(st.fill_mask, "noise"), mask_has(st.font_mask, "noise"))
             if fl_on:
                 cr.restore()
