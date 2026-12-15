@@ -57,6 +57,14 @@ ALPHA_REF = 0.013        # the posture reference's own low-pass (~3 s to
                          # settling at their origin" - absolute coupling
                          # parked them off-center at rest; the reference
                          # makes the origin the equilibrium at any posture)
+WAKE = 40                # samples of startup sleep (~1.6 s at 25 Hz), the
+                         # operator's request: "maybe a sleep for the
+                         # effect when the keyboard starts. the keys arent
+                         # settled at the center to start" - the FIRST
+                         # sample pre-seeds the filter AND the posture
+                         # reference together, so the keys begin settled
+                         # at center, and the grace holds the shift at
+                         # zero while the stream warms
 QUANTUM = 1.0 / 16.0     # shift resolution: a repaint only on a step
 Y_GAIN = 1.35            # the glancing-angle equalizer, on the VERTICAL
                          # flows (the operator's swap, 2026-12-14 night:
@@ -98,10 +106,11 @@ def _board_vec(nx, ny, rot):
     thrice-consistent observations on the identity mapping (tilt right
     down -> keys down = chip +y; tilt top down -> keys left = chip +x)
     and his desired downhill rule: the keys settle toward the dipped
-    edge.  chip +z points into the back.  (History: this exact mapping
-    was live once before, during a confusion era the operator has since
-    resolved with the explicit expectation above - it stands.)"""
-    x, y = ny, nx                       # the calibrated swap: board = (chip y, chip x)
+    board: chip +z points into the back.  His follow-up (2026-12-14
+    night: 'now the top tilt and bottom tilt are flipped') fixed the
+    vertical sign: the calibrated map is the swap with the y NEGATED -
+    board = (chip y, MINUS chip x)."""
+    x, y = ny, -nx                      # the calibrated map: board = (chip y, -chip x)
     if rot == 90:
         return (y, -x)
     if rot == 180:
@@ -116,12 +125,13 @@ class Flair:
     injectable: no sensor leaves it at zero; tests feed synthetic
     accelerations directly."""
 
-    __slots__ = ("tx", "ty", "qx", "qy", "rx", "ry")
+    __slots__ = ("tx", "ty", "qx", "qy", "rx", "ry", "wake")
 
     def __init__(self):
         self.tx = self.ty = 0.0
         self.qx = self.qy = 0.0
         self.rx = self.ry = 0.0              # the posture reference
+        self.wake = 0                        # the startup sleep's counter
 
     def reset(self):
         """Back to the canonical zero state (knob off): the next frame
@@ -129,21 +139,32 @@ class Flair:
         self.tx = self.ty = 0.0
         self.qx = self.qy = 0.0
         self.rx = self.ry = 0.0
+        self.wake = 0                        # a re-enable gets a fresh sleep
 
     def feed(self, ax, ay, az, amount):
         """One accelerometer sample (m/s^2, device frame) -> the low-passed
         tilt, measured against the slow posture reference, quantized at the
         knob's amount (0-100).  Returns True when the quantized shift
-        changed - a repaint is due.  At a held posture the reference catches
-        the tilt and the shift SETTLES AT THE ORIGIN; a tilt change swings
-        the keys, then they settle back.  az is accepted and ignored: only
-        the in-plane component drives the illusion."""
+        changed - a repaint is due.  The FIRST sample pre-seeds the filter
+        and the reference together (the keys start settled at center, the
+        operator's request), and the WAKE grace holds the shift at zero
+        while the stream warms; at a held posture the reference catches
+        the tilt and the shift settles at the origin."""
         gx = max(-1.0, min(1.0, ax / GRAVITY))
         gy = max(-1.0, min(1.0, ay / GRAVITY))
+        if self.wake == 0:
+            self.tx, self.ty = gx, gy       # the first sample IS the origin
+            self.rx, self.ry = gx, gy
+        self.wake += 1
         self.tx += ALPHA * (gx - self.tx)
         self.ty += ALPHA * (gy - self.ty)
         self.rx += ALPHA_REF * (self.tx - self.rx)   # the posture reference
         self.ry += ALPHA_REF * (self.ty - self.ry)
+        if self.wake <= WAKE:
+            if self.qx == 0.0 and self.qy == 0.0:
+                return False                # the startup sleep: zero shift
+            self.qx = self.qy = 0.0
+            return True
         k = SIGN * MAX_SHIFT * (amount / 100.0)
         nq = (round(max(-1.0, min(1.0, self.tx - self.rx)) * k / QUANTUM) * QUANTUM,
               round(max(-1.0, min(1.0, self.ty - self.ry)) * k / QUANTUM) * QUANTUM)
