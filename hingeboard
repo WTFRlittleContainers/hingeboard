@@ -790,6 +790,14 @@ def flair_glow_ride_choice():
     return 1.0 if knob_file_word("flair-glow-ride").strip().lower() == "rides" else 0.0
 
 
+def flair_flip_choice(axis):
+    """One axis's movement inversion (the operator's round, 2026-12-15:
+    'lets add a way to invert movement per axis. the basic inversions
+    should be in the root rotorelief menu not advanced'): absent =
+    normal, 'on' = the axis's flow negated."""
+    return -1.0 if knob_file_word("flair-flip-" + axis).strip().lower() == "on" else 1.0
+
+
 class Style:
     """Live appearance state (docs/settings.md): everything the draw path needs
     for looks, re-appliable without a restart.  A settings pane calls apply() to
@@ -807,7 +815,7 @@ class Style:
                  "parallax",
                  "flair_response", "flair_reach", "flair_settle", "flair_sleep",
                  "flair_depth_fill", "flair_depth_glyph", "flair_depth_grain",
-                 "flair_glow_ride")
+                 "flair_glow_ride", "flair_flip_x", "flair_flip_y")
 
     def apply(self):
         """Re-read every choice with the same env-then-file order as startup."""
@@ -875,6 +883,8 @@ class Style:
         self.flair_depth_glyph = flair_depth_choice("flair-depth-glyph")
         self.flair_depth_grain = flair_depth_choice("flair-depth-grain")
         self.flair_glow_ride = flair_glow_ride_choice()
+        self.flair_flip_x = flair_flip_choice("x")
+        self.flair_flip_y = flair_flip_choice("y")
         # the §88 one-time seed: a pre-§88 config's tuned look becomes the
         # saved store, so the saved mode opens on what the operator sees
         saved_seed()
@@ -966,7 +976,7 @@ MODE_KNOBS = ("noise", "erosion", "glow-power", "glow-size", "bar-theme",
               "parallax",
               "flair-response", "flair-reach", "flair-settle", "flair-sleep",
               "flair-depth-fill", "flair-depth-glyph", "flair-depth-grain",
-              "flair-glow-ride",
+              "flair-glow-ride", "flair-flip-x", "flair-flip-y",
               "grad-blend", "grad-flip", "grad-invert",
               "grad-alpha", "grad-trough", "grad-light",
               "grad-hue", "grad-sat", "grad-val", "grad-spread")
@@ -995,6 +1005,7 @@ CONTROL_KNOBS = {
     "glowride": "flair-glow-ride",
     "reach-": "flair-reach", "reach+": "flair-reach",
     "settle": "flair-settle", "sleep": "flair-sleep",
+    "flipx": "flair-flip-x", "flipy": "flair-flip-y",
 }
 PANE_JOY_GAIN = 0.6    # 106b: the Gradient pane sticks' stiffness - the finger must
 # travel past the ring's drawn edge (1/gain x R, still inside the item's
@@ -1498,7 +1509,8 @@ PANELS = {
     "flair": {
         "undo": ("parallax", "flair-response", "flair-reach", "flair-settle",
                  "flair-sleep", "flair-depth-fill", "flair-depth-glyph",
-                 "flair-depth-grain", "flair-glow-ride"),
+                 "flair-depth-grain", "flair-glow-ride",
+                 "flair-flip-x", "flair-flip-y"),
         "rows": [
             {"h": 0.15, "controls": [
                 {"kind": "pin", "id": "pin", "w": 0.07},
@@ -1536,7 +1548,8 @@ PANELS = {
     "rotorelief": {
         "undo": ("parallax", "flair-response", "flair-reach", "flair-settle",
                  "flair-sleep", "flair-depth-fill", "flair-depth-glyph",
-                 "flair-depth-grain", "flair-glow-ride"),
+                 "flair-depth-grain", "flair-glow-ride",
+                 "flair-flip-x", "flair-flip-y"),
         "rows": [
             {"h": 0.15, "controls": [
                 {"kind": "pin", "id": "pin", "w": 0.07},
@@ -1548,19 +1561,26 @@ PANELS = {
             {"h": 0.22, "controls": [
                 {"kind": "preview", "id": "demo", "w": 1.00, "dyn": "demo"},
             ]},
-            {"h": 0.15, "controls": [
-                {"kind": "toggle", "id": "on", "w": 0.28, "dyn": "on"},
+            # the state row: the toggle, the per-axis movement inversions
+            # (the operator: 'lets add a way to invert movement per axis.
+            # the basic inversions should be in the root rotorelief menu
+            # not advanced'), and the Advanced gate
+            {"h": 0.14, "controls": [
+                {"kind": "toggle", "id": "on", "w": 0.30, "dyn": "on"},
+                {"kind": "toggle", "id": "flipx", "w": 0.23, "dyn": "flipx"},
+                {"kind": "toggle", "id": "flipy", "w": 0.23, "dyn": "flipy"},
                 {"kind": "toggle", "id": "adv", "w": 0.24, "dyn": "adv"},
-                {"kind": "label", "id": "resp-l", "w": 0.12, "dyn": "resp-l"},
-                {"kind": "step", "id": "resp-", "w": 0.08, "label": "-"},
-                {"kind": "label", "id": "resp-v", "w": 0.16, "dyn": "resp"},
-                {"kind": "step", "id": "resp+", "w": 0.08, "label": "+"},
             ]},
+            # the tuning row: the Response ladder and the Intensity
             {"h": 0.13, "controls": [
-                {"kind": "label", "id": "amount-l", "w": 0.30, "dyn": "amount-l"},
-                {"kind": "step", "id": "amount-", "w": 0.15, "label": "-"},
-                {"kind": "label", "id": "amount-v", "w": 0.40, "dyn": "amount"},
-                {"kind": "step", "id": "amount+", "w": 0.15, "label": "+"},
+                {"kind": "label", "id": "resp-l", "w": 0.14, "dyn": "resp-l"},
+                {"kind": "step", "id": "resp-", "w": 0.08, "label": "-"},
+                {"kind": "label", "id": "resp-v", "w": 0.20, "dyn": "resp"},
+                {"kind": "step", "id": "resp+", "w": 0.08, "label": "+"},
+                {"kind": "label", "id": "amount-l", "w": 0.16, "dyn": "amount-l"},
+                {"kind": "step", "id": "amount-", "w": 0.10, "label": "-"},
+                {"kind": "label", "id": "amount-v", "w": 0.14, "dyn": "amount"},
+                {"kind": "step", "id": "amount+", "w": 0.10, "label": "+"},
             ]},
         ],
     },
@@ -2499,6 +2519,8 @@ class App(Gtk.ApplicationWindow):
         fl.depth_labels = self.st.flair_depth_glyph
         fl.depth_overlay = self.st.flair_depth_grain
         fl.depth_glow = self.st.flair_glow_ride
+        fl.sign_x = self.st.flair_flip_x
+        fl.sign_y = self.st.flair_flip_y
         return _render.RenderContext(
             st=self.st, rot=ROT, top_pad=TOP_PAD, mode=self.mode,
             panel=self.panel,
@@ -2761,7 +2783,9 @@ class App(Gtk.ApplicationWindow):
                    or (cid == "invert" and self.st.grad_invert)
                    or (cid == "on" and self.st.parallax > 0)
                    or (cid == "adv" and getattr(self, "flair_adv_show", False))
-                   or (cid == "glowride" and self.st.flair_glow_ride)))
+                   or (cid == "glowride" and self.st.flair_glow_ride)
+                   or (cid == "flipx" and self.st.flair_flip_x < 0)
+                   or (cid == "flipy" and self.st.flair_flip_y < 0)))
             rrect(cr, x, y, iw, ih, 10)
             if down: cr.set_source_rgb(0.25, 0.55, 0.95); cr.fill_preserve()
             pk = CONTROL_KNOBS.get(cid)
@@ -3406,8 +3430,8 @@ class App(Gtk.ApplicationWindow):
                 st = self.st
                 amp = min(max(3.0, (st.parallax / 100.0) * st.flair_reach * 0.6),
                           (self.area.w / 4 - 2.0) * 0.18)
-                self.flair_demo = (math.sin(t * 2.2) * amp,
-                                   math.cos(t * 1.7) * amp * 0.55)
+                self.flair_demo = (math.sin(t * 2.2) * amp * st.flair_flip_x,
+                                   math.cos(t * 1.7) * amp * 0.55 * st.flair_flip_y)
                 self.area.queue_draw()
                 return True
             self._flair_demo_timer = GLib.timeout_add(50, _demo_tick)
@@ -3671,6 +3695,10 @@ class App(Gtk.ApplicationWindow):
             return "live demo - tilt the device for the real thing"
         if key == "on":
             return "Rotorelief: on" if st.parallax > 0 else "Rotorelief: off"
+        if key == "flipx":
+            return "Flip X"
+        if key == "flipy":
+            return "Flip Y"
         if key == "adv":
             # the Advanced gate: the on-state already reads in the toggle's
             # blue stroke - the suffix once crowded the portrait cell
@@ -3937,7 +3965,7 @@ class App(Gtk.ApplicationWindow):
             for knob in ("parallax", "flair-response", "flair-reach",
                          "flair-settle", "flair-sleep", "flair-depth-fill",
                          "flair-depth-glyph", "flair-depth-grain",
-                         "flair-glow-ride"):
+                         "flair-glow-ride", "flair-flip-x", "flair-flip-y"):
                 remove_word(knob)
             self.st.apply(); self.area.queue_draw()
         else:
@@ -3977,6 +4005,18 @@ class App(Gtk.ApplicationWindow):
         elif cid == "adv":
             self.flair_adv_show = not getattr(self, "flair_adv_show", False)
             self.area.queue_draw()
+        elif cid in ("flipx", "flipy"):
+            # the per-axis movement inversion (the operator's root-menu
+            # request): absent word = normal, 'on' = the axis's flow
+            # negated - the same word pair the Rotorelief pane's toggles
+            # and the wand's hold-toggle never touch
+            axis = "x" if cid == "flipx" else "y"
+            knob = "flair-flip-" + axis
+            if getattr(st, "flair_flip_" + axis) < 0:
+                remove_word(knob)
+            else:
+                write_word(knob, "on")
+            st.apply(); self.area.queue_draw()
         elif cid in ("fill-", "fill+", "glyph-", "glyph+", "grain-", "grain+"):
             # the Advanced layering: one moving element's share of the
             # shift (percent; 100 = rides with the picture, the default)

@@ -1075,6 +1075,30 @@ app.touch = {}; app._snap = None
 app._render_ctx()
 assert abs(app.flair.reach - 20.0) < 1e-9 and abs(app.flair.depth_labels - 0.4) < 1e-9, \
     "flair: the advanced words did not reach the flair"
+# the per-axis inversions (the operator: 'lets add a way to invert
+# movement per axis'): the flip word negates EXACTLY its axis - taken
+# from a CLEAN canonical baseline so every snapshot compares like-for-
+# like (the previous pin's reach-20 word must not ride along)
+_w3({"glow": "chromo-quake"})              # the canonical knobs only
+app.flair.reset()
+for _ in range(80):
+    app.flair.feed(0.0, 0.0, 0.0, 100)
+for _ in range(80):
+    app.flair.feed(9.0, 5.0, 0.0, 100)     # DIAGONAL: both axes carry motion
+app._render_ctx()
+s0 = app.flair.shifts(0)
+assert s0[0][0] != 0.0 and s0[0][1] != 0.0, "flair: the flip pin's swing moved nothing"
+_w3({"glow": "chromo-quake", "flair-flip-x": "on"})
+app.touch = {}; app._snap = None
+app._render_ctx()
+s1 = app.flair.shifts(0)
+assert s1[0][0] == -s0[0][0] and s1[0][1] == s0[0][1], \
+    "flair: the flip word did not invert its axis"
+_w3({"glow": "chromo-quake"})              # the word gone: the axis returns
+app.touch = {}; app._snap = None
+app._render_ctx()
+assert app.flair.shifts(0) == s0, "flair: the flip's removal did not restore the axis"
+print("  %-40s OK" % "flair: flip X negates exactly its axis")
 app.open_panel("appearance")
 ids = {it[1][1] for it in app.panel_items(720.0, 474.0)}
 assert "wand" in ids, "flair: the wand is not in the Appearance row"

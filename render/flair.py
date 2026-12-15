@@ -136,7 +136,8 @@ class Flair:
 
     __slots__ = ("tx", "ty", "qx", "qy", "rx", "ry", "wake",
                  "alpha", "ref_alpha", "wake_len", "reach",
-                 "depth_caps", "depth_labels", "depth_overlay", "depth_glow")
+                 "depth_caps", "depth_labels", "depth_overlay", "depth_glow",
+                 "sign_x", "sign_y")
 
     def __init__(self):
         self.tx = self.ty = 0.0
@@ -155,6 +156,12 @@ class Flair:
                                              # 'stationry on ground inside the
                                              # key stroke'), 1.0 rides the
                                              # picture
+        self.sign_x = 1.0                    # the per-axis movement inversions
+        self.sign_y = 1.0                    # (the operator's round, 2026-12-15:
+                                             # 'lets add a way to invert
+                                             # movement per axis') - applied to
+                                             # the BOARD frame's axes, the axes
+                                             # the eye sees move
 
     def reset(self):
         """Back to the canonical zero state (knob off): the next frame
@@ -212,6 +219,8 @@ class Flair:
             return ((0.0, 0.0), (0.0, 0.0), (0.0, 0.0))
         bx, by = _board_vec(self.qx, self.qy, rot)
         by *= Y_GAIN                      # the glancing-angle equalizer, on the vertical flows
+        bx *= self.sign_x                 # the per-axis inversions (the
+        by *= self.sign_y                 # operator's root-menu toggles)
         return ((bx * self.depth_caps, by * self.depth_caps),
                 (bx * self.depth_labels, by * self.depth_labels),
                 (bx * self.depth_overlay, by * self.depth_overlay))
