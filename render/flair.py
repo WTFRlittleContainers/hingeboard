@@ -90,23 +90,14 @@ def parse_accel_line(text):
 
 
 def _board_vec(nx, ny, rot):
-    """chip frame -> board frame, CALIBRATED (2026-12-14 night): the chip
-    axes are TRANSPOSED relative to the board - chip +x = board +y (down
-    the window), chip +y = board +x (right).  The operator's four-tilt
-    report in the landscape posture, all four consistent: 'tilting screen
-    downward left -> keys up toward the BAR; down right -> keys down;
-    top down -> keys left; bottom down -> keys right' - the observed
-    response was the transpose of every tilt, which both fixed the
-    direction AND reconciled the portrait capture (chip +x = portrait
-    down-screen, the same law in the portrait frame).  His fifth note -
-    left/right tilts shift ~2x the top/bottom tilts - is the posture's
-    yaw-vs-pitch sensitivity at the steep screen angle, physics not a
-    bug.  chip +z points into the back of the display.  His follow-up
-    (2026-12-14 night: 'x-axis is inverted') fixed the last sign: his
-    tilt wording is the FACE leaning (the glass normal direction), so
-    the true map is the 90-degree ROTATION of the chip vector, not the
-    plain swap - board x = MINUS chip y."""
-    x, y = -ny, nx                      # the 90-degree rotation: board x = -chip y
+    """chip frame -> board frame: the CALIBRATED identity - chip +x =
+    board +x (right), chip +y = board +y (down); chip +z points into the
+    back of the display.  The 2026-12-14 night history: two live rounds
+    reshuffled these axes on tilt reports the OPERATOR later corrected
+    as his own x/y confusion - his word: 'the last two rounds i
+    mistakenly flipped the x and y axes' - so the identity stands
+    restored; his eyes are the arbiter."""
+    x, y = nx, ny                       # the calibrated identity
     if rot == 90:
         return (y, -x)
     if rot == 180:
