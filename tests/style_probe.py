@@ -939,6 +939,23 @@ for _ in range(80):                      # re-swing at a DIFFERENT tilt: the
     app.flair.feed(9.0, 0.0, 0.0, 100)   # reference still holds the old one
 assert app.flair.shifts(ns["ROT"])[0] != (0.0, 0.0), "flair: the re-swing moved nothing"
 
+# R-calib: the axis snap - a DIAGONAL tilt must flow purely along its
+# dominant axis (the operator's "axis aligned parallax"), never diagonally
+app.flair.reset()
+for _ in range(80):
+    app.flair.feed(7.0, 5.0, 0.0, 100)    # diagonal: x dominant
+fx, fy = app.flair.shifts(0)[0]
+assert fx != 0.0 and fy == 0.0, "flair: an x-dominant tilt flowed off-axis"
+app.flair.reset()
+for _ in range(80):
+    app.flair.feed(4.0, 8.0, 0.0, 100)    # diagonal: y dominant
+fx, fy = app.flair.shifts(0)[0]
+assert fy != 0.0 and fx == 0.0, "flair: a y-dominant tilt flowed off-axis"
+app.flair.reset()
+for _ in range(80):
+    app.flair.feed(9.0, 0.0, 0.0, 100)    # the parity cases below re-swing
+print("  %-40s OK" % "flair: diagonal tilts snap to their axis")
+
 _case3("flair: press under a live shift", lambda: app.touch.update({"t": space3}))
 _case3("flair: release under a live shift", lambda: app.touch.clear())
 

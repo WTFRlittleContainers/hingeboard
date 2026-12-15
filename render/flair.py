@@ -84,9 +84,16 @@ def parse_accel_line(text):
 
 
 def _board_vec(nx, ny, rot):
-    """accel frame (y toward the device's top) -> board frame at rot,
-    the same convention the app's own _abs_pos maps window vectors."""
-    x, y = nx, -ny                       # window y grows downward
+    """chip frame -> screen frame, CALIBRATED against the physical device
+    (2026-12-14 night, three captures + the operator's tilt reports):
+    the Duo's LSM6DSO mounts with chip +x = screen RIGHT and chip +y =
+    screen DOWN (portrait book-hold: gravity on chip +x = portrait
+    down-screen; the normal landscape rest: gravity on chip +y = landscape
+    down-screen; chip +z points into the back).  The old identity-with-y-
+    flip assumed the Android chip convention and inverted the vertical
+    response - the operator's report: 'tilt down and right -> keys flow
+    up and right on a diagonal.'"""
+    x, y = nx, ny                       # chip y IS screen down; no flip
     if rot == 90:
         return (y, -x)
     if rot == 180:
@@ -138,12 +145,20 @@ class Flair:
         return True
 
     def shifts(self, rot=0):
-        """Per-pass (dx, dy) in the board frame: (caps, labels, overlay).
+        """Per-pass (dx, dy) in the board frame: (fills, labels, overlay).
         The zero state returns exact zero tuples, so render_board applies
-        no translate at all - the byte path."""
+        no translate at all - the byte path.  The flow is AXIS-ALIGNED
+        (the operator's verdict 2026-12-14 night: 'i was expecting an
+        axis aligned parallax'): a diagonal tilt moves the fills purely
+        along its dominant axis - one axis at a time reads as clean
+        depth; diagonals read as sway."""
         if self.qx == 0.0 and self.qy == 0.0:
             return ((0.0, 0.0), (0.0, 0.0), (0.0, 0.0))
         bx, by = _board_vec(self.qx, self.qy, rot)
+        if abs(bx) > abs(by):            # the axis snap: one axis at a time
+            by = 0.0
+        else:
+            bx = 0.0
         return ((bx * DEPTH_CAPS, by * DEPTH_CAPS),
                 (bx * DEPTH_LABELS, by * DEPTH_LABELS),
                 (bx * DEPTH_OVERLAY, by * DEPTH_OVERLAY))
