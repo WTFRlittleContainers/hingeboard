@@ -940,17 +940,19 @@ for _ in range(80):                      # re-swing at a DIFFERENT tilt: the
 assert app.flair.shifts(ns["ROT"])[0] != (0.0, 0.0), "flair: the re-swing moved nothing"
 
 # R-calib: the axis snap - a DIAGONAL tilt must flow purely along its
-# dominant axis (the operator's "axis aligned parallax"), never diagonally
+# dominant axis (the operator's "axis aligned parallax"), never diagonally.
+# The board vector is the TRANSPOSE of the chip feed (chip x = board y),
+# so an x-dominant CHIP feed is a y-dominant BOARD tilt and vice versa.
 app.flair.reset()
 for _ in range(80):
-    app.flair.feed(7.0, 5.0, 0.0, 100)    # diagonal: x dominant
-fx, fy = app.flair.shifts(0)[0]
-assert fx != 0.0 and fy == 0.0, "flair: an x-dominant tilt flowed off-axis"
-app.flair.reset()
-for _ in range(80):
-    app.flair.feed(4.0, 8.0, 0.0, 100)    # diagonal: y dominant
+    app.flair.feed(7.0, 5.0, 0.0, 100)    # chip (7,5) -> board (5,7): y dominant
 fx, fy = app.flair.shifts(0)[0]
 assert fy != 0.0 and fx == 0.0, "flair: a y-dominant tilt flowed off-axis"
+app.flair.reset()
+for _ in range(80):
+    app.flair.feed(4.0, 8.0, 0.0, 100)    # chip (4,8) -> board (8,4): x dominant
+fx, fy = app.flair.shifts(0)[0]
+assert fx != 0.0 and fy == 0.0, "flair: an x-dominant tilt flowed off-axis"
 app.flair.reset()
 for _ in range(80):
     app.flair.feed(9.0, 0.0, 0.0, 100)    # the parity cases below re-swing

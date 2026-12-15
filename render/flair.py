@@ -84,16 +84,19 @@ def parse_accel_line(text):
 
 
 def _board_vec(nx, ny, rot):
-    """chip frame -> screen frame, CALIBRATED against the physical device
-    (2026-12-14 night, three captures + the operator's tilt reports):
-    the Duo's LSM6DSO mounts with chip +x = screen RIGHT and chip +y =
-    screen DOWN (portrait book-hold: gravity on chip +x = portrait
-    down-screen; the normal landscape rest: gravity on chip +y = landscape
-    down-screen; chip +z points into the back).  The old identity-with-y-
-    flip assumed the Android chip convention and inverted the vertical
-    response - the operator's report: 'tilt down and right -> keys flow
-    up and right on a diagonal.'"""
-    x, y = nx, ny                       # chip y IS screen down; no flip
+    """chip frame -> board frame, CALIBRATED (2026-12-14 night): the chip
+    axes are TRANSPOSED relative to the board - chip +x = board +y (down
+    the window), chip +y = board +x (right).  The operator's four-tilt
+    report in the landscape posture, all four consistent: 'tilting screen
+    downward left -> keys up toward the BAR; down right -> keys down;
+    top down -> keys left; bottom down -> keys right' - the observed
+    response was the transpose of every tilt, which both fixed the
+    direction AND reconciled the portrait capture (chip +x = portrait
+    down-screen, the same law in the portrait frame).  His fifth note -
+    left/right tilts shift ~2x the top/bottom tilts - is the posture's
+    yaw-vs-pitch sensitivity at the steep screen angle, physics not a
+    bug.  chip +z points into the back of the display."""
+    x, y = ny, nx                       # the transpose: chip x = board y
     if rot == 90:
         return (y, -x)
     if rot == 180:
