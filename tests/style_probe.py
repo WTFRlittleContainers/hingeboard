@@ -916,8 +916,10 @@ app._snap = None
 assert _b3() == canonical, "flair: the knob at 0 is not the canonical byte path"
 print("  %-40s OK" % "flair: knob 0 == canonical bytes")
 
-for _ in range(80):                        # converge the low-pass on a hard tilt
-    app.flair.feed(5.0, 0.0, 0.0, 100)
+for _ in range(80):                        # the startup posture IS the origin
+    app.flair.feed(5.0, 0.0, 0.0, 100)     # (pre-seeded); a CHANGE moves the keys
+for _ in range(80):                        # so: swing to a different tilt
+    app.flair.feed(9.0, 0.0, 0.0, 100)
 app.st.parallax = 40                      # the probe's direct-field pattern: the knob is on
 assert app.flair.shifts(ns["ROT"])[1] != (0.0, 0.0), "flair: the tilt moved nothing"
 app._snap = None
@@ -929,34 +931,40 @@ assert b != canonical, "flair: the shift left the bytes unchanged"
 print("  %-40s OK" % "flair: shift deterministic, nonzero")
 
 for _ in range(600):                     # the posture reference catches up:
-    app.flair.feed(5.0, 0.0, 0.0, 100)   # a HELD tilt is the new origin
+    app.flair.feed(9.0, 0.0, 0.0, 100)   # a HELD tilt is the new origin
 assert app.flair.qx == 0.0 and app.flair.qy == 0.0, "flair: a held posture must settle at the origin"
 app._snap = None
 assert _b3() == canonical, "flair: the settled board is not the canonical bytes"
 print("  %-40s OK" % "flair: a held tilt settles at the origin")
 
 for _ in range(80):                      # re-swing at a DIFFERENT tilt: the
-    app.flair.feed(9.0, 0.0, 0.0, 100)   # reference still holds the old one
+    app.flair.feed(5.0, 0.0, 0.0, 100)   # reference still holds the old one
 assert app.flair.shifts(ns["ROT"])[0] != (0.0, 0.0), "flair: the re-swing moved nothing"
 
 # R-smooth: the flow follows the tilt's FULL 2D direction - the axis snap
 # is retired (the operator's verdict: "its jagged almost 8 defined
 # directions. can we interpolate the movement to be smoother?").  A
-# diagonal tilt must flow on BOTH axes; a cardinal tilt stays pure by
-# its own physics (the other component is zero).
+# tilt CHANGE from a settled origin must flow on BOTH axes when diagonal;
+# a cardinal change stays pure by its own physics.
 app.flair.reset()
 for _ in range(80):
-    app.flair.feed(7.0, 5.0, 0.0, 100)    # diagonal: both components nonzero
+    app.flair.feed(0.0, 0.0, 0.0, 100)     # settle the origin
+for _ in range(80):
+    app.flair.feed(7.0, 5.0, 0.0, 100)     # the diagonal change: both axes
 fx, fy = app.flair.shifts(0)[0]
 assert fx != 0.0 and fy != 0.0, "flair: a diagonal tilt did not flow on both axes"
 app.flair.reset()
 for _ in range(80):
-    app.flair.feed(9.0, 0.0, 0.0, 100)    # cardinal: the y chip axis is zero
+    app.flair.feed(0.0, 0.0, 0.0, 100)     # settle the origin
+for _ in range(80):
+    app.flair.feed(9.0, 0.0, 0.0, 100)     # the cardinal change: pure
 fx, fy = app.flair.shifts(0)[0]
 assert fx == 0.0 and fy != 0.0, "flair: a cardinal tilt bled onto the other axis"
 app.flair.reset()
 for _ in range(80):
-    app.flair.feed(9.0, 0.0, 0.0, 100)    # the parity cases below re-swing
+    app.flair.feed(0.0, 0.0, 0.0, 100)     # settle the origin
+for _ in range(80):
+    app.flair.feed(9.0, 0.0, 0.0, 100)     # the parity cases below re-swing
 print("  %-40s OK" % "flair: the flow follows the full 2D direction")
 
 _case3("flair: press under a live shift", lambda: app.touch.update({"t": space3}))
@@ -978,14 +986,18 @@ assert parse_accel_line("Accelerometer sensor measurement: X=-1.5e-2 Y=0.25 Z=-3
 assert parse_accel_line("** (ssccli:2759561): WARNING **: 19:46:12.090: Mount matrix provided by firmware is all 0, falling back to identity matrix!") is None
 assert parse_accel_line("Specify a supported sensor: 'proximity', 'light', 'accelerometer'") is None
 app.flair.reset()
+for _ in range(60):
+    app.flair.feed(0.0, 0.0, 0.0, 60)      # settle the origin
 xyz = parse_accel_line(line)
 assert xyz is not None
 for _ in range(60):
-    app.flair.feed(*xyz, 60)
+    app.flair.feed(*xyz, 60)               # the parsed swing
 tx = app.flair.qx
 app.flair.reset()
 for _ in range(60):
-    app.flair.feed(9.574075, -0.731389, 3.675572, 60)
+    app.flair.feed(0.0, 0.0, 0.0, 60)      # settle the origin
+for _ in range(60):
+    app.flair.feed(9.574075, -0.731389, 3.675572, 60)   # the direct swing
 assert app.flair.qx == tx, "flair: the parsed feed diverged from the direct feed"
 print("  %-40s OK" % "flair: ssccli lines parse, feed identical")
 
