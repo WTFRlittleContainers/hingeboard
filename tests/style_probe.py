@@ -967,27 +967,29 @@ for _ in range(80):
     app.flair.feed(9.0, 0.0, 0.0, 100)     # the parity cases below re-swing
 print("  %-40s OK" % "flair: the flow follows the full 2D direction")
 
-# R8: the layer split's identity law - ground (with the anchored glow) +
-# picture composited at ZERO shift is the direct render byte-for-byte:
-# the composite keeps the direct paint's occlusion order (the rims
-# cover the halo's spill, the picture covers the rims, the grain rides
-# over both), and at rest no layer overlaps another (the inset fill
-# sits past the rim's line).  The pin renders with a FRESH zero-state
-# flair - the law's domain is the true rest state, not the probe's
-# swung one - and the pins above (determinism, the press/release
-# parity under a live shift) already ride the layered path through
-# app.draw.
+# R8: the layer split's identity law - glow + ground + picture composited
+# at ZERO shift is the direct render byte-for-byte: the composite keeps
+# the direct paint's occlusion order (the rims cover the halo's spill,
+# the picture covers the rims, the grain rides over both), and at rest
+# no layer overlaps another (the inset fill sits past the rim's line).
+# The pin renders with a FRESH zero-state flair - the law's domain is
+# the true rest state, not the probe's swung one - and the pins above
+# (determinism, the press/release parity under a live shift) already
+# ride the layered path through app.draw.
 import hashlib
 from render import board as _rboard
 from render import Flair as _RFlair
+_surfGL = cairo.ImageSurface(cairo.FORMAT_ARGB32, W3, H3)
 _surfG = cairo.ImageSurface(cairo.FORMAT_ARGB32, W3, H3)
 _surfP = cairo.ImageSurface(cairo.FORMAT_ARGB32, W3, H3)
 _rctx = app._render_ctx()
 _rctx.flair = _RFlair()          # zero shifts: the composite law's domain
+_rboard.render_board(_rctx, cairo.Context(_surfGL), W3, H3, None, layer="glow")
 _rboard.render_board(_rctx, cairo.Context(_surfG), W3, H3, None, layer="ground")
 _rboard.render_board(_rctx, cairo.Context(_surfP), W3, H3, None, layer="picture")
 _comp = cairo.ImageSurface(cairo.FORMAT_ARGB32, W3, H3)
 _cC = cairo.Context(_comp)
+_cC.set_source_surface(_surfGL, 0, 0); _cC.paint()
 _cC.set_source_surface(_surfG, 0, 0); _cC.paint()
 _cC.set_source_surface(_surfP, 0, 0); _cC.paint()
 _direct = cairo.ImageSurface(cairo.FORMAT_ARGB32, W3, H3)

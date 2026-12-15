@@ -71,23 +71,23 @@ def render_board(ctx, cr, W, H, clip=None, layer=None):
     clip=[rects] (frame coords) is the R3 patch: the backdrop SOURCE-resets
     the closure region, and only units whose extents intersect it paint -
     a patch is byte-identical, inside the closure, to a full render.
-    layer=None is the byte path (everything paints).  layer="ground"/
-    "picture" is the R8 layer split: the ground (the ANCHORED glow halo,
-    the backdrop, bar, zones, rims, plain bases - the board's furniture
-    and its ambient light, at depth zero) and the picture (the inset
-    fills, flows, labels, dither - everything that rides the flair's
-    shift, one depth since the grain joined the fills) raster into
-    separate transparent stores, and the caller composites them
-    ground-then-picture: a tilt step costs two blits, not a raster,
-    the rims still occlude the anchored halo's spill exactly as the
-    direct paint lays it, and the picture covers the rims per the
-    operator's z-order.  At zero shift the layers never overlap (the
-    inset fill sits past the rim's line), so the composite is
-    byte-identical to the direct paint - pinned."""
+    layer=None is the byte path (everything paints).  layer="glow"/
+    "ground"/"picture" is the R8 layer split: the glow (the halo that
+    spills over the neighbors - the direct paint lays it first, so the
+    rims occlude the spill), the ground (backdrop, bar, zones, rims,
+    plain bases - the board's furniture at depth zero) and the picture
+    (the inset fills, flows, labels, dither - everything that rides the
+    flair's shift, one depth since the grain joined the fills) raster
+    into separate transparent stores, and the caller composites them
+    glow-then-ground-then-picture: a tilt step costs three blits, not a
+    raster, the rims still occlude the sliding halo, and the picture
+    still covers the rims per the operator's z-order.  At zero shift
+    the layers never overlap (the inset fill sits past the rim's line),
+    so the composite is byte-identical to the direct paint - pinned."""
     st = ctx.st
     pg = layer is None or layer == "ground"     # this call paints the ground
     pp = layer is None or layer == "picture"    # this call paints the picture
-    gl = pg   # the halo anchors with the ground (the operator's 'both' verdict)
+    gl = layer is None or layer == "glow"       # this call paints the glow halo
     # the opt-in rotorelief flair: zero triples when off, and then NO
     # translate is applied anywhere below - the byte path verbatim
     fl = getattr(ctx, "flair", None)
@@ -198,11 +198,9 @@ def render_board(ctx, cr, W, H, clip=None, layer=None):
     fills = []                            # key-like cell rects: the fill mask occludes whole cells
     flows = []                           # deferred gradient faces: a mask names the layer (parity rules below)
     press_carve = []                      # merged per frame: the pressed cells + their bleed (the coarse-erosion carve below)
-    # the glow halo ANCHORS with the ground (the operator's 'both' verdict,
-    # 2026-12-14 night: the halo is the room's ambient light, the keys'
-    # faces slide within it; a soft 11-25 px blur moving 4 px was
-    # invisible anyway, and anchoring it merges the halo into the ground
-    # store - the composite drops to two blits).
+    if fl_on:
+        cr.save()
+        cr.translate(*caps_s)   # the pressed glow rides the fill's depth (loop 1 draws only glows)
     for i, it in enumerate(items):
         kind, code, lab, x, y, iw, ih = it
         if kind in ("key", "pkey", "pbtn", "dir", "win"):
@@ -221,7 +219,9 @@ def render_board(ctx, cr, W, H, clip=None, layer=None):
             else:
                 press_carve.append((x, y, iw, ih))
             if gl and (hits is None or hits(exts[i])):
-                glow.draw_glow(cr, x, y, iw, ih, kind, st)   # the anchored halo: paints with the ground, under the rims
+                glow.draw_glow(cr, x, y, iw, ih, kind, st)   # the halo: its own layer, under the rims
+    if fl_on:
+        cr.restore()                      # the glow's depth ends; loop 2's ground paints unwrapped
     press_carve = merge_rects(press_carve)   # disjoint: two held keys' rings must not cancel
     overlays = []                      # labels/icons drawn under the dither; the font mask clips its layers out of their ink
     font_rects = []                    # the ink boxes the font mask protects (labels, chevrons)
