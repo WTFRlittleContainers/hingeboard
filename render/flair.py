@@ -45,7 +45,11 @@ DEPTH_LABELS = 1.0       # the text is PRINTED ON the fill: it rides with it
                          # the bar, the zones are the ground at zero - the
                          # operator's model: "the stroke being completely
                          # stationary as a ground"
-DEPTH_OVERLAY = 0.30     # the dither overlays - the board's own grain, slight
+DEPTH_OVERLAY = 1.0      # the dither overlays - the noise and erosion ride
+                         # WITH the fills (the operator's spec, 2026-12-14
+                         # night: "noise and erosion should follow flair
+                         # effect") - the grain is the picture's texture,
+                         # not the board's furniture
 ALPHA = 0.25             # the low-pass: snappier follow than 0.14 - a slow
                          # trail reads as stillness; at 25 Hz with the
                          # quantizer this still kills all tremor

@@ -320,14 +320,29 @@ def render_board(ctx, cr, W, H, clip=None):
             else:
                 rrect(cr, x + 4.0, y + 4.0, max(2.0, iw - 8), max(2.0, ih - 8),
                       max(2, min(8, iw / 4, ih / 4) - 2.5))
-        if fill:
-            # the operator's depth model v3 (2026-12-14 night: "i was
-            # expecting only the FILL of the keys to parallax against the
-            # stroke outlining them, the stroke being completely stationary
-            # as a ground"): the stroke rims are the GROUND, the face
-            # interiors slide beneath them - each key a picture frame, the
-            # picture moving.  The fill block takes the translate; the
-            # stroke below stays anchored and repaints over the spill.
+        # the fill's two z-classes (the operator's z-order, 2026-12-14
+        # night: "the stroke outline of keys should be undeneath occluded
+        # by fill"): the INSET picture fills - the filled chromo faces,
+        # the flow/wave faces - ride the flair's depth and paint OVER the
+        # anchored rim; the PLAIN full-cell bases (the outline themes'
+        # black cells, the pads' circles) stay UNDER the rim exactly as
+        # they always painted (they ARE the void inside the frame, not
+        # the picture - reordering them would swallow the rim, caught by
+        # the byte gate as 6 canonical mismatches).
+        keyish = kind in ("key", "pkey", "pbtn", "dir", "win")
+        inset = bool(fill) and keyish and (st.filled or (st.flow_on and not down))
+        if fill and not inset:
+            if paint:
+                shape()
+                cr.set_source_rgb(*fill); cr.fill()
+        if paint:
+            # the STROKE: the ground, painted before the inset picture;
+            # under the flair the sliding fill's edge sweeps across the
+            # fixed rim, the rim visible only where the fill retreats.
+            # At zero shift the inset fill never overlaps the rim's line
+            # - the canonical bytes are identical either order.
+            shape(); cr.set_source_rgb(*edge); cr.set_line_width(1.5); cr.stroke()
+        if fill and inset:
             if fl_on:
                 cr.save(); cr.translate(*caps_s)
             if (st.flow_on and kind in ("key", "pkey", "pbtn", "dir", "win")
@@ -379,17 +394,11 @@ def render_board(ctx, cr, W, H, clip=None):
                 if paint:
                     fill_shape()
                     cr.set_source_rgb(*fill); cr.fill()
-            else:
-                if paint:
-                    shape()
-                    cr.set_source_rgb(*fill); cr.fill()
+            # the inset chain has no else: every inset case lands in one of
+            # the branches above; the plain full-cell base painted before
+            # the stroke instead
             if fl_on:
                 cr.restore()
-        if paint:
-            # the STROKE: the ground.  Completely stationary - the frame
-            # the fill slides beneath (it repaints over the shifted fill's
-            # spill, so the rim reads as fixed glass over moving content)
-            shape(); cr.set_source_rgb(*edge); cr.set_line_width(1.5); cr.stroke()
         if mic:
             if paint:
                 if fl_on:
