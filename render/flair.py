@@ -23,7 +23,12 @@ ALPHA (heavy object settling - no tremor), the depth weights, and SIGN
 single constants; the live feel decides them.
 """
 
-MAX_SHIFT = 2.2          # px at amount=100 and full tilt, the labels' depth
+MAX_SHIFT = 4.0          # px at amount=100 and full tilt, the labels' depth
+                         # (the operator's live verdict 2026-12-14 night:
+                         # "i see a slight shift detectable in the noise -
+                         # can we increase the effect?" - 2.2 read as a
+                         # whisper; 4.0 is ~10% of a key width, the usability
+                         # bar intact)
 DEPTH_CAPS = 0.62        # faces, glows, flows, bar chrome
 DEPTH_LABELS = 1.0       # labels + the quake console text - most
 DEPTH_OVERLAY = 0.30     # the dither overlays - slight
