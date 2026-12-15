@@ -3446,8 +3446,14 @@ class App(Gtk.ApplicationWindow):
                 W = self.frame()[0] or 1
                 amp = min(max(3.0, (st.parallax / 100.0) * st.flair_reach * 0.6),
                           max(30.0, (W / 4 - 2.0) * 0.18))
+                # the demo mirrors the real ratio: the screen vertical
+                # rides the glancing-angle equalizer exactly as the
+                # effect does (the operator: 'y-axis tilt appears less
+                # pronounced' - the demo once showed the vertical at
+                # 0.55x, the opposite of the effect's own gain)
                 self.flair_demo = (math.sin(t * 2.2) * amp * st.flair_flip_x,
-                                   math.cos(t * 1.7) * amp * 0.55 * st.flair_flip_y)
+                                   math.cos(t * 1.7) * amp * _render.flair.Y_GAIN
+                                   * st.flair_flip_y)
                 self.area.queue_draw()
                 return True
             self._flair_demo_timer = GLib.timeout_add(50, _demo_tick)

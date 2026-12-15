@@ -224,15 +224,23 @@ class Flair:
         the widget frame: at 90/270 they SWAP onto the user terms, so
         Flip X is always the screen's horizontal and Flip Y its
         vertical - the same axis the live demo mirrors, which is why
-        the demo and the device disagreed before this)."""
+        the demo and the device disagreed before this).
+
+        The glancing-angle equalizer owns the SAME screen axis
+        (2026-12-15: 'y-axis tilt appears less pronounced. it almost
+        takes a swinging motion to have it parallax as much a the
+        x-axis does' - the gain had been applied in the renderer's
+        frame, boosting the horizontal at landscape): at 90/270 it
+        rides the term that lands on the screen's vertical."""
         if self.qx == 0.0 and self.qy == 0.0:
             return ((0.0, 0.0), (0.0, 0.0), (0.0, 0.0))
         bx, by = _board_vec(self.qx, self.qy, rot)
-        by *= Y_GAIN                      # the glancing-angle equalizer, on the vertical flows
         if rot in (90, 270):
+            bx *= Y_GAIN                      # the equalizer on the SCREEN vertical
             bx, by = bx * self.sign_y, by * self.sign_x   # the screen frame, swapped
         else:
-            bx, by = bx * self.sign_x, by * self.sign_y   # the frames align
+            by *= Y_GAIN                      # the frames align at 0/180
+            bx, by = bx * self.sign_x, by * self.sign_y
         return ((bx * self.depth_caps, by * self.depth_caps),
                 (bx * self.depth_labels, by * self.depth_labels),
                 (bx * self.depth_overlay, by * self.depth_overlay))

@@ -1035,7 +1035,7 @@ print("  %-40s OK" % "flair: knob off returns to canonical")
 # ---- R7: the ssccli line parser (the ecosystem-native input, pure and
 # pinned - the live stream is a real child, untestable headlessly, so its
 # contract is pinned on captured lines)
-from render.flair import parse_accel_line
+from render.flair import parse_accel_line, Y_GAIN as _YGAIN
 line = "Accelerometer sensor measurement: X=9.574075 Y=-0.731389 Z=3.675572 m/s²"
 assert parse_accel_line(line) == (9.574075, -0.731389, 3.675572), "flair: the ssccli line misparsed"
 assert parse_accel_line("Accelerometer sensor measurement: X=-1.5e-2 Y=0.25 Z=-3.0 m/s²") == (-0.015, 0.25, -3.0)
@@ -1134,6 +1134,21 @@ assert t90[0][0] == -s90[0][0] and t90[0][1] == s90[0][1], \
     "flair: at rot 90 flip Y did not own the screen vertical"
 app._render_ctx()                          # restore the synced signs
 print("  %-40s OK" % "flair: the flips own the screen axes")
+# the equalizer owns the screen vertical too (2026-12-15: 'y-axis tilt
+# appears less pronounced. it almost takes a swinging motion...'):
+# a BALANCED diagonal renders the screen-vertical term 1.35x the
+# other at every orientation - the gain rides the axis the eye sees
+app.flair.reset()
+app.flair.qx, app.flair.qy = 3.0, 3.0
+app._render_ctx()
+_d90 = app.flair.shifts(90)
+_d0 = app.flair.shifts(0)
+assert abs(abs(_d90[0][0]) - _YGAIN * abs(_d90[0][1])) < 1e-9, \
+    "flair: at rot 90 the equalizer did not own the screen vertical"
+assert abs(abs(_d0[0][1]) - _YGAIN * abs(_d0[0][0])) < 1e-9, \
+    "flair: at rot 0 the equalizer left the screen vertical"
+app.flair.reset()
+print("  %-40s OK" % "flair: the gain owns the screen vertical")
 app.open_panel("appearance")
 ids = {it[1][1] for it in app.panel_items(720.0, 474.0)}
 assert "wand" in ids, "flair: the wand is not in the Appearance row"
