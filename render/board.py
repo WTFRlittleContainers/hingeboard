@@ -89,11 +89,18 @@ def render_board(ctx, cr, W, H, clip=None, layer=None):
     pp = layer is None or layer == "picture"    # this call paints the picture
     gl = layer is None or layer == "glow"       # this call paints the glow halo
     # the opt-in rotorelief flair: zero triples when off, and then NO
-    # translate is applied anywhere below - the byte path verbatim
+    # translate is applied anywhere below - the byte path verbatim.
+    # The R8 LAYER calls paint UNSHIFTED - the composite owns the shift:
+    # the layer content must not depend on the flair state at all.  The
+    # double-shift defect (2026-12-15, the operator's eye: 'the blue
+    # pressed key glow isnt stationary it mves with the keys') baked the
+    # translate into the moving layers AND re-applied it at the composite,
+    # rendering every moving element at 2x the tuned shift - the layered
+    # path's equivalence promise, broken since its landing.
     fl = getattr(ctx, "flair", None)
     caps_s, label_s, over_s = _flair.pass_shifts(fl, ctx.rot)
     fl_on = (caps_s != (0.0, 0.0) or label_s != (0.0, 0.0)
-             or over_s != (0.0, 0.0))
+             or over_s != (0.0, 0.0)) and layer is None
     if ctx.panel and not pg:
         return                            # the pane is ground-owned: the picture layer paints nothing
     if clip is not None:
