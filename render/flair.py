@@ -101,8 +101,12 @@ def _board_vec(nx, ny, rot):
     down-screen, the same law in the portrait frame).  His fifth note -
     left/right tilts shift ~2x the top/bottom tilts - is the posture's
     yaw-vs-pitch sensitivity at the steep screen angle, physics not a
-    bug.  chip +z points into the back of the display."""
-    x, y = ny, nx                       # the transpose: chip x = board y
+    bug.  chip +z points into the back of the display.  His follow-up
+    (2026-12-14 night: 'x-axis is inverted') fixed the last sign: his
+    tilt wording is the FACE leaning (the glass normal direction), so
+    the true map is the 90-degree ROTATION of the chip vector, not the
+    plain swap - board x = MINUS chip y."""
+    x, y = -ny, nx                      # the 90-degree rotation: board x = -chip y
     if rot == 90:
         return (y, -x)
     if rot == 180:
