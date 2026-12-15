@@ -214,13 +214,25 @@ class Flair:
         single axes is retired; it was a remedy for the mapping-confusion
         era, and with the mapping calibrated the continuous flow reads
         naturally).  The low-pass, the posture reference, and the 1/16 px
-        quantum remain the smoothness machinery."""
+        quantum remain the smoothness machinery.
+
+        The inversions are named in SCREEN terms (2026-12-15: the
+        operator - 'why is it so hard to achieve the exact same effect
+        the x-axis has?!' - his x/y are the WIDGET's axes; at the rotated
+        postures the render canvas is rotated UNDER them, so the user
+        frame's x lands on the screen's vertical.  The signs apply in
+        the widget frame: at 90/270 they SWAP onto the user terms, so
+        Flip X is always the screen's horizontal and Flip Y its
+        vertical - the same axis the live demo mirrors, which is why
+        the demo and the device disagreed before this)."""
         if self.qx == 0.0 and self.qy == 0.0:
             return ((0.0, 0.0), (0.0, 0.0), (0.0, 0.0))
         bx, by = _board_vec(self.qx, self.qy, rot)
         by *= Y_GAIN                      # the glancing-angle equalizer, on the vertical flows
-        bx *= self.sign_x                 # the per-axis inversions (the
-        by *= self.sign_y                 # operator's root-menu toggles)
+        if rot in (90, 270):
+            bx, by = bx * self.sign_y, by * self.sign_x   # the screen frame, swapped
+        else:
+            bx, by = bx * self.sign_x, by * self.sign_y   # the frames align
         return ((bx * self.depth_caps, by * self.depth_caps),
                 (bx * self.depth_labels, by * self.depth_labels),
                 (bx * self.depth_overlay, by * self.depth_overlay))

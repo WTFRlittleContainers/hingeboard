@@ -1115,6 +1115,25 @@ app.touch = {}; app._snap = None
 app._render_ctx()
 assert app.flair.sign_y == -1.0, "flair: the word's removal did not restore the injected default"
 print("  %-40s OK" % "flair: flip y rests OFF, behaves ON")
+# the screen alignment (2026-12-15, the operator: 'why is it so hard to
+# achieve the exact same effect the x-axis has?!'): at the rotated
+# postures the flip terms SWAP onto the user frame - Flip X owns the
+# screen HORIZONTAL (the shift's second term at 90), Flip Y its
+# VERTICAL (the first) - the demo's axes, the operator's axes
+_w3({"glow": "chromo-quake", "flair-flip-x": "on"})
+app.touch = {}; app._snap = None
+app._render_ctx()
+s90x = app.flair.shifts(90)
+app.flair.sign_x = 1.0                      # the unflipped reference, in place
+s90 = app.flair.shifts(90)
+assert s90x[0][1] == -s90[0][1] and s90x[0][0] == s90[0][0], \
+    "flair: at rot 90 flip X did not own the screen horizontal"
+app.flair.sign_y = 1.0
+t90 = app.flair.shifts(90)
+assert t90[0][0] == -s90[0][0] and t90[0][1] == s90[0][1], \
+    "flair: at rot 90 flip Y did not own the screen vertical"
+app._render_ctx()                          # restore the synced signs
+print("  %-40s OK" % "flair: the flips own the screen axes")
 app.open_panel("appearance")
 ids = {it[1][1] for it in app.panel_items(720.0, 474.0)}
 assert "wand" in ids, "flair: the wand is not in the Appearance row"
