@@ -116,19 +116,7 @@ def _board_vec(nx, ny, rot):
     board = (chip y, MINUS chip x)."""
     x, y = ny, -nx                      # the calibrated map: board = (chip y, -chip x)
     if rot == 90:
-        # the landscape branch's SECOND element (board-y = the shift
-        # tuple's sy, which the rotated canvas maps to the SCREEN
-        # HORIZONTAL) carries the top/bottom tilt response: the pitch
-        # about the landscape horizontal excites chip +y (landscape
-        # down-screen, per the calibration captures).  The operator,
-        # with the composite latency gone (2026-12-14 night: 'now with
-        # the better performance its noticeble that the top and bottom
-        # (Landscape orientation) flair motion are inverted... invert
-        # only the corresponding axis and report which it is (x?)'):
-        # the sign was wrong, the axis right - this one negation only,
-        # the portrait branch and the geometric 180/270 derivatives
-        # untouched.
-        return (y, x)
+        return (y, -x)
     if rot == 180:
         return (-x, -y)
     if rot == 270:
