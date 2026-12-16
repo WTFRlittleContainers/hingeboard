@@ -137,7 +137,7 @@ class Flair:
     __slots__ = ("tx", "ty", "qx", "qy", "rx", "ry", "wake",
                  "alpha", "ref_alpha", "wake_len", "reach",
                  "depth_caps", "depth_labels", "depth_overlay", "depth_glow",
-                 "sign_x", "sign_y", "gain_x", "gain_y")
+                 "sign_x", "sign_y", "gain_x", "gain_y", "sys_portrait")
 
     def __init__(self):
         self.tx = self.ty = 0.0
@@ -169,6 +169,16 @@ class Flair:
                                              # gain_y the vertical; absent
                                              # words carry the canonical
                                              # defaults
+        self.sys_portrait = False            # the SYSTEM display orientation:
+                                             # the panels are portrait-native
+                                             # and the system's landscape is a
+                                             # 270 transform; the map is
+                                             # CALIBRATED in that state.  The
+                                             # app re-reads the monitor's
+                                             # logical W vs H on every feed
+                                             # (in-memory GDK) and flips this
+                                             # when the device sits in its
+                                             # portrait system states
 
     def reset(self):
         """Back to the canonical zero state (knob off): the next frame
@@ -249,6 +259,19 @@ class Flair:
         if self.qx == 0.0 and self.qy == 0.0:
             return ((0.0, 0.0), (0.0, 0.0), (0.0, 0.0))
         bx, by = _board_vec(self.qx, self.qy, rot)
+        if rot == 0 and self.sys_portrait:
+            # the device's portrait system states (the operator, 2026-12-15:
+            # 'the rotorelief effect is not correct in the devices portrait
+            # mode and flipped portrait'): the panels are portrait-native and
+            # the system's landscape is a 270 transform - the landscape law
+            # was CALIBRATED in that state.  At the portrait transforms (0
+            # and 180) the content axes align with the panel's native axes,
+            # so the chip->screen law is the TRANSPOSE of the landscape law.
+            # Flipped-portrait (180) double-negates with the tilt and reads
+            # the same map.  The flips and the gains apply AFTER, in the
+            # screen frame, so the operator's knob semantics survive the
+            # rotation.
+            bx, by = -by, bx
         if rot in (90, 270):
             bx *= self.gain_y * self.sign_y         # the screen vertical
             by *= self.gain_x * self.sign_x         # the screen horizontal

@@ -1178,6 +1178,23 @@ app.flair.reset()
 assert app.flair.gain_x == 1.0 and app.flair.gain_y == _YGAIN, \
     "flair: the words' removal did not restore the canonical gains"
 print("  %-40s OK" % "flair: the gain steppers own their axes")
+# the portrait system states (the operator, 2026-12-15: 'the rotorelief
+# effect is not correct in the devices portrait mode and flipped
+# portrait'): at the portrait transforms the content axes align with
+# the panel's native axes, so the chip->screen law is the TRANSPOSE of
+# the landscape law - an UNBALANCED feed proves the transposition
+app.flair.reset()
+app.flair.qx, app.flair.qy = 4.0, 2.0
+_L = app.flair.shifts(0)
+app.flair.sys_portrait = True
+_P = app.flair.shifts(0)
+assert abs(abs(_P[0][0]) - abs(_L[0][1]) / _YGAIN) < 1e-9, \
+    "flair: the portrait law did not transpose the x term"
+assert abs(abs(_P[0][1]) - _YGAIN * abs(_L[0][0])) < 1e-9, \
+    "flair: the portrait law did not transpose the y term"
+app.flair.sys_portrait = False
+app.flair.reset()
+print("  %-40s OK" % "flair: the portrait law is the transpose")
 app.open_panel("appearance")
 ids = {it[1][1] for it in app.panel_items(720.0, 474.0)}
 assert "wand" in ids, "flair: the wand is not in the Appearance row"

@@ -1739,6 +1739,7 @@ class App(Gtk.ApplicationWindow):
         self.touch = {}                    # sequence -> pressed item
         self.touch_t = {}                   # sequence -> press time: a long hold pins (2026-12-11)
         self.flair = _render.Flair()       # the opt-in rotorelief parallax state; zero = the byte path
+        self.sys_portrait = self._sys_portrait()   # the system display orientation, re-read per feed
         self._flair_layers = (None, None)  # R8: the ground (with the anchored glow) + picture stores while a shift is live
         self._flair_layer_key = None       # their target key
         self._flair_layer_snap = None      # their own content snapshot
@@ -2001,6 +2002,25 @@ class App(Gtk.ApplicationWindow):
         self.area.queue_draw()
 
     # ---- geometry: everything is laid out in the ROTATED (laptop) frame, w x h
+    def _sys_portrait(self):
+        """The SYSTEM display orientation (the operator's report,
+        2026-12-15: 'the rotorelief effect is not correct in the devices
+        portrait mode and flipped portrait'): the panels are
+        portrait-native (1350x1800) and the system's landscape is a 270
+        transform; GDK reports the LOGICAL size, so the monitor's W vs H
+        IS the system state (portrait AND flipped-portrait both read
+        H > W - the 180 double-negates with the tilt and reads the same
+        map).  Pure in-memory GDK - cheap enough per feed.  Any failure
+        reads landscape, the calibrated state."""
+        try:
+            win = self.get_window()
+            disp = self.get_display()
+            mon = disp.get_monitor_at_window(win) if win else disp.get_monitor(0)
+            g = mon.get_geometry()
+            return g.height > g.width
+        except Exception:
+            return False
+
     def frame(self):
         W, H = self.area.get_width(), self.area.get_height()
         return (H, W) if ROT in (90, 270) else (W, H)
@@ -2414,8 +2434,10 @@ class App(Gtk.ApplicationWindow):
         while b"\n" in self._flair_buf:
             line, self._flair_buf = self._flair_buf.split(b"\n", 1)
             xyz = _render.flair.parse_accel_line(line.decode("utf-8", "replace"))
-            if xyz is not None and self.flair.feed(xyz[0], xyz[1], xyz[2], self.st.parallax):
-                self.area.queue_draw()
+            if xyz is not None:
+                self.sys_portrait = self._sys_portrait()   # the system may have rotated since the last feed
+                if self.flair.feed(xyz[0], xyz[1], xyz[2], self.st.parallax):
+                    self.area.queue_draw()
         return True
 
     def _flair_ssc_retry(self):
@@ -2572,6 +2594,7 @@ class App(Gtk.ApplicationWindow):
         fl.sign_y = self.st.flair_flip_y
         fl.gain_x = self.st.flair_gain_x
         fl.gain_y = self.st.flair_gain_y
+        fl.sys_portrait = self.sys_portrait
         return _render.RenderContext(
             st=self.st, rot=ROT, top_pad=TOP_PAD, mode=self.mode,
             panel=self.panel,
