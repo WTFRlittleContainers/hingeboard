@@ -1035,7 +1035,7 @@ print("  %-40s OK" % "flair: knob off returns to canonical")
 # ---- R7: the ssccli line parser (the ecosystem-native input, pure and
 # pinned - the live stream is a real child, untestable headlessly, so its
 # contract is pinned on captured lines)
-from render.flair import parse_accel_line, Y_GAIN as _YGAIN
+from render.flair import parse_accel_line, Y_GAIN as _YGAIN, pass_shifts as _pass_shifts
 line = "Accelerometer sensor measurement: X=9.574075 Y=-0.731389 Z=3.675572 m/s²"
 assert parse_accel_line(line) == (9.574075, -0.731389, 3.675572), "flair: the ssccli line misparsed"
 assert parse_accel_line("Accelerometer sensor measurement: X=-1.5e-2 Y=0.25 Z=-3.0 m/s²") == (-0.015, 0.25, -3.0)
@@ -1195,6 +1195,52 @@ assert abs(abs(_P[0][1]) - _YGAIN * abs(_L[0][0])) < 1e-9, \
 app.flair.sys_portrait = False
 app.flair.reset()
 print("  %-40s OK" % "flair: the portrait law is the transpose")
+# his portrait SIGN verdict (2026-12-15: 'top tilt away and downward
+# produces keys shift down to left... bottom tilt away an downward
+# produces keys shift up and right' - the horizontal read correct, the
+# vertical inverted): the fixed portrait law answers a top-dip (qy>0)
+# with an UPWARD shift
+app.flair.reset()
+app.flair.qx, app.flair.qy = 0.0, 3.0
+app.flair.sys_portrait = True
+_V = app.flair.shifts(0)
+assert _V[0][1] > 0.0, \
+    "flair: the portrait top-dip must read UP (his verdict)"
+app.flair.sys_portrait = False
+app.flair.reset()
+print("  %-40s OK" % "flair: the portrait top-dip reads up")
+# the hit test follows the picture (the operator, 2026-12-15: 'typing is
+# missing keystrokes alot!' while tilting - the visible glyphs ride up to
+# `reach` px from their anchored hitboxes, so a tap aimed at the SHIFTED
+# glyph missed the key): a touch at the glyph's VISIBLE position resolves
+# the key the eye aims at, while the raw (uncorrected) geometry at the
+# same point does not - proving the correction is load-bearing
+if app.panel:
+    app.close_panel()
+app.mode, app.pack_id, app.lrt = "keys", None, None
+app.flair.reset()
+app.flair.qx, app.flair.qy = 6.0, 0.0
+app.st.parallax = 100
+_lx, _ly = _pass_shifts(app.flair, ns["ROT"])[1]
+assert abs(_ly) > 2.0, "flair: the hit-follow pin needs a live shift"
+_cells = [it for it in app.items() if it[0] == "key"
+          and isinstance(it[2], str) and len(it[2]) == 1]
+_K = _cells[len(_cells) // 2]
+_kx, _ky, _kw, _kh = _K[3], _K[4], _K[5], _K[6]
+_tapx = _kx + _kw / 2.0
+_tapy = _ky + _kh - 2.0 + _ly          # the glyph's visible bottom rim
+_raw = app.hit(*app.to_frame(_tapx, _tapy))
+app.touch.clear()
+app.t_begin("pin-follow", _tapx, _tapy)
+_got = app.touch.get("pin-follow")
+app.t_end("pin-follow")
+app.st.parallax = 0
+app.flair.reset()
+assert _got is not None and _got[1] == _K[1], \
+    "flair: a tap at the shifted glyph did not resolve its key"
+assert not (_raw is not None and _raw[1] == _K[1]), \
+    "flair: the raw geometry already hit the key - the pin proves nothing"
+print("  %-40s OK" % "flair: the hit test follows the picture")
 app.open_panel("appearance")
 ids = {it[1][1] for it in app.panel_items(720.0, 474.0)}
 assert "wand" in ids, "flair: the wand is not in the Appearance row"

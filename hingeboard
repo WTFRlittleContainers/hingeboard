@@ -3262,6 +3262,36 @@ class App(Gtk.ApplicationWindow):
 
     # touch handling shared by the GTK events (Phosh) and the raw digitizer (desktop); px, py = window coordinates
     def t_begin(self, seq, px, py):
+        # The flair's live picture displacement rides UNDER the finger: the
+        # visible glyphs sit up to `reach` px from their anchored hitboxes
+        # while the effect is live (the operator, 2026-12-15: 'typing is
+        # missing keystrokes alot!' while tilting - the tap aims at the
+        # SHIFTED picture, the hit test resolved the ANCHORED geometry, and
+        # near-missed keys never fired).  The spec's own law: at maximum
+        # tilt the OSK is perfectly usable - so the hit test follows the
+        # picture: the touch point lands in the frame the glyphs are drawn
+        # in.  The correction is the LIVE label shift (the glyphs' own
+        # depth); at rest the shift is exactly zero, so rest typing is
+        # byte-identical to the pre-flair path - the no-op at zero is the
+        # design, not an approximation.  Panels are anchored (the pane's
+        # demo moves sample content, not controls), so the correction is
+        # board-mode only.
+        if self.panel is None and self.st.parallax > 0:
+            try:
+                lx, ly = _render.flair.pass_shifts(self.flair, ROT)[1]
+            except Exception:
+                lx, ly = 0.0, 0.0
+            if lx or ly:
+                # the shift lives in the user frame; the touch point lives in
+                # the window frame - rotate the correction by the same canvas
+                # law the render applies (board.py:172)
+                if ROT == 90:
+                    lx, ly = -ly, lx
+                elif ROT == 180:
+                    lx, ly = -lx, -ly
+                elif ROT == 270:
+                    lx, ly = ly, -lx
+                px, py = px - lx, py - ly
         it = self.hit(*self.to_frame(px, py))
         if DEBUG: print("  frame", self.to_frame(px, py), "hit", it and it[:3], flush=True)
         if it:
