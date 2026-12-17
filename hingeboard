@@ -810,19 +810,18 @@ def flair_flip_choice(axis):
     'lets add a way to invert movement per axis. the basic inversions
     should be in the root rotorelief menu not advanced').
 
-    The Y axis's DEFAULT is the operator's injected adjudication
-    (2026-12-15: 'i just wanted to inject the flip y ON state that i
-    observed into the default state of rotorelief. the flip y UI toggle
-    should be in its OFF state, but behave if it were on'): the ABSENT
-    word IS the flip-y-on behavior he observed - the toggle rests OFF
-    and the effect renders the inverted y; the word 'on' returns the
-    unflipped direction (the toggle's active state is the negation FROM
-    the injected default).  The X axis keeps the plain polarity: absent
-    = normal, 'on' = negated."""
+    BOTH axes carry injected defaults, each earned through the settings
+    lane and landed at the KNOB layer (never as map rewrites): Y from
+    2026-12-15 ('the flip y UI toggle should be in its OFF state, but
+    behave if it were on'), X from his 16-way four-state verdict
+    (2026-12-16: the horizontal read inverted at EVERY state - portrait,
+    flipped-portrait, CCW and CW landscape alike): the ABSENT word IS
+    each axis's adjudicated behavior - the toggles rest OFF - and the
+    word 'on' is the negation FROM the injected default."""
     word = knob_file_word("flair-flip-" + axis).strip().lower()
-    if axis == "y":
-        return 1.0 if word == "on" else -1.0     # the injected default
-    return -1.0 if word == "on" else 1.0
+    if word == "on":
+        return 1.0          # the negation from either injected default
+    return -1.0             # the injected defaults: both axes rest inverted
 
 
 class Style:
@@ -2876,7 +2875,7 @@ class App(Gtk.ApplicationWindow):
                    or (cid == "on" and self.st.parallax > 0)
                    or (cid == "adv" and getattr(self, "flair_adv_show", False))
                    or (cid == "glowride" and self.st.flair_glow_ride)
-                   or (cid == "flipx" and self.st.flair_flip_x < 0)
+                   or (cid == "flipx" and self.st.flair_flip_x > 0)
                    or (cid == "flipy" and self.st.flair_flip_y > 0)))
             rrect(cr, x, y, iw, ih, 10)
             if down: cr.set_source_rgb(0.25, 0.55, 0.95); cr.fill_preserve()
@@ -4165,7 +4164,7 @@ class App(Gtk.ApplicationWindow):
             # the word (back to the injected default)
             axis = "x" if cid == "flipx" else "y"
             knob = "flair-flip-" + axis
-            inverted_default = axis == "y"
+            inverted_default = True            # both axes: the 16-way round
             cur = getattr(st, "flair_flip_" + axis)
             if (cur < 0) != inverted_default:
                 remove_word(knob)              # back at the axis's resting word-state

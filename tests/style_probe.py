@@ -1106,6 +1106,7 @@ print("  %-40s OK" % "flair: flip X negates exactly its axis")
 # removal restores it
 app._render_ctx()
 assert app.flair.sign_y == -1.0, "flair: the injected flip-y default is not live"
+assert app.flair.sign_x == -1.0, "flair: the injected flip-x default (his 16-way) is not live"
 _w3({"glow": "chromo-quake", "flair-flip-y": "on"})
 app.touch = {}; app._snap = None
 app._render_ctx()
@@ -1114,7 +1115,7 @@ _w3({"glow": "chromo-quake"})
 app.touch = {}; app._snap = None
 app._render_ctx()
 assert app.flair.sign_y == -1.0, "flair: the word's removal did not restore the injected default"
-print("  %-40s OK" % "flair: flip y rests OFF, behaves ON")
+print("  %-40s OK" % "flair: both flips rest OFF, behave ON")
 # the screen alignment (2026-12-15, the operator: 'why is it so hard to
 # achieve the exact same effect the x-axis has?!'): at the rotated
 # postures the flip terms SWAP onto the user frame - Flip X owns the
@@ -1124,7 +1125,7 @@ _w3({"glow": "chromo-quake", "flair-flip-x": "on"})
 app.touch = {}; app._snap = None
 app._render_ctx()
 s90x = app.flair.shifts(90)
-app.flair.sign_x = 1.0                      # the unflipped reference, in place
+app.flair.sign_x = -1.0                     # the injected resting reference (his 16-way)
 s90 = app.flair.shifts(90)
 assert s90x[0][1] == -s90[0][1] and s90x[0][0] == s90[0][0], \
     "flair: at rot 90 flip X did not own the screen horizontal"
@@ -1132,7 +1133,7 @@ app.flair.sign_y = 1.0
 t90 = app.flair.shifts(90)
 assert t90[0][0] == -s90[0][0] and t90[0][1] == s90[0][1], \
     "flair: at rot 90 flip Y did not own the screen vertical"
-app._render_ctx()                          # restore the synced signs
+app._render_ctx()                          # restore the synced signs (the flip-x word rides)
 print("  %-40s OK" % "flair: the flips own the screen axes")
 # the equalizer owns the screen vertical too (2026-12-15: 'y-axis tilt
 # appears less pronounced. it almost takes a swinging motion...'):
@@ -1193,9 +1194,9 @@ _L = app.flair.shifts(0)
 app.flair.sys_transform = 0
 _P = app.flair.shifts(0)
 app.flair.reset()
-app.flair.qx, app.flair.qy = 0.0, 4.0
+app.flair.qx, app.flair.qy = 0.0, -4.0
 _L4 = app.flair.shifts(0)
-assert _L4[0][0] < 0.0, "flair: a portrait left-dip must read LEFT (his verdict)"
+assert _L4[0][0] < 0.0, "flair: a portrait left-dip must read LEFT (the 16-way: the corrected input frame swings it at qy<0)"
 app.flair.reset()
 app.flair.qx, app.flair.qy = -3.0, 0.0
 _T4 = app.flair.shifts(0)
@@ -1222,15 +1223,36 @@ app.flair.reset()
 # injected flip-y multiply the y term by -1.35); divide that out to
 # compare the MAP rows, where the rotations live
 def _m(row):
-    return (row[0], row[1] / -_YGAIN)
+    return (row[0] / -1.0, row[1] / -_YGAIN)   # divide out the injected signs
 _t0, _t90, _t180, _t270 = (_m(_rows[0]), _m(_rows[90]), _m(_rows[180]), _m(_rows[270]))
 assert abs(_t180[0] + _t0[0]) < 1e-9 and abs(_t180[1] + _t0[1]) < 1e-9, \
     "flair: T=180 must be the negated base row"
 assert abs(_t270[0] - _t0[1]) < 1e-9 and abs(_t270[1] + _t0[0]) < 1e-9, \
     "flair: T=270 must be the base row rotated (l2, -l1)"
-assert abs(_t90[0] + _t0[1]) < 1e-9 and abs(_t90[1] - _t0[0]) < 1e-9, \
-    "flair: T=90 must be the base row rotated (-l2, l1)"
+assert abs(_t90[0] + _t0[1]) < 1e-9 and abs(_t90[1] + _t0[0]) < 1e-9, \
+    "flair: T=90 must be the base row MIRRORED (-l2, -l1) - his 16-way"
 print("  %-40s OK" % "flair: one law, rotated per state")
+# his 16-way four-state verdict (2026-12-16, all four system states, all
+# four edges): solved against the chip swings each state's gestures
+# produce - the injected flip-x default carries the every-state
+# horizontal inversion, the CW row is the mirror, and every state reads
+# toward the dip
+for _t, _sw in {0:   {"top": (-1.0, 0.0), "left": (0.0, -1.0)},
+                270: {"top": (0.0, 1.0),  "left": (-1.0, 0.0)},
+                180: {"top": (1.0, 0.0),  "left": (0.0, 1.0)},
+                90:  {"top": (0.0, 1.0),  "left": (1.0, 0.0)}}.items():
+    app.flair.sys_transform = _t
+    app.flair.reset()
+    app.flair.qx, app.flair.qy = _sw["top"]
+    _v = app.flair.shifts(0)[0]
+    assert _v[0] == 0.0 and _v[1] < 0.0, f"flair: T={_t} a top-dip must read UP"
+    app.flair.reset()
+    app.flair.qx, app.flair.qy = _sw["left"]
+    _v = app.flair.shifts(0)[0]
+    assert _v[0] < 0.0 and _v[1] == 0.0, f"flair: T={_t} a left-dip must read LEFT"
+app.flair.sys_transform = 0
+app.flair.reset()
+print("  %-40s OK" % "flair: the four states read toward the dip")
 # the hit test follows the picture (the operator, 2026-12-15: 'typing is
 # missing keystrokes alot!' while tilting - the visible glyphs ride up to
 # `reach` px from their anchored hitboxes, so a tap aimed at the SHIFTED

@@ -301,7 +301,11 @@ class Flair:
             elif T == 270:
                 bx, by = by, -bx             # R(270): (l2, -l1)
             elif T == 90:
-                bx, by = -by, bx             # R(90): (-l2, l1)
+                bx, by = -by, -bx            # his 16-way: the CW row is the
+                                             # MIRROR (-l2, -l1), not the
+                                             # rotation - the vertical read
+                                             # inverted under the rotation
+                                             # form at every test
         if rot in (90, 270):
             bx *= self.gain_y * self.sign_y         # the screen vertical
             by *= self.gain_x * self.sign_x         # the screen horizontal
