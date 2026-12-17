@@ -1178,37 +1178,33 @@ app.flair.reset()
 assert app.flair.gain_x == 1.0 and app.flair.gain_y == _YGAIN, \
     "flair: the words' removal did not restore the canonical gains"
 print("  %-40s OK" % "flair: the gain steppers own their axes")
-# the portrait system states (the operator, 2026-12-15: 'the rotorelief
-# effect is not correct in the devices portrait mode and flipped
-# portrait'): at the portrait transforms the content axes align with
-# the panel's native axes, so the chip->screen law is the TRANSPOSE of
-# the landscape law - an UNBALANCED feed proves the transposition
+# his portrait FOUR-WAY (the operator, 2026-12-16, in portrait: 'a dip
+# left produces down movement of keys. a dip right produces up movement
+# of keys. a dip up produces left and down diagonal movement of keys
+# should be up. a dip down produces up and right diagonal movement
+# should be down.') - his OBSERVED directions all match the pre-fix law
+# (the report doubles as its proof), and his should-be names the fix:
+# the portrait law is the landscape law with the HORIZONTAL term
+# negated - a left-dip (chip +y) reads LEFT, a top-dip (chip -x) reads
+# UP, the vertical identical to the landscape
 app.flair.reset()
 app.flair.qx, app.flair.qy = 4.0, 2.0
 _L = app.flair.shifts(0)
 app.flair.sys_portrait = True
 _P = app.flair.shifts(0)
-assert abs(abs(_P[0][0]) - abs(_L[0][1]) / _YGAIN) < 1e-9, \
-    "flair: the portrait law did not transpose the x term"
-assert abs(abs(_P[0][1]) - _YGAIN * abs(_L[0][0])) < 1e-9, \
-    "flair: the portrait law did not transpose the y term"
+assert abs(_P[0][0] + _L[0][0]) < 1e-9 and abs(_P[0][1] - _L[0][1]) < 1e-9, \
+    "flair: the portrait law is not the landscape with the horizontal negated"
+app.flair.reset()
+app.flair.qx, app.flair.qy = 0.0, 4.0
+_L4 = app.flair.shifts(0)
+assert _L4[0][0] < 0.0, "flair: a portrait left-dip must read LEFT (his verdict)"
+app.flair.reset()
+app.flair.qx, app.flair.qy = -3.0, 0.0
+_T4 = app.flair.shifts(0)
+assert _T4[0][1] < 0.0, "flair: a portrait top-dip must read UP (his verdict)"
 app.flair.sys_portrait = False
 app.flair.reset()
-print("  %-40s OK" % "flair: the portrait law is the transpose")
-# his portrait SIGN verdict (2026-12-15: 'top tilt away and downward
-# produces keys shift down to left... bottom tilt away an downward
-# produces keys shift up and right' - the horizontal read correct, the
-# vertical inverted): the fixed portrait law answers a top-dip (qy>0)
-# with an UPWARD shift
-app.flair.reset()
-app.flair.qx, app.flair.qy = 0.0, 3.0
-app.flair.sys_portrait = True
-_V = app.flair.shifts(0)
-assert _V[0][1] > 0.0, \
-    "flair: the portrait top-dip must read UP (his verdict)"
-app.flair.sys_portrait = False
-app.flair.reset()
-print("  %-40s OK" % "flair: the portrait top-dip reads up")
+print("  %-40s OK" % "flair: the portrait law is his four-way")
 # the hit test follows the picture (the operator, 2026-12-15: 'typing is
 # missing keystrokes alot!' while tilting - the visible glyphs ride up to
 # `reach` px from their anchored hitboxes, so a tap aimed at the SHIFTED

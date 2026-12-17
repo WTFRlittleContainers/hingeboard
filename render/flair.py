@@ -264,19 +264,20 @@ class Flair:
             # 'the rotorelief effect is not correct in the devices portrait
             # mode and flipped portrait'): the panels are portrait-native and
             # the system's landscape is a 270 transform - the landscape law
-            # was CALIBRATED in that state.  At the portrait transforms (0
-            # and 180) the content axes align with the panel's native axes,
-            # so the chip->screen law is the TRANSPOSE of the landscape law.
-            # Flipped-portrait (180) double-negates with the tilt and reads
-            # the same map.  The VERTICAL term carries his portrait verdict
-            # (2026-12-15: 'top tilt away and downward produces keys shift
-            # down to left... bottom tilt away an downward produces keys
-            # shift up and right' - toward the dipped edge means the
-            # top-dip moves the keys UP; his observed horizontal was already
-            # correct, the vertical read inverted): the transpose takes the
-            # (−by, −bx) form.  The flips and the gains apply AFTER, in the
-            # screen frame, so the operator's knob semantics survive.
-            bx, by = -by, -bx
+            # was CALIBRATED in that state.  His portrait FOUR-WAY
+            # (2026-12-16, in portrait: 'a dip left produces down movement
+            # of keys. a dip right produces up movement of keys. a dip up
+            # produces left and down diagonal movement of keys should be up.
+            # a dip down produces up and right diagonal movement should be
+            # down.') - the observed directions all match the pre-fix law
+            # exactly (his report doubles as its proof), and his should-be
+            # names the fix: the portrait law is the landscape law with the
+            # HORIZONTAL term negated - a left-dip (chip +y) reads LEFT, a
+            # top-dip (chip -x) reads UP.  Flipped-portrait (180)
+            # double-negates with the tilt and reads the same map.  The
+            # flips and the gains apply AFTER, in the screen frame, so the
+            # operator's knob semantics survive.
+            bx, by = -bx, by
         if rot in (90, 270):
             bx *= self.gain_y * self.sign_y         # the screen vertical
             by *= self.gain_x * self.sign_x         # the screen horizontal
