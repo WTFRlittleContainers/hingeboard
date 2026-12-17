@@ -1739,7 +1739,8 @@ class App(Gtk.ApplicationWindow):
         self.touch = {}                    # sequence -> pressed item
         self.touch_t = {}                   # sequence -> press time: a long hold pins (2026-12-11)
         self.flair = _render.Flair()       # the opt-in rotorelief parallax state; zero = the byte path
-        self.sys_portrait = self._sys_portrait()   # the system display orientation, re-read per feed
+        self.sys_transform = self._sys_transform()  # the system display transform, re-read per feed
+        self._transform_word = 0                    # the runtime word's last value
         self._flair_layers = (None, None)  # R8: the ground (with the anchored glow) + picture stores while a shift is live
         self._flair_layer_key = None       # their target key
         self._flair_layer_snap = None      # their own content snapshot
@@ -2002,24 +2003,41 @@ class App(Gtk.ApplicationWindow):
         self.area.queue_draw()
 
     # ---- geometry: everything is laid out in the ROTATED (laptop) frame, w x h
-    def _sys_portrait(self):
-        """The SYSTEM display orientation (the operator's report,
-        2026-12-15: 'the rotorelief effect is not correct in the devices
-        portrait mode and flipped portrait'): the panels are
-        portrait-native (1350x1800) and the system's landscape is a 270
-        transform; GDK reports the LOGICAL size, so the monitor's W vs H
-        IS the system state (portrait AND flipped-portrait both read
-        H > W - the 180 double-negates with the tilt and reads the same
-        map).  Pure in-memory GDK - cheap enough per feed.  Any failure
-        reads landscape, the calibrated state."""
+    def _sys_transform(self):
+        """The SYSTEM display transform (the operator's A+B+C round,
+        2026-12-16: 'if i want the modifications we are making to be
+        hingeboard to be compositor agnostic, what do we do?'): the
+        SUPERVISOR - which owns all compositor IPC by design - writes it
+        to a runtime word (XDG_RUNTIME_DIR/hingeboard-transform, never
+        the operator's config dir); the app stats it per sensor feed and
+        reads only on change.  0 is the natural base: the panels are
+        portrait-native, the identity transform IS portrait (the
+        operator: 'ill follow what reads as 0 degrees as the natural
+        base orientation').  Compositor-agnostic degradation: no word
+        (another compositor, no supervisor) falls back to the monitor's
+        logical W vs H - portrait states read 0, landscape 270 (the
+        habitual) - the two-state law of the aspect era."""
+        try:
+            path = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/run/user/1000"),
+                                "hingeboard-transform")
+            st = os.stat(path)
+            if st.st_mtime != getattr(self, "_transform_mtime", None):
+                self._transform_mtime = st.st_mtime
+                with open(path, "r") as fh:
+                    t = fh.read().strip()
+                    if t in ("0", "90", "180", "270"):
+                        self._transform_word = int(t)
+            return self._transform_word
+        except Exception:
+            pass
         try:
             win = self.get_window()
             disp = self.get_display()
             mon = disp.get_monitor_at_window(win) if win else disp.get_monitor(0)
             g = mon.get_geometry()
-            return g.height > g.width
+            return 0 if g.height > g.width else 270
         except Exception:
-            return False
+            return 0
 
     def frame(self):
         W, H = self.area.get_width(), self.area.get_height()
@@ -2435,7 +2453,7 @@ class App(Gtk.ApplicationWindow):
             line, self._flair_buf = self._flair_buf.split(b"\n", 1)
             xyz = _render.flair.parse_accel_line(line.decode("utf-8", "replace"))
             if xyz is not None:
-                self.sys_portrait = self._sys_portrait()   # the system may have rotated since the last feed
+                self.sys_transform = self._sys_transform()  # the system may have rotated since the last feed
                 if self.flair.feed(xyz[0], xyz[1], xyz[2], self.st.parallax):
                     self.area.queue_draw()
         return True
@@ -2594,7 +2612,7 @@ class App(Gtk.ApplicationWindow):
         fl.sign_y = self.st.flair_flip_y
         fl.gain_x = self.st.flair_gain_x
         fl.gain_y = self.st.flair_gain_y
-        fl.sys_portrait = self.sys_portrait
+        fl.sys_transform = self.sys_transform
         return _render.RenderContext(
             st=self.st, rot=ROT, top_pad=TOP_PAD, mode=self.mode,
             panel=self.panel,

@@ -1190,10 +1190,8 @@ print("  %-40s OK" % "flair: the gain steppers own their axes")
 app.flair.reset()
 app.flair.qx, app.flair.qy = 4.0, 2.0
 _L = app.flair.shifts(0)
-app.flair.sys_portrait = True
+app.flair.sys_transform = 0
 _P = app.flair.shifts(0)
-assert abs(_P[0][0] + _L[0][0]) < 1e-9 and abs(_P[0][1] + _L[0][1]) < 1e-9, \
-    "flair: the portrait law is not the landscape negated on both axes"
 app.flair.reset()
 app.flair.qx, app.flair.qy = 0.0, 4.0
 _L4 = app.flair.shifts(0)
@@ -1202,34 +1200,37 @@ app.flair.reset()
 app.flair.qx, app.flair.qy = -3.0, 0.0
 _T4 = app.flair.shifts(0)
 assert _T4[0][1] < 0.0, "flair: a portrait top-dip must read UP (his verdict)"
-app.flair.sys_portrait = False
+app.flair.sys_transform = 0
 app.flair.reset()
 print("  %-40s OK" % "flair: the portrait law is his four-way")
-# his CCW-landscape INVERSE verdict (2026-12-16: 'in CCW landscape im
-# getting dip up keys down. dip down keys up. those movements in CCW
-# landscape should be inverse. ccw landscape dip left keys left
-# correct. ccw landscape dip right keys right correct.') - in his
-# landscape grip the dip-up swings the chip +x term: the vertical now
-# renders the dipped edge's keys UP, the horizontals keep his verified
-# signs
+# B: ONE law, rotated per state (the operator's A+B+C round, 2026-12-16:
+# 'the turning of the device from portrait to landscape is only 90
+# degrees. ill follow what reads as 0 degrees as the natural base
+# orientation.') - the base law L rides T=0 (portrait, the natural base:
+# the panels are portrait-native, identity IS portrait); each state's
+# row is L by the content rotation R(T).  Asserted relationally at a
+# fixed diagonal feed: the four rows close the 90-degree orbit
 app.flair.reset()
-app.flair.qx, app.flair.qy = 5.0, 0.0
-_U = app.flair.shifts(0)
-assert _U[0][1] < 0.0, "flair: a CCW-landscape dip-up must read UP (his verdict)"
+app.flair.qx, app.flair.qy = 4.0, 2.0
+_rows = {}
+for _t in (0, 90, 180, 270):
+    app.flair.sys_transform = _t
+    _rows[_t] = app.flair.shifts(0)[0]
+app.flair.sys_transform = 0
 app.flair.reset()
-app.flair.qx, app.flair.qy = -5.0, 0.0
-_D = app.flair.shifts(0)
-assert _D[0][1] > 0.0, "flair: a CCW-landscape dip-down must read DOWN (his verdict)"
-app.flair.reset()
-app.flair.qx, app.flair.qy = 0.0, -4.0
-_W = app.flair.shifts(0)
-assert _W[0][0] < 0.0, "flair: a CCW-landscape dip-left must read LEFT (his verified sign)"
-app.flair.reset()
-app.flair.qx, app.flair.qy = 0.0, 4.0
-_E = app.flair.shifts(0)
-assert _E[0][0] > 0.0, "flair: a CCW-landscape dip-right must read RIGHT (his verified sign)"
-app.flair.reset()
-print("  %-40s OK" % "flair: the CCW landscape is his inverse verdict")
+# the rows above are POST-application (the screen-frame gains and the
+# injected flip-y multiply the y term by -1.35); divide that out to
+# compare the MAP rows, where the rotations live
+def _m(row):
+    return (row[0], row[1] / -_YGAIN)
+_t0, _t90, _t180, _t270 = (_m(_rows[0]), _m(_rows[90]), _m(_rows[180]), _m(_rows[270]))
+assert abs(_t180[0] + _t0[0]) < 1e-9 and abs(_t180[1] + _t0[1]) < 1e-9, \
+    "flair: T=180 must be the negated base row"
+assert abs(_t270[0] - _t0[1]) < 1e-9 and abs(_t270[1] + _t0[0]) < 1e-9, \
+    "flair: T=270 must be the base row rotated (l2, -l1)"
+assert abs(_t90[0] + _t0[1]) < 1e-9 and abs(_t90[1] - _t0[0]) < 1e-9, \
+    "flair: T=90 must be the base row rotated (-l2, l1)"
+print("  %-40s OK" % "flair: one law, rotated per state")
 # the hit test follows the picture (the operator, 2026-12-15: 'typing is
 # missing keystrokes alot!' while tilting - the visible glyphs ride up to
 # `reach` px from their anchored hitboxes, so a tap aimed at the SHIFTED

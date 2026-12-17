@@ -121,15 +121,17 @@ def _board_vec(nx, ny, rot):
         return (-x, -y)
     if rot == 270:
         return (-y, x)
-    # rot 0, the live posture: his CCW-landscape FOUR-WAY (2026-12-16,
-    # 'in CCW landscape im getting dip up keys down. dip down keys up.
-    # those movements in CCW landscape should be inverse. ccw landscape
-    # dip left keys left correct. dip right keys right correct.') - the
-    # horizontals carry his verified sign; the vertical carries his
-    # INVERSE verdict, which in his landscape grip (his 'dip up' swings
-    # the chip +x term) is the map's y term POSITIVE: the application's
-    # injected flip-y (-1) then renders the dipped-up edge's keys UP
-    return (x, -y)
+    # rot 0, the live posture: ONE law, rotated per state (the operator's
+    # A+B+C round, 2026-12-16).  The natural base is PORTRAIT - the panels
+    # are portrait-native (1350x1800), the identity transform reads as
+    # portrait, every landscape is a transform AWAY from it.  The base law
+    # L is his portrait FOUR-WAY (a left-dip reads LEFT, a top-dip reads
+    # UP); each system state applies R(T), the content rotation the
+    # compositor reports, and the screen-frame gains and flips apply
+    # AFTER, so the knob semantics own the screen's own axes at every
+    # state.  The rows are geometric structure; the capture round (C)
+    # re-anchors L itself on measured data.
+    return (-x, y)
 
 
 class Flair:
@@ -145,7 +147,7 @@ class Flair:
     __slots__ = ("tx", "ty", "qx", "qy", "rx", "ry", "wake",
                  "alpha", "ref_alpha", "wake_len", "reach",
                  "depth_caps", "depth_labels", "depth_overlay", "depth_glow",
-                 "sign_x", "sign_y", "gain_x", "gain_y", "sys_portrait")
+                 "sign_x", "sign_y", "gain_x", "gain_y", "sys_transform")
 
     def __init__(self):
         self.tx = self.ty = 0.0
@@ -177,16 +179,18 @@ class Flair:
                                              # gain_y the vertical; absent
                                              # words carry the canonical
                                              # defaults
-        self.sys_portrait = False            # the SYSTEM display orientation:
-                                             # the panels are portrait-native
-                                             # and the system's landscape is a
-                                             # 270 transform; the map is
-                                             # CALIBRATED in that state.  The
-                                             # app re-reads the monitor's
-                                             # logical W vs H on every feed
-                                             # (in-memory GDK) and flips this
-                                             # when the device sits in its
-                                             # portrait system states
+        self.sys_transform = 0               # the SYSTEM display transform (the A+B+C
+                                             # round, 2026-12-16): the panels are
+                                             # portrait-native, 0 IS portrait (the
+                                             # natural base - the operator: 'ill
+                                             # follow what reads as 0 degrees'),
+                                             # 90/180/270 are the content rotations
+                                             # the compositor applies away from it.
+                                             # The SUPERVISOR writes it to a runtime
+                                             # word (compositor IPC stays out of the
+                                             # app); the app stats it per sensor
+                                             # feed and reads only on change.  The
+                                             # map's state rows key off it.
 
     def reset(self):
         """Back to the canonical zero state (knob off): the next frame
@@ -267,22 +271,25 @@ class Flair:
         if self.qx == 0.0 and self.qy == 0.0:
             return ((0.0, 0.0), (0.0, 0.0), (0.0, 0.0))
         bx, by = _board_vec(self.qx, self.qy, rot)
-        if rot == 0 and self.sys_portrait:
-            # the device's portrait system states (the operator, 2026-12-15:
-            # 'the rotorelief effect is not correct in the devices portrait
-            # mode and flipped portrait'): his portrait FOUR-WAY
-            # (2026-12-16, in portrait: 'a dip left produces down movement
-            # of keys. a dip right produces up movement of keys. a dip up
-            # produces left and down diagonal movement of keys should be up.
-            # a dip down produces up and right diagonal movement should be
-            # down.') delivered the law (a left-dip, chip +y, reads LEFT; a
-            # top-dip, chip -x, reads UP) - preserved verbatim here against
-            # the 2026-12-16 CCW-landscape map revision by negating BOTH
-            # terms: the portrait equals the landscape negated on both axes.
-            # Flipped-portrait (180) reads the same map.  The flips and the
-            # gains apply AFTER, in the screen frame, so the operator's
-            # knob semantics survive.
-            bx, by = -bx, -by
+        if rot == 0 and self.sys_transform:
+            # B: one law, rotated per state (the operator's 2026-12-16
+            # A+B+C round: 'the turning of the device from portrait to
+            # landscape is only 90 degrees').  The base law L - his
+            # portrait FOUR-WAY (a left-dip reads LEFT, a top-dip reads
+            # UP) - rides the identity state; every other state applies
+            # the content rotation R(T) the compositor reports (the
+            # supervisor's transform word): 180 negates both terms, 270
+            # and 90 rotate the pair.  The screen-frame gains and flips
+            # apply AFTER, so the knob semantics own the screen's own
+            # axes at every state.  The rows are geometric structure;
+            # the capture round (C) re-anchors L on measured data.
+            T = self.sys_transform
+            if T == 180:
+                bx, by = -bx, -by            # R(180)
+            elif T == 270:
+                bx, by = by, -bx             # R(270): (l2, -l1)
+            elif T == 90:
+                bx, by = -by, bx             # R(90): (-l2, l1)
         if rot in (90, 270):
             bx *= self.gain_y * self.sign_y         # the screen vertical
             by *= self.gain_x * self.sign_x         # the screen horizontal
