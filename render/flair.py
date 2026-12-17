@@ -209,8 +209,20 @@ class Flair:
         operator's request), and the WAKE grace holds the shift at zero
         while the stream warms; at a held posture the reference catches
         the tilt and the shift settles at the origin."""
-        gx = max(-1.0, min(1.0, ax / GRAVITY))
-        gy = max(-1.0, min(1.0, ay / GRAVITY))
+        gx = max(-1.0, min(1.0, ay / GRAVITY))   # the IN-PLANE gravity pair: chip +Y
+        gy = max(-1.0, min(1.0, az / GRAVITY))   # and chip +Z (the 2026-12-16 law
+                                                # capture: the flat rest reads
+                                                # (10, 0, 1) - chip +X is the
+                                                # panel NORMAL, so the in-plane
+                                                # downhill - the 2D direction the
+                                                # parallax must follow - lives on
+                                                # the sensor's Y and Z.  The feed
+                                                # had read (X, Y): the normal
+                                                # component as one input and ONE
+                                                # in-plane axis, missing the third
+                                                # axis entirely - the root defect
+                                                # under every cross-coupled
+                                                # direction report)
         if self.wake == 0:
             self.tx, self.ty = gx, gy       # the first sample IS the origin
             self.rx, self.ry = gx, gy
