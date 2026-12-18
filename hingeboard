@@ -751,7 +751,7 @@ def flair_reach_choice():
     operator's live ladder lives here now).  Absent = 12."""
     word = knob_file_word("flair-reach").strip()
     try:
-        return float(min(24.0, max(2.0, float(word))))
+        return float(min(32.0, max(2.0, float(word))))
     except ValueError:
         return 12.0
 
@@ -1261,7 +1261,7 @@ GLOW_SIZE = tuple(i / 4 for i in range(2, 11))              # 0.50 .. 2.50
 # amount), the named Response ladder, the Reach ceiling (px), and the
 # Advanced depth shares (percent).
 FLAIR_AMOUNT = tuple(range(1, 101))
-FLAIR_REACH_STEPS = (2, 4, 6, 8, 10, 12, 16, 20, 24)
+FLAIR_REACH_STEPS = (2, 4, 6, 8, 10, 12, 16, 20, 24, 28, 32)
 FLAIR_DEPTH_STEPS = tuple(range(0, 101, 10))
 
 
